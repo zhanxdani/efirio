@@ -1,0 +1,28 @@
+# Supabase CLI config. Only project-specific overrides are listed; the CLI fills in defaults.
+project_id = "efirio"
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+# Caller is Telegram (checked by X-Telegram-Bot-Api-Secret-Token inside).
+[functions.bot-webhook]
+verify_jwt = false
+
+# Login requests are created and exchanged before there is any JWT (SPEC §9.2); rate-limited per IP inside.
+[functions.auth-start]
+verify_jwt = false
+[functions.auth-poll]
+verify_jwt = false
+[functions.auth-exchange]
+verify_jwt = false
+
+# The user JWT is verified inside (admin.auth.getUser), so errors use our own JSON/SSE shape.
+[functions.voice-turn]
+verify_jwt = false
+
+# Private bucket for saved places (SPEC §8.2): files up to 300 KB, JPEG only.
+[storage.buckets.locations]
+public = false
+file_size_limit = "300KiB"
+allowed_mime_types = ["image/jpeg"]

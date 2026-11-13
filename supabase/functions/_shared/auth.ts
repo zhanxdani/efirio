@@ -1,0 +1,110 @@
+// Login helpers (SPEC §9.2): derived password, one-time secrets, match codes. Same scheme as Fit-Fresh:
+// service address tg_<telegram_id>@users.invalid and password = HMAC(AUTH_PASSWORD_PEPPER, telegram_id).
+
+const enc = new TextEncoder();
+// TODO(spec): if Supabase Auth rejects the .invalid TLD, switch to a domain the project owns (same note as Fit-Fresh).
+export const EMAIL_DOMAIN = "users.invalid";
+
+export function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function hmac(key: Uint8Array, msg: string): Promise<Uint8Array> {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(msg)));
+}
+
+export async function sha256Hex(value: string): Promise<string> {
+  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(value))));
+}
+
+/** Password = hex(HMAC_SHA256(AUTH_PASSWORD_PEPPER, telegram_id)). Never leaves the server. */
+export async function derivePassword(pepper: string, telegramId: number): Promise<string> {
+  return toHex(await hmac(enc.encode(pepper), String(telegramId)));
+}
+
+export function emailFor(telegramId: number): string {
+  return `tg_${telegramId}@${EMAIL_DOMAIN}`;
+}
+
+export function parseOwnerIds(raw: string | undefined): Set<number> {
+  return new Set(
+    (raw ?? "").split(",").map((s) => Number(s.trim())).filter((n) => Number.isSafeInteger(n) && n > 0),
+  );
+}
+
+export function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+export function randomHex(bytes: number): string {
+  return toHex(crypto.getRandomValues(new Uint8Array(bytes)));
+}
+
+const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+/** Random id of [a-z0-9], safe inside a t.me start parameter (A–Z a–z 0–9 _ -, up to 64). */
+export function randomId(length: number): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  return Array.from(bytes, (b) => ID_ALPHABET[b % ID_ALPHABET.length]).join("");
+}
+
+function randomInt(max: number): number {
+  const limit = Math.floor(0x100000000 / max) * max; // no modulo bias
+  const buf = new Uint32Array(1);
+  do crypto.getRandomValues(buf); while (buf[0]! >= limit);
+  return buf[0]! % max;
+}
+
+/** Two digits shown on the login page (SPEC F-3). */
+export function randomMatchCode(): string {
+  return String(randomInt(100)).padStart(2, "0");
+}
+
+/** The correct code plus two different decoys, shuffled: the three buttons in the bot. */
+export function codeChoices(correct: string): string[] {
+  const set = new Set<string>([correct]);
+  while (set.size < 3) set.add(randomMatchCode());
+  const list = [...set];
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [list[i], list[j]] = [list[j]!, list[i]!];
+  }
+  return list;
+}
+
+/** First hop of x-forwarded-for, else a constant (rate limits then share one bucket, which is the safe side). */
+export function clientIp(req: Request): string {
+  const fwd = req.headers.get("x-forwarded-for") ?? req.headers.get("cf-connecting-ip") ?? "";
+  const first = fwd.split(",")[0]?.trim();
+  return first ? first : "unknown";
+}
+
+/** "Chrome, macOS": the device label shown in the bot (SPEC F-3). */
+export function describeUserAgent(ua: string | null | undefined): string {
+  if (!ua) return "неизвестное устройство";
+  const browser = /Edg\//.test(ua) ? "Edge"
+    : /OPR\/|Opera/.test(ua) ? "Opera"
+    : /Firefox\//.test(ua) ? "Firefox"
+    : /(Chrome|CriOS)\//.test(ua) ? "Chrome"
+    : /Safari\//.test(ua) ? "Safari"
+    : "браузер";
+  const os = /iPhone|iPad|iPod/.test(ua) ? "iOS"
+    : /Android/.test(ua) ? "Android"
+    : /Windows/.test(ua) ? "Windows"
+    : /Mac OS X|Macintosh/.test(ua) ? "macOS"
+    : /Linux/.test(ua) ? "Linux"
+    : "";
+  return os ? `${browser}, ${os}` : browser;
+}
+
+export function isInviteCode(v: string): boolean {
+  return /^[A-Z2-9]{8}$/.test(v);
+}
+
+export function isOwnerInIds(ids: Set<number>, telegramId: number): boolean {
+  return ids.has(telegramId);
+}

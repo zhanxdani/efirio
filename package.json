@@ -1,0 +1,19 @@
+{
+  "name": "efirio",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "build": "pnpm --filter web build",
+    "typecheck": "pnpm --filter web typecheck",
+    "test": "pnpm --filter web test",
+    "test:db": "node scripts/local-db/run.mjs",
+    "test:fn": "cd supabase/functions && SERVICES_MODE=mock deno test --config deno.json --allow-env .",
+    "test:all": "pnpm typecheck && pnpm test && pnpm test:db && pnpm test:fn",
+    "smoke:live": "echo 'smoke:live: stage 1+ (only on the owner request, SPEC §15)' && exit 1"
+  },
+  "devDependencies": {
+    "embedded-postgres": "17.11.0-beta.19",
+    "pg": "^8.13.0"
+  }
+}

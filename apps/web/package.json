@@ -1,0 +1,40 @@
+{
+  "name": "web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "dev:mock": "node ../../scripts/dev-mock-api.mjs"
+  },
+  "dependencies": {
+    "@fontsource/golos-text": "^5.2.0",
+    "@fontsource/unbounded": "^5.2.0",
+    "@supabase/supabase-js": "2",
+    "@tanstack/react-query": "5",
+    "i18next": "24",
+    "lucide-react": "^1.72.0",
+    "qrcode-generator": "^1.4.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-i18next": "15",
+    "react-router-dom": "6",
+    "zustand": "5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4",
+    "@testing-library/react": "16",
+    "@types/react": "18",
+    "@types/react-dom": "18",
+    "@vitejs/plugin-react": "4",
+    "jsdom": "^26.0.0",
+    "tailwindcss": "4",
+    "typescript": "5.8",
+    "vite": "6",
+    "vite-plugin-pwa": "^1.0.0",
+    "vitest": "3"
+  }
+}

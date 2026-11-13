@@ -1,0 +1,998 @@
+<!doctype html>
+<html lang="ru" data-accent="lime">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E0E10">
+<title>Efirio — прототип</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* light layer: side panels, sheets */
+  --bg:#FFFFFF;--surface:#F4F4F2;--surface-2:#E9E9E6;--page:#EDEDEA;--line:#E2E2DE;
+  --ink:#121212;--ink-2:#55554F;--ink-3:#66665F;--ok:#1A6E44;--warn:#8F5F00;--danger:#C4321C;
+  /* dark layer: the 9:16 stage */
+  --stage:#0E0E10;--stage-2:#1A1A1E;--stage-3:#26262B;--stage-line:#2C2C32;
+  --s-ink:#FFFFFF;--s-ink-2:#B4B4BB;--s-ink-3:#8E8E97;--s-mute:#6A6A73;--s-ok:#4CD992;--s-warn:#F2B544;--s-danger:#FF7A6B;
+  --r-stage:28px;--r-block:16px;--r-ctl:12px;--r-pill:999px;
+  --font:"Golos Text",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+  --display:"Unbounded","Golos Text",-apple-system,BlinkMacSystemFont,sans-serif;
+  /* context roles: redefined inside the stage */
+  --t1:var(--ink);--t2:var(--ink-2);--t3:var(--ink-3);--ln:var(--line);--sf:var(--surface);--okc:var(--ok);--ring:var(--ink);
+}
+/* accent: chosen by the blogger; the same selectors colour the swatches */
+[data-accent=lime]{--acc:#C6F432;--on-acc:#111111}
+[data-accent=cobalt]{--acc:#3366FF;--on-acc:#FFFFFF}
+[data-accent=violet]{--acc:#7C52FF;--on-acc:#FFFFFF}
+[data-accent=emerald]{--acc:#12B886;--on-acc:#111111}
+[data-accent=fuchsia]{--acc:#FF3D8B;--on-acc:#111111}
+[data-accent=powder]{--acc:#FFB8D2;--on-acc:#111111}
+
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:400 16px/24px var(--font);color:var(--ink);background:var(--page);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+ul,ol{list-style:none;padding:0}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.stage :focus-visible{outline-color:#FFFFFF}
+
+/* prototype chrome: not part of the product */
+.proto{height:100vh;height:100dvh;display:flex;flex-direction:column}
+.strip{flex:none;height:48px;display:flex;align-items:center;gap:16px;padding:0 16px;background:var(--surface-2);font-size:13px;line-height:18px;color:var(--ink-2)}
+.strip b{font-weight:600;color:var(--ink)}
+.sp{flex:1}
+.seg{display:inline-flex;background:var(--bg);border-radius:var(--r-pill);padding:3px}
+.seg button{height:30px;padding:0 12px;border-radius:var(--r-pill);font-size:13px;line-height:18px;font-weight:500;color:var(--ink-2);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--ink);color:#FFFFFF}
+.link{font-weight:500;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.viewport{flex:1;min-height:0}
+.frame{width:100%;height:100%}
+body.framed .viewport{display:flex;align-items:center;justify-content:center;padding:16px}
+body.framed .frame{width:390px;height:min(820px,100%);border-radius:44px;overflow:hidden;box-shadow:0 0 0 1px var(--line)}
+@media (max-width:1023px){.strip{display:none}}
+@media (max-width:1279px){.striphint{display:none}}
+
+/* swatches (settings and the strip) */
+.swatches{display:inline-flex;gap:10px;flex-wrap:wrap;align-items:center}
+.swatch{width:28px;height:28px;border-radius:50%;background:var(--acc);flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.14)}
+.swatch[aria-checked=true]{box-shadow:0 0 0 2px var(--surface-2),0 0 0 4px var(--ink)}
+.stage .swatch{width:32px;height:32px;box-shadow:none}
+.stage .swatch[aria-checked=true]{box-shadow:0 0 0 2px var(--stage),0 0 0 4px #FFFFFF}
+
+/* ---------- app shell ---------- */
+.app{position:relative;width:100%;height:100%;overflow:hidden;overflow:clip}
+.app.is-desk .sheet,.app.is-desk .scrim{display:none}
+.app.is-desk{display:grid;grid-template-columns:272px minmax(0,1fr) 340px}
+.app.is-phone{display:block;background:var(--stage)}
+.app.is-desk .only-phone,.app.is-phone .only-desk{display:none!important}
+
+/* left: plan of the day (laptop) */
+.plan{background:var(--bg);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:auto;padding:20px 12px 16px}
+.brand{font:600 20px/24px var(--display);letter-spacing:-.01em;padding:0 8px}
+.date{padding:2px 8px 0;font-size:13px;line-height:18px;color:var(--ink-2)}
+.nav{margin-top:20px;display:flex;flex-direction:column;gap:2px}
+.nitem{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 10px;border-radius:var(--r-ctl)}
+.nitem:hover{background:var(--surface)}
+.nitem[aria-current=true]{background:var(--surface);font-weight:600}
+.nval{margin-left:auto;font-size:13px;line-height:18px;color:var(--ink-2);font-weight:400;white-space:nowrap;font-variant-numeric:tabular-nums}
+.nval b{font-weight:600;color:var(--ink)}
+.ph2{font:600 13px/18px var(--font);color:var(--ink-2);padding:0 10px;margin:24px 0 6px}
+.shot{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 10px;border-radius:var(--r-ctl)}
+.shot:hover{background:var(--surface)}
+.shot .grow{font-size:15px;line-height:20px}
+.shot .st{font-size:13px;line-height:18px;color:var(--ink-2);white-space:nowrap}
+.shot .st.done{color:var(--ok)}
+.pstat{margin:4px 10px 0;align-self:flex-start;background:var(--surface);border-radius:var(--r-pill);padding:5px 12px;font-size:13px;line-height:18px;color:var(--ink)}
+.ptoggles{display:flex;gap:8px;padding:16px 4px 0}
+.toggle{height:40px;padding:0 16px;border-radius:var(--r-pill);border:1px solid var(--line);font-size:14px;line-height:18px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.toggle[aria-pressed=true]{background:var(--ink);color:#FFFFFF;border-color:var(--ink)}
+.toggle svg{width:18px;height:18px}
+
+/* centre: the vertical stage */
+.center{min-width:0;min-height:0;container-type:size;display:grid;place-items:center;background:var(--page)}
+.stage{--t1:var(--s-ink);--t2:var(--s-ink-2);--t3:var(--s-ink-3);--ln:var(--stage-line);--sf:var(--stage-2);--okc:var(--s-ok);--ring:transparent;
+  position:relative;height:calc(100% - 40px);height:min(calc(100cqh - 40px),calc((100cqw - 40px) * 16 / 9));aspect-ratio:9/16;
+  background:var(--stage);color:var(--s-ink);border-radius:var(--r-stage);overflow:hidden;display:flex;flex-direction:column}
+.app.is-phone .center{position:absolute;inset:0;display:block;container-type:normal;background:var(--stage)}
+.app.is-phone .stage{width:100%;height:100%;aspect-ratio:auto;border-radius:0}
+
+.story{flex:none;display:flex;gap:4px;padding:12px 16px 0}
+.story i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.26);transition:background-color .3s}
+.story i.done{background:#FFFFFF}
+.story i.now{background:var(--acc)}
+.shead{flex:none;display:flex;align-items:center;gap:10px;height:56px;padding:0 8px 0 16px}
+.ava{width:34px;height:34px;border-radius:50%;background:var(--acc);color:var(--on-acc);display:grid;place-items:center;font:600 15px/1 var(--display);flex:none}
+.sname{font-weight:600;line-height:20px}
+.slive{display:flex;align-items:center;gap:6px;font-size:13px;line-height:16px;color:var(--s-ink-2)}
+.slive .dot{width:7px;height:7px;border-radius:50%;background:var(--s-mute)}
+.slive.on .dot{background:var(--acc)}
+.iconbtn{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none}
+.chips{flex:none;display:flex;gap:8px;padding:0 16px 4px;overflow:hidden}
+.chip{height:30px;padding:0 12px;border-radius:var(--r-pill);background:var(--stage-2);font-size:13px;line-height:18px;color:var(--s-ink-2);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.chip b{font-weight:600;color:var(--s-ink);font-variant-numeric:tabular-nums}
+
+.scenes{flex:1;min-height:0;overflow:auto;padding:12px 20px 8px;scrollbar-width:none}
+.scenes::-webkit-scrollbar{display:none}
+.app.is-phone .scenes{padding:10px 16px 8px}
+.scene{display:none}
+.scene.on{display:block;animation:sceneIn .2s ease-out}
+.scene.scam.on{display:flex;flex-direction:column;height:100%}
+@keyframes sceneIn{from{opacity:0;transform:translateY(8px)}}
+
+/* foot: captions and the voice wave */
+.sfoot{flex:none;padding:6px 16px max(16px,env(safe-area-inset-bottom))}
+.subtitle{display:block;width:100%;min-height:64px;font:600 20px/30px var(--font);text-align:left;padding:0 4px}
+.subtext{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.subtext:empty::before{content:attr(data-hint);color:var(--s-ink-3);font-weight:400;font-size:15px;line-height:22px}
+.hl{background:var(--acc);color:var(--on-acc);padding:2px 8px;border-radius:6px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.app.inframe .subtitle{font-size:24px;line-height:36px;min-height:76px}
+.app.shooting .subtitle{visibility:hidden}
+.vrow{display:flex;align-items:center;gap:10px;margin-top:10px}
+.cbtn{width:52px;height:52px;border-radius:50%;background:var(--stage-2);color:var(--s-ink);display:grid;place-items:center;flex:none}
+.cbtn[aria-pressed=true]{background:#FFFFFF;color:var(--ink)}
+.voice{flex:1;min-width:0;height:56px;border-radius:var(--r-pill);background:var(--stage-2);color:var(--s-ink);display:flex;align-items:center;justify-content:center;gap:14px;padding:0 18px;transition:background-color .2s,color .2s}
+.vbars{display:flex;align-items:center;gap:4px;height:28px;flex:none}
+.vbars i{width:4px;height:100%;border-radius:2px;background:currentColor;transform:scaleY(var(--h))}
+.vstop{display:none;width:14px;height:14px;border-radius:3px;background:currentColor;flex:none}
+.vlabel{font-size:15px;line-height:20px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app.is-phone .voice{gap:10px;padding:0 14px}
+.app.is-phone .vbars{gap:3px}
+.app.is-phone .vbars i{width:3px}
+.voice[data-state=idle] .vbars i{opacity:.6;animation:vIdle 3.2s ease-in-out infinite;animation-delay:calc(var(--k) * -.3s)}
+.voice[data-state=listening],.voice[data-state=speaking]{background:var(--acc);color:var(--on-acc)}
+.voice[data-state=listening] .vbars i{animation:vTalk .42s ease-in-out infinite alternate;animation-delay:calc(var(--k) * -.17s)}
+.voice[data-state=speaking] .vbars i{animation:vTalk .7s ease-in-out infinite alternate;animation-delay:calc(var(--k) * -.23s)}
+.voice[data-state=thinking]{color:var(--acc)}
+.voice[data-state=thinking] .vbars i{animation:vThink 1.2s ease-in-out infinite;animation-delay:calc(var(--k) * 90ms)}
+.voice[data-state=paused]{color:var(--s-ink-2)}
+.voice[data-state=paused] .vbars i{transform:scaleY(.12);background:var(--s-mute)}
+.voice[data-state=shoot] .vbars{display:none}
+.voice[data-state=shoot] .vstop{display:block}
+@keyframes vIdle{0%,100%{transform:scaleY(calc(var(--h) * .45))}50%{transform:scaleY(calc(var(--h) * .28))}}
+@keyframes vTalk{from{transform:scaleY(.18)}to{transform:scaleY(var(--h))}}
+@keyframes vThink{0%,100%{transform:scaleY(.2)}50%{transform:scaleY(.8)}}
+
+.toast{position:absolute;left:50%;bottom:156px;transform:translate(-50%,12px);background:#FFFFFF;color:var(--ink);border-radius:var(--r-pill);padding:10px 18px;font-size:14px;line-height:18px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:8;white-space:nowrap;max-width:calc(100% - 32px);overflow:hidden;text-overflow:ellipsis}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* right: conversation (laptop column, phone sheet) */
+.conv{display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+.app.is-desk .conv{border-left:1px solid var(--line)}
+.app.is-phone .conv{position:absolute;left:0;right:0;bottom:0;height:76%;z-index:6;border-radius:20px 20px 0 0;transform:translateY(102%);transition:transform .25s ease}
+.app.is-phone .conv.open{transform:none}
+.convhead{flex:none;height:60px;display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 20px;font:600 18px/24px var(--font)}
+.bubbles{flex:1;min-height:0;overflow:auto;padding:4px 20px 16px;display:flex;flex-direction:column;gap:8px}
+.bubbles:empty::before{content:"Здесь появится разговор.";color:var(--ink-3);font-size:14px;line-height:20px}
+.msg{max-width:86%;padding:10px 14px;border-radius:18px}
+.msg.me{align-self:flex-end;background:var(--ink);color:#FFFFFF;border-bottom-right-radius:6px}
+.msg.ai{align-self:flex-start;background:var(--surface);border-bottom-left-radius:6px}
+.inputrow{flex:none;display:flex;gap:8px;padding:8px 20px 8px}
+.inputrow input{flex:1;min-width:0;height:48px;border-radius:var(--r-ctl);border:1px solid var(--line);padding:0 14px;background:var(--bg)}
+.inputrow input::placeholder{color:var(--ink-3)}
+.send{width:48px;height:48px;border-radius:var(--r-ctl);background:var(--ink);color:#FFFFFF;display:grid;place-items:center;flex:none}
+.keys{flex:none;padding:4px 20px 18px;font-size:13px;line-height:18px;color:var(--ink-3)}
+.app.inframe .inputrow{display:none}
+
+/* sheets (phone) */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:5;opacity:0;pointer-events:none;transition:opacity .2s}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--bg);color:var(--ink);border-radius:20px 20px 0 0;padding:8px 8px max(16px,env(safe-area-inset-bottom));transform:translateY(102%);transition:transform .25s ease}
+.sheet.open{transform:none}
+.item{display:flex;align-items:center;gap:12px;width:100%;height:52px;padding:0 12px;border-radius:var(--r-ctl)}
+.item[aria-current=true]{background:var(--surface);font-weight:600}
+.item .nval{font-weight:400}
+.sheet hr{border:0;border-top:1px solid var(--line);margin:8px 12px}
+
+/* ---------- shared parts (colours follow the context roles) ---------- */
+.display{font:500 56px/60px var(--display);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.app.is-phone .display{font-size:48px;line-height:54px}
+.title{font:600 24px/30px var(--font);letter-spacing:-.01em}
+.app.is-phone .title{font-size:22px;line-height:28px}
+.lead{color:var(--t2);margin-top:8px}
+.small{font-size:13px;line-height:18px;color:var(--t2)}
+.note{font-size:13px;line-height:18px;color:var(--t3);margin-top:16px}
+.btn{height:52px;padding:0 24px;border-radius:var(--r-pill);font-weight:600;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.btn.primary{background:var(--acc);color:var(--on-acc)}
+.btn.secondary{background:var(--sf);color:var(--t1)}
+.btn.light{background:#FFFFFF;color:var(--ink)}
+.btn:active{transform:scale(.98)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+.rows{margin-top:16px;border-top:1px solid var(--ln)}
+.rows>li{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--ln);min-width:0}
+.grow{flex:1;min-width:0}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.mark{width:14px;height:24px;border-radius:4px;flex:none;display:inline-block}
+.mark.a{background:var(--acc);box-shadow:inset 0 0 0 1.5px var(--ring)}
+.mark.b{background:var(--t1)}
+.mark.c{box-shadow:inset 0 0 0 2px var(--t1)}
+.status{display:inline-flex;align-items:center;gap:4px;font-size:13px;line-height:18px;color:var(--okc);white-space:nowrap}
+.status svg{width:16px;height:16px}
+.status.sent{color:var(--t2)}
+
+/* today */
+.topics{margin-top:20px;border-top:1px solid var(--ln)}
+.topic{display:grid;grid-template-columns:14px minmax(0,1fr);column-gap:14px;padding:14px 0;border-bottom:1px solid var(--ln);transition:opacity .3s}
+.topic .mark{grid-row:1/4;margin-top:2px}
+.topic h3{font:600 17px/24px var(--font)}
+.topic p{color:var(--t2);font-size:15px;line-height:22px}
+.topic .small{margin-top:4px}
+.topic.wait{opacity:.15}
+
+/* camera: the whole stage becomes a viewfinder */
+.vf{position:relative;flex:1;min-height:320px;border-radius:var(--r-block);background:#000000;overflow:hidden}
+.vf svg{position:absolute;inset:0;width:100%;height:100%}
+.camlabel{position:absolute;left:14px;top:12px;display:inline-flex;align-items:center;gap:8px;font-size:13px;line-height:18px;z-index:1}
+.camlabel i{width:8px;height:8px;border-radius:50%;background:var(--acc)}
+.camoff{position:absolute;right:10px;top:8px;height:32px;padding:0 12px;border-radius:var(--r-pill);background:rgba(255,255,255,.14);font-size:13px;line-height:18px;z-index:1}
+.handbox{position:absolute;right:9%;bottom:14%;width:30%;aspect-ratio:1;border:1.5px dashed rgba(255,255,255,.7);border-radius:14px}
+.tag{position:absolute;left:-2px;top:-36px;background:var(--acc);color:var(--on-acc);border-radius:var(--r-pill);padding:5px 12px;font-size:14px;line-height:18px;font-weight:600;white-space:nowrap}
+.camempty{display:none;position:absolute;inset:0;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px;color:var(--s-ink-2)}
+.vf.off svg,.vf.off .camlabel,.vf.off .handbox,.vf.off .camoff{display:none}
+.vf.off .camempty{display:flex}
+
+/* ration */
+.allowtop{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:6px;transition:opacity .25s}
+.allowtop.wait{opacity:0}
+.units{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:18px 0 20px}
+.unit{aspect-ratio:5/4;border:2px solid var(--s-mute);border-radius:58% 42% 55% 45%/52% 60% 40% 48%;transition:border-color .15s,background-color .2s}
+.unit.count{border-color:#FFFFFF}
+.unit.yes{background:var(--acc);border-color:var(--acc)}
+.factline{font-size:18px;line-height:30px;font-weight:600}
+.bar{height:6px;border-radius:3px;background:var(--stage-3);margin:16px 0 0;overflow:hidden}
+.bar i{display:block;height:100%;background:#FFFFFF;border-radius:3px}
+.kv{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid var(--ln)}
+.kv>span:first-child{color:var(--t2)}
+.kv b{font-weight:500}
+.spark{width:80px;height:24px;flex:none;color:var(--s-ink-2)}
+.kvr{display:inline-flex;align-items:center;gap:10px}
+
+/* research: views as bars, strong videos stand taller */
+.rhead{display:flex;align-items:flex-end;gap:14px}
+.rhead .display{font-size:72px;line-height:72px}
+.rhead .title{font-size:20px;line-height:26px}
+.chart{display:flex;align-items:flex-end;gap:2px;height:150px;margin-top:22px;border-bottom:1px solid var(--stage-line);cursor:pointer;touch-action:manipulation}
+.chart i{flex:1;min-width:0;height:calc(var(--v) * 1%);border-radius:2px 2px 0 0;background:var(--s-mute);transform-origin:bottom;transition:background-color .3s,box-shadow .3s}
+.chart i.a{background:var(--acc)}
+.chart i.b{background:#FFFFFF}
+.chart i.c{background:transparent;box-shadow:inset 0 0 0 1.5px #FFFFFF}
+.chart i.sel{outline:1.5px solid #FFFFFF;outline-offset:2px}
+.chart.anim i{animation:barIn .45s ease-out both;animation-delay:calc(var(--k) * 11ms)}
+@keyframes barIn{from{transform:scaleY(0)}}
+.legend{display:flex;justify-content:space-between;margin-top:6px;font-size:13px;line-height:18px;color:var(--s-ink-3)}
+.tiledetail{margin-top:12px;padding:12px 14px;border-radius:var(--r-ctl);background:var(--stage-2)}
+.tiledetail b{font-weight:600;color:var(--s-ink)}
+
+/* scripts */
+.rowbtn{display:flex;align-items:center;gap:14px;width:100%;min-height:56px}
+.rowbtn .t{display:block;font:600 17px/24px var(--font)}
+.back{display:inline-flex;align-items:center;gap:6px;color:var(--t2);font-size:14px;line-height:18px;font-weight:500;height:44px;margin:-8px 0 4px -6px;padding:0 6px}
+.back svg{width:18px;height:18px}
+.beats{margin-top:18px;border-top:1px solid var(--ln)}
+.beats li{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:14px 0;border-bottom:1px solid var(--ln)}
+.beats .lab{color:var(--t2);font-size:13px;line-height:18px}
+
+/* locations */
+.locs{display:flex;flex-direction:column;gap:6px;margin-top:20px}
+.loc{display:grid;grid-template-columns:76px minmax(0,1fr);column-gap:14px;align-items:center;width:100%;padding:6px;border-radius:var(--r-block)}
+.loc .thumb{grid-row:1/3;aspect-ratio:1;border-radius:14px;background:var(--stage-2);display:grid;place-items:center;color:var(--s-ink-3);box-shadow:inset 0 0 0 2px transparent}
+.loc[aria-pressed=true]{background:var(--stage-2)}
+.loc[aria-pressed=true] .thumb{background:var(--stage-3);color:#FFFFFF;box-shadow:inset 0 0 0 2px #FFFFFF}
+.loc h3{font:600 17px/22px var(--font);align-self:end}
+.loc p{color:var(--t2);font-size:14px;line-height:20px;align-self:start}
+
+/* shoot: teleprompter, the story bar shows the steps */
+.shoothead{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+.timer{font:500 17px/24px var(--font);font-variant-numeric:tabular-nums;color:var(--s-ink-2)}
+.prompter{font:600 32px/42px var(--font);letter-spacing:-.01em;margin:20px 0 8px;min-height:210px}
+.app.is-phone .prompter{font-size:28px;line-height:37px}
+
+/* settings */
+.set h2{font:600 15px/20px var(--font);color:var(--s-ink-2);margin-top:28px}
+.set .rows{margin-top:8px}
+.set .rows>li{justify-content:space-between;flex-wrap:wrap;min-height:56px}
+.set .rows>li>span:first-child{color:var(--s-ink-2)}
+.dseg{display:inline-flex;background:var(--stage-2);border-radius:var(--r-pill);padding:3px}
+.dseg button{height:32px;padding:0 12px;border-radius:var(--r-pill);font-size:13px;line-height:18px;font-weight:500;color:var(--s-ink-2);white-space:nowrap}
+.dseg button[aria-pressed=true]{background:#FFFFFF;color:var(--ink)}
+.colorrow{flex-direction:column;align-items:flex-start!important}
+.colorrow .swatches{padding:4px 2px 2px}
+.sw{width:46px;height:28px;border-radius:14px;background:var(--stage-3);position:relative;flex:none;transition:background-color .2s}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:var(--s-ink-2);transition:transform .2s,background-color .2s}
+.sw[aria-checked=true]{background:#FFFFFF}
+.sw[aria-checked=true]::after{transform:translateX(18px);background:var(--stage)}
+.textbtn{font-weight:500;height:44px}
+.textbtn.danger{color:var(--s-danger)}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.preload *,.preload *::before,.preload *::after{animation:none!important;transition:none!important}
+</style>
+</head>
+<body class="preload">
+<div class="proto">
+  <div class="strip">
+    <span><b>Прототип Efirio.</b><span class="striphint"> Нажми на волну или пробел: диалог идёт по шагам. Данные выдуманы.</span></span>
+    <span class="sp"></span>
+    <span class="swatches" data-swatches aria-label="Цвет акцента" role="radiogroup"></span>
+    <span class="seg" id="devSeg"><button data-dev="desk" aria-pressed="true">Ноутбук</button><button data-dev="phone" aria-pressed="false">Телефон</button></span>
+    <button class="link" data-act="reset">Сначала</button>
+  </div>
+  <div class="viewport">
+    <div class="frame">
+      <div class="app is-desk" id="app">
+
+        <aside class="plan only-desk" aria-label="План дня">
+          <div class="brand">efirio</div>
+          <p class="date">пятница, 13 ноября</p>
+          <nav class="nav" aria-label="Сцены">
+            <button class="nitem" data-go="today">Сегодня<span class="nval">3 темы</span></button>
+            <button class="nitem" data-go="ration">Рацион<span class="nval">осталось <b class="priv">25</b> ккал</span></button>
+            <button class="nitem" data-go="scripts">Сценарии<span class="nval" data-scripts-count>3 готовы</span></button>
+            <button class="nitem" data-go="research">Конкуренты<span class="nval">70 роликов</span></button>
+            <button class="nitem" data-go="settings">Настройки</button>
+          </nav>
+          <h2 class="ph2" id="shotHead">Снимаем сегодня: 0 из 3</h2>
+          <ul id="planScripts"></ul>
+          <span class="pstat" id="planStatus" hidden></span>
+          <span class="sp"></span>
+          <div class="ptoggles">
+            <button class="toggle" data-act="camera" aria-pressed="false"><i data-i="camera"></i>Камера</button>
+            <button class="toggle" data-act="inframe" aria-pressed="false" title="Прячет цифры, чтобы экран можно было снимать"><i data-i="eye"></i>В кадре</button>
+          </div>
+        </aside>
+
+        <main class="center">
+          <div class="stage" id="stage">
+            <div class="story" id="story"></div>
+            <header class="shead">
+              <span class="ava" aria-hidden="true">Э</span>
+              <div class="grow">
+                <div class="sname">Эфи</div>
+                <div class="slive" id="live"><i class="dot"></i><span id="liveText">пауза</span></div>
+              </div>
+              <button class="iconbtn only-phone" data-act="menu" aria-label="Меню"><i data-i="menu"></i></button>
+            </header>
+            <div class="chips only-phone">
+              <span class="chip" id="chipRation">осталось <b class="priv">25</b> ккал</span>
+              <span class="chip" id="chipStatus" hidden></span>
+            </div>
+
+            <div class="scenes" id="scenes">
+
+              <section class="scene on" data-scene="today">
+                <h1 class="title">Доброе утро, Айгерим</h1>
+                <p class="lead">Ночью разобрала 70 роликов конкурентов. Залетают три темы, сценарии к ним готовы.</p>
+                <ul class="topics" id="todayTopics"></ul>
+                <div class="row"><button class="btn primary" data-act="startShoot">Начать съёмку</button></div>
+              </section>
+
+              <section class="scene scam" data-scene="camera">
+                <div class="vf off" id="cam">
+                  <svg id="vfsvg" viewBox="0 0 300 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+                  <span class="camlabel"><i></i>камера включена</span>
+                  <button class="camoff" data-act="camera">Выключить</button>
+                  <div class="handbox" id="handbox" hidden><span class="tag">чипсы</span></div>
+                  <div class="camempty">
+                    <p>Камера выключена</p>
+                    <button class="btn light" data-act="camera">Включить камеру</button>
+                  </div>
+                </div>
+                <p class="note">Кадры не сохраняются. Эфи видит один кадр в тот момент, когда ты говоришь.</p>
+              </section>
+
+              <section class="scene" data-scene="ration">
+                <p class="small">Чипсы, около 10 ккал за штуку</p>
+                <div class="allowtop" id="allowRes"><span class="small">можно</span><span class="display">2 штуки</span></div>
+                <div class="units" id="units"></div>
+                <p class="factline"><span class="hl">осталось <span class="priv">25</span> ккал из <span class="priv">1800</span></span></p>
+                <div class="bar"><i style="width:98.6%"></i></div>
+                <ul class="rows" id="food"></ul>
+                <div class="kv"><span>Цель</span><b><span class="priv">−2 кг</span> к 15 декабря</b></div>
+                <div class="kv"><span>Вес сегодня</span>
+                  <span class="kvr"><svg class="spark" viewBox="0 0 80 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,5 10,7 18,6 26,10 34,11 42,13 50,12 58,16 66,18 78,20"/></svg>
+                  <b><span class="priv">68,4</span> кг</b></span></div>
+                <p class="note">Это не медицинская рекомендация.</p>
+              </section>
+
+              <section class="scene" data-scene="research">
+                <div class="rhead">
+                  <span class="display" id="count">70</span>
+                  <h1 class="title">роликов конкурентов</h1>
+                </div>
+                <p class="small" style="margin-top:8px">10 аккаунтов, 12 сильных роликов. Собрано сегодня в 03:00</p>
+                <div class="chart" id="chart" role="img" aria-label="Просмотры 70 роликов: сильные выше остальных и окрашены по темам"></div>
+                <div class="legend"><span>старые</span><span>новые</span></div>
+                <p class="tiledetail small" id="tileDetail" hidden></p>
+                <ul class="topics" id="resTopics"></ul>
+                <div class="row"><button class="btn secondary" data-go="scripts">Открыть сценарии</button></div>
+              </section>
+
+              <section class="scene" data-scene="scripts">
+                <h1 class="title" id="scriptsTitle">3 сценария готовы</h1>
+                <p class="lead">Нажми на сценарий, чтобы прочитать его целиком.</p>
+                <ul class="rows" id="scriptRows"></ul>
+                <div class="row">
+                  <button class="btn primary" data-act="startShoot">Начать съёмку</button>
+                  <button class="btn secondary" data-act="sendTg">Отправить в Telegram</button>
+                </div>
+              </section>
+
+              <section class="scene" data-scene="script">
+                <button class="back" data-go="scripts"><i data-i="left"></i>Все сценарии</button>
+                <h1 class="title" id="sTitle"></h1>
+                <p class="small" id="sMeta" style="margin-top:4px"></p>
+                <ol class="beats" id="sBeats"></ol>
+                <div class="row">
+                  <button class="btn primary" data-act="startShootCur">Снимать этот</button>
+                  <button class="btn secondary" data-act="sendTg">В Telegram</button>
+                </div>
+              </section>
+
+              <section class="scene" data-scene="locations">
+                <h1 class="title">Подобрать место для съёмки?</h1>
+                <p class="lead">Три сохранённых места подходят под «Завтрак за 5 минут».</p>
+                <div class="locs" id="locs"></div>
+                <div class="row">
+                  <button class="btn primary" data-act="locYes">Да</button>
+                  <button class="btn secondary" data-act="locNo">Не надо</button>
+                </div>
+              </section>
+
+              <section class="scene" data-scene="shoot">
+                <div class="shoothead"><span class="small" id="shStep"></span><span class="timer" id="shTimer">00:00</span></div>
+                <p class="prompter" id="shText"></p>
+                <div class="row">
+                  <button class="btn secondary" data-act="shPrev">Назад</button>
+                  <button class="btn primary" data-act="shNext">Дальше</button>
+                  <button class="btn secondary" data-act="shDone">Снято</button>
+                </div>
+                <p class="note">Во время съёмки Эфи молчит. Скажи «дальше», «назад» или «снято», либо нажми на волну.</p>
+              </section>
+
+              <section class="scene set" data-scene="settings">
+                <h1 class="title">Настройки</h1>
+                <h2>Помощник</h2>
+                <ul class="rows">
+                  <li><span>Имя</span><b>Эфи</b></li>
+                  <li><span>Голос</span><span class="dseg" data-seg><button aria-pressed="true">Тёплый</button><button aria-pressed="false">Спокойный</button><button aria-pressed="false">Бодрый</button></span></li>
+                  <li><span>Характер</span><span class="dseg" data-seg><button aria-pressed="false">Строгий</button><button aria-pressed="true">Спокойный</button><button aria-pressed="false">С юмором</button></span></li>
+                  <li class="colorrow"><span>Цвет: <span data-accent-name>лайм</span></span><span class="swatches" data-swatches role="radiogroup" aria-label="Цвет акцента"></span></li>
+                </ul>
+                <h2>Блог</h2>
+                <ul class="rows">
+                  <li><span>Ниша</span><b>домашняя кухня</b></li>
+                  <li><span>Instagram</span><b>@aigerim.cooks</b></li>
+                  <li><span>Конкуренты</span><b>10 аккаунтов</b></li>
+                </ul>
+                <h2>Что Эфи помнит</h2>
+                <ul class="rows" id="facts">
+                  <li><span>Не ест глютен</span><button class="iconbtn" data-act="forget" aria-label="Забыть"><i data-i="x"></i></button></li>
+                  <li><span>Снимает по утрам</span><button class="iconbtn" data-act="forget" aria-label="Забыть"><i data-i="x"></i></button></li>
+                  <li><span>Любимое место: кухня у окна</span><button class="iconbtn" data-act="forget" aria-label="Забыть"><i data-i="x"></i></button></li>
+                </ul>
+                <h2>Сегодня</h2>
+                <ul class="rows">
+                  <li><span>Разговор</span><b>2 из 6 минут</b></li>
+                  <li><span>Утренний дайджест в 09:00</span><button class="sw" role="switch" aria-checked="true" aria-label="Утренний дайджест"></button></li>
+                </ul>
+                <h2>Аккаунт</h2>
+                <ul class="rows">
+                  <li><button class="textbtn" data-act="noop">Выйти</button></li>
+                  <li><button class="textbtn danger" data-act="noop">Удалить аккаунт и данные</button></li>
+                </ul>
+              </section>
+
+            </div>
+
+            <footer class="sfoot">
+              <button class="subtitle" data-act="openConv" aria-live="polite"><span class="subtext" data-hint="Нажми на волну и говори."></span></button>
+              <div class="vrow">
+                <button class="cbtn" data-act="camera" aria-label="Камера" aria-pressed="false"><i data-i="camera"></i></button>
+                <button class="voice" id="voice" data-state="idle" aria-label="Говорить">
+                  <span class="vbars" id="vbars" aria-hidden="true"></span><span class="vstop" aria-hidden="true"></span>
+                  <span class="vlabel" id="vlabel">нажми и говори</span>
+                </button>
+                <button class="cbtn only-phone" data-act="openConvType" aria-label="Написать"><i data-i="keyboard"></i></button>
+              </div>
+            </footer>
+            <div class="toast" id="toast" role="status"></div>
+          </div>
+        </main>
+
+        <aside class="conv" id="conv" aria-label="Разговор">
+          <div class="convhead"><span>Разговор</span><button class="iconbtn only-phone" data-act="closeSheets" aria-label="Закрыть"><i data-i="x"></i></button></div>
+          <div class="bubbles" id="bubbles"></div>
+          <form class="inputrow" id="form">
+            <input id="input" placeholder="Можно написать" autocomplete="off" aria-label="Сообщение">
+            <button class="send" aria-label="Отправить"><i data-i="up"></i></button>
+          </form>
+          <p class="keys only-desk">Пробел: говорить или перебить. Esc: пауза.</p>
+        </aside>
+
+        <div class="scrim" id="scrim" data-act="closeSheets"></div>
+        <div class="sheet" id="menu" aria-label="Меню">
+          <button class="item" data-go="today"><i data-i="sun"></i>Сегодня</button>
+          <button class="item" data-go="ration"><i data-i="bowl"></i>Рацион</button>
+          <button class="item" data-go="scripts"><i data-i="file"></i>Сценарии<span class="nval" data-scripts-count>3 готовы</span></button>
+          <button class="item" data-go="research"><i data-i="bars"></i>Конкуренты</button>
+          <button class="item" data-go="settings"><i data-i="sliders"></i>Настройки</button>
+          <hr>
+          <button class="item" data-act="inframe" aria-pressed="false"><i data-i="eye"></i>В кадре<span class="nval" id="inframeState">выключен</span></button>
+          <button class="item" data-act="reset"><i data-i="restart"></i>Начать диалог сначала</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const app = $('#app');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const HINT = 'нажми и говори';
+
+const ICON = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
+  bowl: '<path d="M4 11h16a8 8 0 0 1-16 0Z"/><path d="M9 7c0-1.2 1-1.6 1-2.8M14 7c0-1.2 1-1.6 1-2.8"/>',
+  file: '<path d="M7 3h7l4 4v14H7Z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>',
+  bars: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4Z"/><circle cx="12" cy="13" r="3.5"/>',
+  keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  left: '<path d="M15 5l-7 7 7 7"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  eye: '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.5"/>',
+  pin: '<path d="M12 21s-6-5.5-6-10a6 6 0 1 1 12 0c0 4.5-6 10-6 10Z"/><circle cx="12" cy="11" r="2"/>',
+  restart: '<path d="M4 12a8 8 0 1 0 2.6-5.9M4 5v4h4"/>'
+};
+function icons(root = document) {
+  $$('[data-i]', root).forEach(el => {
+    el.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[el.dataset.i] + '</svg>';
+    el.style.display = 'inline-flex';
+  });
+}
+
+const ACCENTS = [['lime', 'лайм'], ['cobalt', 'кобальт'], ['violet', 'фиолет'], ['emerald', 'изумруд'], ['fuchsia', 'фуксия'], ['powder', 'пудра']];
+const TOPICS = [
+  { k: 'a', title: 'Завтрак за 5 минут', why: 'Короткие рецепты с готовым блюдом в первом кадре набирают в 2–3 раза больше просмотров.', sec: 28 },
+  { k: 'b', title: 'Что я ем за день', why: 'Формат «день в тарелках» чаще всего досматривают до конца.', sec: 40 },
+  { k: 'c', title: 'Почему не поднимается тесто', why: 'Разбор одной ошибки собирает сохранения и комментарии.', sec: 34 }
+];
+const SCRIPTS = [
+  { k: 'a', title: 'Завтрак за 5 минут', line: 'Хук, продукты, процесс, призыв', sec: 28, status: 'ready', beats: [
+    ['Хук', 'Этот завтрак готовится быстрее, чем закипает чайник.'],
+    ['Продукты', 'Два яйца, лаваш, сыр и зелень. Больше ничего.'],
+    ['Процесс', 'Лаваш на сковороду, сверху яйца и сыр. Сложи пополам, по две минуты с каждой стороны.'],
+    ['Призыв', 'Сохрани, чтобы завтра не думать. Какой завтрак разобрать следующим?']] },
+  { k: 'b', title: 'Что я ем за день', line: 'Утро, обед, перекус, итог', sec: 40, status: 'ready', beats: [
+    ['Хук', 'Показываю всё, что съела за день, и считаю честно.'],
+    ['Утро', 'Овсянка с бананом и кофе без сахара.'],
+    ['Обед', 'Плов, но половина порции и салат рядом.'],
+    ['Перекус', 'Чай с мёдом вместо печенья.'],
+    ['Итог', 'Вышло 1800 калорий. Напиши, показать ли завтрашний день.']] },
+  { k: 'c', title: 'Почему не поднимается тесто', line: 'Ошибка, причина, как правильно', sec: 34, status: 'ready', beats: [
+    ['Хук', 'Если тесто не поднялось, почти всегда виновата одна ошибка.'],
+    ['Причина', 'Молоко было горячим. Дрожжи погибают уже при пятидесяти градусах.'],
+    ['Как правильно', 'Капни молоко на запястье. Тёплое, но не жжёт — можно сыпать дрожжи.'],
+    ['Призыв', 'Отправь тому, у кого вечно плоские булочки.']] }
+];
+const FOOD = [['Овсянка с бананом', 320], ['Плов', 650], ['Чай с мёдом', 45], ['Салат с курицей', 180], ['Курица с рисом', 580]];
+const LOCS = [
+  ['Кухня у окна', 'Утренний свет слева, чистая столешница.'],
+  ['Обеденный стол', 'Ровный фон, блюдо хорошо видно сверху.'],
+  ['Балкон', 'Мягкий свет до одиннадцати утра.']
+];
+const USERS = ['@plov.daily', '@bishkek.eats', '@almaty.kitchen', '@dastarkhan.home', '@tez.tamak', '@samsa.lab', '@naryn.cook', '@chai.boorsok', '@kazan.kebab', '@nan.i.sol'];
+const CL = { a: [3, 17, 22, 40, 58], b: [9, 26, 31, 47], c: [12, 36, 63] };
+const VBARS = [.3, .55, .85, .45, .7, 1, .6, .4, .8, .5, .3];
+
+const S = { scene: 'today', step: 0, phase: 'idle', run: 0, camera: false, inframe: false, shoot: null, cur: 0, forced: null, loc: 0 };
+const clusterOf = n => CL.a.includes(n) ? 'a' : CL.b.includes(n) ? 'b' : CL.c.includes(n) ? 'c' : null;
+
+/* ---------- accent ---------- */
+function setAccent(k) {
+  if (!ACCENTS.some(a => a[0] === k)) k = 'lime';
+  document.documentElement.dataset.accent = k;
+  $$('.swatch').forEach(s => s.setAttribute('aria-checked', String(s.dataset.accent === k)));
+  $$('[data-accent-name]').forEach(el => { el.textContent = ACCENTS.find(a => a[0] === k)[1]; });
+  try { localStorage.setItem('efirio-accent', k); } catch (e) { /* storage off */ }
+}
+
+/* ---------- render ---------- */
+function topicsHtml() {
+  return TOPICS.map(t => '<li class="topic"><span class="mark ' + t.k + '" aria-hidden="true"></span><h3>' + t.title + '</h3><p>' + t.why + '</p><span class="small">Сценарий на ' + t.sec + ' секунд</span></li>').join('');
+}
+function statusHtml(s) {
+  if (s === 'sent') return '<span class="status sent">отправлен</span>';
+  if (s === 'shot') return '<span class="status"><i data-i="check"></i>снят</span>';
+  return '<span class="status"><i data-i="check"></i>готов</span>';
+}
+function plural(n) {
+  if (n === 0) return 'Все сценарии сняты';
+  if (n === 1) return '1 сценарий готов';
+  return n + ' сценария готовы';
+}
+function renderScripts() {
+  const el = $('#scriptRows');
+  el.innerHTML = SCRIPTS.map((s, i) => '<li><button class="rowbtn" data-script="' + i + '"><span class="mark ' + s.k + '" aria-hidden="true"></span><span class="grow"><span class="t">' + s.title + '</span><span class="small">' + s.line + ', ' + s.sec + ' секунд</span></span>' + statusHtml(s.status) + '</button></li>').join('');
+  icons(el);
+  const left = SCRIPTS.filter(s => s.status !== 'shot').length;
+  const shot = SCRIPTS.length - left;
+  $('#scriptsTitle').textContent = plural(left);
+  $$('[data-scripts-count]').forEach(n => { n.textContent = left ? left + ' ' + (left === 1 ? 'готов' : 'готовы') : 'сняты'; });
+  $('#shotHead').textContent = 'Снимаем сегодня: ' + shot + ' из ' + SCRIPTS.length;
+  $('#planScripts').innerHTML = SCRIPTS.map((s, i) => '<li><button class="shot" data-script="' + i + '"><span class="mark ' + s.k + '" aria-hidden="true"></span><span class="grow">' + s.title + '</span><span class="st' + (s.status === 'shot' ? ' done' : '') + '">' + (s.status === 'shot' ? 'снят' : s.sec + ' с') + '</span></button></li>').join('');
+  renderStory();
+}
+function renderStory() {
+  const box = $('#story');
+  if (S.shoot) {
+    const n = SCRIPTS[S.shoot.i].beats.length;
+    box.innerHTML = Array.from({ length: n }, (_, j) => '<i class="' + (j < S.shoot.b ? 'done' : j === S.shoot.b ? 'now' : '') + '"></i>').join('');
+    box.setAttribute('aria-label', 'Шаг ' + (S.shoot.b + 1) + ' из ' + n);
+  } else {
+    const shot = SCRIPTS.filter(s => s.status === 'shot').length;
+    box.innerHTML = SCRIPTS.map(s => '<i class="' + (s.status === 'shot' ? 'done' : '') + '"></i>').join('');
+    box.setAttribute('aria-label', 'Снято ' + shot + ' из ' + SCRIPTS.length);
+  }
+}
+function renderStatic() {
+  $('#todayTopics').innerHTML = topicsHtml();
+  $('#resTopics').innerHTML = topicsHtml();
+  $('#food').innerHTML = FOOD.map(f => '<li><span class="grow">' + f[0] + '</span><span class="num"><span class="priv">' + f[1] + '</span> ккал</span></li>').join('');
+  $('#units').innerHTML = Array.from({ length: 12 }, () => '<i class="unit"></i>').join('');
+  $('#locs').innerHTML = LOCS.map((l, i) => '<button class="loc" data-loc="' + i + '" aria-pressed="' + (i === 0) + '"><span class="thumb"><i data-i="pin"></i></span><h3>' + l[0] + '</h3><p>' + l[1] + '</p></button>').join('');
+  $('#vbars').innerHTML = VBARS.map((h, k) => '<i style="--h:' + h + ';--k:' + k + '"></i>').join('');
+  let h = '';
+  for (let i = 0; i < 70; i++) {
+    const r = (Math.imul(i + 1, 2654435761) >>> 0) % 33;
+    const v = clusterOf(i) ? 62 + (i * 37) % 38 : 8 + r;
+    h += '<i data-n="' + i + '" style="--v:' + v + ';--k:' + i + '"></i>';
+  }
+  $('#chart').innerHTML = h;
+  $$('[data-swatches]').forEach(box => {
+    box.innerHTML = ACCENTS.map(a => '<button class="swatch" role="radio" data-accent="' + a[0] + '" aria-label="' + a[1] + '" title="' + a[1] + '"></button>').join('');
+  });
+  buildViewfinder();
+  renderScripts();
+}
+function buildViewfinder() {
+  const c = (x, y, sx, sy) => '<path d="M' + x + ' ' + (y + sy * 26) + 'V' + y + 'H' + (x + sx * 26) + '"/>';
+  $('#vfsvg').innerHTML =
+    '<g fill="#1D1D22"><ellipse cx="150" cy="190" rx="62" ry="76"/><path d="M28 420c0-92 52-136 122-136s122 44 122 136Z"/></g>' +
+    '<g stroke="rgba(255,255,255,.14)" stroke-width="1"><path d="M100 0V420M200 0V420M0 140H300M0 280H300"/></g>' +
+    '<g fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round">' + c(24, 54, 1, 1) + c(276, 54, -1, 1) + c(24, 396, 1, -1) + c(276, 396, -1, -1) + '</g>';
+}
+
+/* ---------- small helpers ---------- */
+function setVoice(state, label) {
+  $('#voice').dataset.state = state;
+  $('#vlabel').textContent = label || HINT;
+}
+function setLive(on) {
+  $('#live').classList.toggle('on', on);
+  $('#liveText').textContent = on ? 'в эфире' : 'пауза';
+}
+function bubble(role, text) {
+  const el = document.createElement('div');
+  el.className = 'msg ' + (role === 'u' ? 'me' : 'ai');
+  el.textContent = text;
+  const box = $('#bubbles');
+  box.appendChild(el);
+  box.scrollTop = box.scrollHeight;
+}
+function subtitle(text) {
+  const s = $('.subtext');
+  s.textContent = '';
+  if (text) { const hl = document.createElement('span'); hl.className = 'hl'; hl.textContent = text; s.appendChild(hl); }
+}
+let toastTimer;
+function toast(text) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 2600);
+}
+function setStatus(text) {
+  ['#planStatus', '#chipStatus'].forEach(id => { const p = $(id); p.textContent = text || ''; p.hidden = !text; });
+}
+function closeSheets() {
+  $('#menu').classList.remove('open');
+  $('#conv').classList.remove('open');
+  $('#scrim').classList.remove('on');
+}
+function openSheet(id) {
+  closeSheets();
+  $(id).classList.add('open');
+  $('#scrim').classList.add('on');
+}
+
+/* ---------- scenes ---------- */
+function go(scene) {
+  if (scene !== 'shoot' && S.shoot) { S.shoot = null; stopTimer(); setVoice('idle'); renderStory(); }
+  S.scene = scene;
+  app.classList.toggle('shooting', scene === 'shoot');
+  $$('.scene').forEach(s => s.classList.toggle('on', s.dataset.scene === scene));
+  const nav = scene === 'script' || scene === 'shoot' ? 'scripts' : scene === 'camera' || scene === 'locations' ? 'today' : scene;
+  $$('.nitem, .item[data-go]').forEach(b => b.setAttribute('aria-current', String(b.dataset.go === nav)));
+  $('#scenes').scrollTop = 0;
+  closeSheets();
+}
+function setCamera(on) {
+  S.camera = on;
+  $('#cam').classList.toggle('off', !on);
+  $$('.cbtn[data-act=camera], .toggle[data-act=camera]').forEach(b => b.setAttribute('aria-pressed', String(on)));
+  if (!on) showTag(false);
+}
+function showTag(on) { $('#handbox').hidden = !on; }
+
+let unitTimers = [];
+function playUnits(animate) {
+  unitTimers.forEach(clearTimeout); unitTimers = [];
+  const u = $$('.unit'), res = $('#allowRes');
+  const final = () => { u.forEach((el, i) => { el.classList.remove('count'); el.classList.toggle('yes', i < 2); }); res.classList.remove('wait'); };
+  if (!animate || reduce) { final(); return; }
+  u.forEach(el => el.classList.remove('count', 'yes'));
+  res.classList.add('wait');
+  u.forEach((el, i) => unitTimers.push(setTimeout(() => el.classList.add('count'), 150 + i * 70)));
+  unitTimers.push(setTimeout(final, 150 + 12 * 70 + 300));
+}
+
+let resTimers = [], resRun = 0;
+function playResearch(animate) {
+  resTimers.forEach(clearTimeout); resTimers = [];
+  const run = ++resRun;
+  const bars = $$('#chart i'), count = $('#count'), topics = $$('#resTopics .topic'), chart = $('#chart');
+  const cluster = (k, on) => CL[k].forEach(i => bars[i].classList.toggle(k, on));
+  if (!animate || reduce) {
+    chart.classList.remove('anim'); count.textContent = '70';
+    ['a', 'b', 'c'].forEach((k, i) => { cluster(k, true); topics[i].classList.remove('wait'); });
+    return;
+  }
+  ['a', 'b', 'c'].forEach((k, i) => { cluster(k, false); topics[i].classList.add('wait'); });
+  chart.classList.remove('anim'); void chart.offsetWidth; chart.classList.add('anim');
+  const t0 = performance.now();
+  const tick = now => {
+    if (run !== resRun) return;
+    const p = Math.min(1, (now - t0) / 1200);
+    count.textContent = String(Math.round(70 * p));
+    if (p < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  resTimers.push(setTimeout(() => { if (run === resRun) count.textContent = '70'; }, 1300));
+  ['a', 'b', 'c'].forEach((k, i) => resTimers.push(setTimeout(() => { cluster(k, true); topics[i].classList.remove('wait'); }, 1350 + i * 350)));
+}
+function barDetail(n) {
+  $$('#chart i').forEach(t => t.classList.toggle('sel', Number(t.dataset.n) === n));
+  const k = clusterOf(n);
+  const views = k ? 180 + (n * 37) % 460 : 8 + (n * 13) % 80;
+  const topic = k ? TOPICS[['a', 'b', 'c'].indexOf(k)].title : null;
+  const d = $('#tileDetail');
+  d.innerHTML = '<b>' + USERS[n % USERS.length] + '</b>, ' + views + ' тыс. просмотров. ' + (topic ? 'Сильный ролик, тема «' + topic + '».' : 'Обычный ролик, в темы не вошёл.') + ' В приложении здесь будет ссылка на оригинал.';
+  d.hidden = false;
+}
+
+function openScript(i) {
+  S.cur = i;
+  const s = SCRIPTS[i];
+  $('#sTitle').textContent = s.title;
+  $('#sMeta').textContent = 'Вертикальный ролик, около ' + s.sec + ' секунд';
+  $('#sBeats').innerHTML = s.beats.map(b => '<li><span class="lab">' + b[0] + '</span><span>' + b[1] + '</span></li>').join('');
+  go('script');
+}
+function sendTg() {
+  SCRIPTS.forEach(s => { if (s.status === 'ready') s.status = 'sent'; });
+  renderScripts();
+  toast('Отправлено в Telegram');
+}
+
+let timerId = null, timerT = 0;
+function stopTimer() { clearInterval(timerId); timerId = null; }
+function startTimer() {
+  stopTimer(); timerT = 0; $('#shTimer').textContent = '00:00';
+  timerId = setInterval(() => { timerT++; $('#shTimer').textContent = '00:' + String(timerT % 60).padStart(2, '0'); }, 1000);
+}
+function renderShoot() {
+  const sc = SCRIPTS[S.shoot.i], b = sc.beats[S.shoot.b];
+  $('#shStep').textContent = sc.title + ', шаг ' + (S.shoot.b + 1) + ' из ' + sc.beats.length + ': ' + b[0].toLowerCase();
+  $('#shText').textContent = b[1];
+  renderStory();
+  startTimer();
+}
+function startShoot(i) {
+  const idx = typeof i === 'number' ? i : SCRIPTS.findIndex(s => s.status !== 'shot');
+  if (idx < 0) { toast('Все сценарии уже сняты'); return; }
+  S.run++; S.phase = 'idle';
+  go('shoot');
+  S.shoot = { i: idx, b: 0 };
+  renderShoot();
+  subtitle('');
+  setLive(true);
+  setVoice('shoot', 'молчу, идёт съёмка');
+}
+function shNext() {
+  if (!S.shoot) return;
+  if (S.shoot.b >= SCRIPTS[S.shoot.i].beats.length - 1) { shDone(); return; }
+  S.shoot.b++; renderShoot();
+}
+function shPrev() { if (S.shoot && S.shoot.b > 0) { S.shoot.b--; renderShoot(); } }
+function shDone() {
+  if (!S.shoot) return;
+  SCRIPTS[S.shoot.i].status = 'shot';
+  go('scripts');
+  renderScripts();
+  toast('Сценарий снят');
+}
+
+/* ---------- the scripted dialogue ---------- */
+const STEPS = [
+  { u: 'Эфи, привет. Ты меня видишь?', a: 'Привет, Айгерим. Вижу.', act: () => { setCamera(true); go('camera'); } },
+  { u: 'Что у меня в руках?', a: 'Чипсы.', act: () => { setCamera(true); go('camera'); showTag(true); } },
+  { u: 'Сколько можно?', a: 'До цели два кило. На сегодня осталось двадцать пять калорий, это две штуки.', act: () => { go('ration'); playUnits(true); } },
+  { u: 'Эх. Что у нас на сегодня?', a: 'Ночью разобрала семьдесят роликов конкурентов. Залетают три темы, сценарии уже готовы.', act: () => { go('research'); playResearch(true); } },
+  { u: 'А что делаю я?', a: 'Ты только снимаешь. Подобрать место для съёмки?', act: () => { go('locations'); } },
+  { u: 'Не надо. А что ты смонтировала за ночь?', a: 'Монтировать я пока не умею. Зато три сценария готовы.', act: () => { go('scripts'); } },
+  { u: 'Отправь мне в Телеграм.', a: 'Отправила. Отложи чипсы, пошли снимать.', act: () => { go('scripts'); sendTg(); setStatus('чипсы отложены'); } },
+  { u: 'Поехали.', a: null, act: () => { startShoot(); } }
+];
+async function turn(st) {
+  const id = ++S.run;
+  setLive(true);
+  S.phase = 'listening'; setVoice('listening', 'слушаю');
+  await wait(700); if (id !== S.run) return;
+  bubble('u', st.u);
+  S.phase = 'thinking'; setVoice('thinking', 'думаю');
+  await wait(650); if (id !== S.run) return;
+  if (st.act) st.act();
+  if (id !== S.run) return;
+  if (st.a) {
+    bubble('a', st.a); subtitle(st.a);
+    S.phase = 'speaking'; setVoice('speaking', 'говорю');
+    await wait(Math.min(4500, 1000 + st.a.length * 40)); if (id !== S.run) return;
+  }
+  S.phase = 'idle';
+  if (S.shoot) setVoice('shoot', 'молчу, идёт съёмка'); else setVoice('idle');
+}
+function press() {
+  if (S.phase === 'paused') { S.phase = 'idle'; setLive(true); setVoice('idle'); return; }
+  if (S.shoot) { bubble('u', 'Дальше'); shNext(); return; }
+  if (S.phase === 'listening' || S.phase === 'thinking') return;
+  if (S.phase === 'speaking') { S.run++; S.phase = 'idle'; }
+  if (S.step >= STEPS.length) { setVoice('idle'); toast('Диалог закончился. «Сначала» запустит его заново'); return; }
+  turn(STEPS[S.step++]);
+}
+function pause() {
+  if (S.shoot) return;
+  S.run++; S.phase = 'paused';
+  setLive(false); setVoice('paused', 'пауза');
+}
+function say(text) {
+  const t = text.toLowerCase();
+  bubble('u', text);
+  let r;
+  if (/камер|видишь|посмотри/.test(t)) { setCamera(true); go('camera'); r = 'Вижу тебя.'; }
+  else if (/можно|рацион|ккал|калор/.test(t)) { go('ration'); playUnits(true); r = 'На сегодня осталось двадцать пять калорий.'; }
+  else if (/конкурент|разбор/.test(t)) { go('research'); playResearch(true); r = 'Вот ночной разбор: семьдесят роликов и три темы.'; }
+  else if (/сценар/.test(t)) { go('scripts'); r = 'Сценарии здесь.'; }
+  else if (/мест/.test(t)) { go('locations'); r = 'Подобрать место для съёмки?'; }
+  else if (/съёмк|съемк|снима|поехали/.test(t)) { startShoot(); r = null; }
+  else if (/телеграм|telegram/.test(t)) { go('scripts'); sendTg(); r = 'Отправила в Telegram.'; }
+  else if (/монтаж|смонтир/.test(t)) { r = 'Монтировать я пока не умею.'; }
+  else if (/цвет/.test(t)) { go('settings'); r = 'Цвет меняется в настройках.'; }
+  else if (/сегодня|план/.test(t)) { go('today'); r = 'Три темы на сегодня, сценарии готовы.'; }
+  else r = 'Это прототип: я понимаю только простые просьбы. Нажми на волну, и диалог пойдёт по шагам.';
+  if (r) setTimeout(() => { bubble('a', r); subtitle(r); }, 350);
+}
+function setInframe(on) {
+  S.inframe = on;
+  app.classList.toggle('inframe', on);
+  $$('.priv').forEach(el => { if (!el.dataset.v) el.dataset.v = el.textContent; el.textContent = on ? '•••' : el.dataset.v; });
+  $$('[data-act=inframe]').forEach(b => b.setAttribute('aria-pressed', String(on)));
+  $('#inframeState').textContent = on ? 'включён' : 'выключен';
+}
+function reset() {
+  S.run++; S.step = 0; S.phase = 'idle';
+  if (S.shoot) { S.shoot = null; stopTimer(); }
+  $('#bubbles').innerHTML = '';
+  subtitle(''); setStatus(''); setLive(false);
+  SCRIPTS.forEach(s => { s.status = 'ready'; });
+  renderScripts();
+  setCamera(false);
+  playUnits(false); playResearch(false);
+  $('#tileDetail').hidden = true;
+  $$('#chart i').forEach(t => t.classList.remove('sel'));
+  go('today');
+  setVoice('idle');
+}
+
+/* ---------- layout ---------- */
+function layout() {
+  const wide = window.innerWidth >= 1024;
+  const phone = S.forced ? S.forced === 'phone' : !wide;
+  app.classList.toggle('is-phone', phone);
+  app.classList.toggle('is-desk', !phone);
+  document.body.classList.toggle('framed', phone && wide);
+  $$('#devSeg button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.dev === 'phone') === phone)));
+  $('.subtext').dataset.hint = phone ? 'Нажми на волну и говори.' : 'Нажми на волну или пробел и говори.';
+  if (!phone) closeSheets();
+}
+
+/* ---------- events ---------- */
+const ACT = {
+  reset, sendTg, shNext, shPrev, shDone, closeSheets,
+  menu: () => openSheet('#menu'),
+  openConv: () => { if (app.classList.contains('is-phone')) openSheet('#conv'); else $('#input').focus(); },
+  openConvType: () => { openSheet('#conv'); setTimeout(() => $('#input').focus(), 260); },
+  camera: () => { setCamera(!S.camera); if (S.camera) go('camera'); },
+  inframe: () => setInframe(!S.inframe),
+  startShoot: () => startShoot(),
+  startShootCur: () => startShoot(S.cur),
+  locYes: () => { toast('Место выбрано: ' + LOCS[S.loc][0].toLowerCase()); go('today'); },
+  locNo: () => go('today'),
+  forget: e => { e.target.closest('li').remove(); toast('Забыла'); },
+  noop: () => toast('В прототипе это не работает')
+};
+document.addEventListener('click', e => {
+  const chart = e.target.closest('#chart');
+  if (chart) {
+    const r = chart.getBoundingClientRect();
+    barDetail(Math.max(0, Math.min(69, Math.floor((e.clientX - r.left) / r.width * 70))));
+    return;
+  }
+  const btn = e.target.closest('button, .scrim');
+  if (!btn) return;
+  if (btn.id === 'voice') press();
+  else if (btn.dataset.accent) setAccent(btn.dataset.accent);
+  else if (btn.dataset.dev) { S.forced = btn.dataset.dev; layout(); }
+  else if (btn.dataset.go) go(btn.dataset.go);
+  else if (btn.dataset.act && ACT[btn.dataset.act]) ACT[btn.dataset.act](e);
+  else if (btn.dataset.script) openScript(Number(btn.dataset.script));
+  else if (btn.dataset.loc) { S.loc = Number(btn.dataset.loc); $$('.loc').forEach(l => l.setAttribute('aria-pressed', String(l === btn))); }
+  else if (btn.parentElement && btn.parentElement.hasAttribute('data-seg')) $$('button', btn.parentElement).forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+  else if (btn.classList.contains('sw')) btn.setAttribute('aria-checked', String(btn.getAttribute('aria-checked') !== 'true'));
+  if (e.detail > 0 && btn.blur) btn.blur();
+});
+$('#form').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('#input').value.trim();
+  if (!v) return;
+  $('#input').value = '';
+  say(v);
+});
+document.addEventListener('keydown', e => {
+  const ae = document.activeElement;
+  const busy = ae && /^(INPUT|TEXTAREA|BUTTON|A|SELECT)$/.test(ae.tagName);
+  if (e.code === 'Space' && !busy) { e.preventDefault(); press(); }
+  if (e.key === 'Escape') { if ($('#scrim').classList.contains('on')) closeSheets(); else pause(); }
+  if (S.shoot && !(ae && ae.tagName === 'INPUT')) {
+    if (e.key === 'ArrowRight') shNext();
+    if (e.key === 'ArrowLeft') shPrev();
+  }
+});
+window.addEventListener('resize', layout);
+
+let saved = 'lime';
+try { saved = localStorage.getItem('efirio-accent') || 'lime'; } catch (e) { /* storage off */ }
+renderStatic();
+icons();
+setAccent(saved);
+playUnits(false);
+playResearch(false);
+go('today');
+layout();
+setTimeout(() => document.body.classList.remove('preload'), 80);
+})();
+</script>
+</body>
+</html>

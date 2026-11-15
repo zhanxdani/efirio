@@ -18,6 +18,12 @@
       "runtimeExecutable": "/Users/zhantai/.local/bin/pnpm",
       "runtimeArgs": ["--filter", "web", "dev", "--port", "5173", "--strictPort"],
       "port": 5173
+    },
+    {
+      "name": "web-live",
+      "runtimeExecutable": "/Users/zhantai/.local/bin/pnpm",
+      "runtimeArgs": ["--filter", "web", "dev", "--mode", "live", "--port", "5173", "--strictPort"],
+      "port": 5173
     }
   ]
 }

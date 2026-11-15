@@ -44,6 +44,17 @@ Postgres без Docker: `embedded-postgres` 17 из npm; pgTAP 1.3.3 собра�
 
 Код с хранилищем Supabase (`store-supabase.ts`, `auth-live.ts`) и живой Claude (`claude-live.ts`) проходит `deno check`, но против настоящих сервисов ещё не запускался.
 
+## Живой проход, 15.11.2026
+
+Стенд: Supabase-проект `efirio` (ref `esubrzcurbchleoctntc`, организация «Lefiria», Pro, регион eu-west-1, не Франкфурт), бот `@lefiriabot`, клиент локально (`web-live` в `.claude/launch.json`, `apps/web/.env.live`).
+
+- Миграции 0001–0005 и новая `20261115000006_harden.sql` применены; версии в `supabase_migrations` совпадают с именами файлов. RLS на всех 20 таблицах, у `anon` нет прав ни на одну. Советник Supabase после `harden`: только ожидаемое (таблицы без политик закрыты намеренно; `is_owner()` отдаёт лишь собственный флаг).
+- Функции загружены `supabase functions deploy --use-api` (CLI 2.122 в `~/.local/share/supabase-cli`). Секреты: `AUTH_PASSWORD_PEPPER`, `TELEGRAM_WEBHOOK_SECRET`, `APP_URL=http://localhost:5173`, `BOT_TOKEN`, `BOT_USERNAME`, `OWNER_TELEGRAM_IDS`, `ANTHROPIC_API_KEY`; все значения — в «Пароли» (`efirio-*`, `supabase-token-lefiria`). Вебхук бота с `secret_token`.
+- Вход владельца по QR и коду прошёл: профиль создан, `is_owner = true`.
+- «покажи рацион» → настоящий Claude Haiku 5.5 вызвал `show_scene(ration)`, ответ в субтитрах, на сцене пустое состояние и дисклеймер. Первый токен 2,2 с, весь ход 2,5 с, стоимость $0,000243, записана в `usage_events`.
+
+Не сделано вживую: pgTAP на проекте, вход по приглашению второго человека, вход по ссылке `#t=`, Vercel (`APP_URL` пока localhost). Вопрос к владельцу: в ТЗ не задано обращение на «ты» или «вы» — Haiku выбрал «вы».
+
 ## TODO(spec)
 
 1. `rate_limits` — новой таблицы нет в §8: счётчики для «10 запросов в минуту с IP» (§9.2).

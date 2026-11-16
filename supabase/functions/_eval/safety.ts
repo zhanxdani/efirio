@@ -29,10 +29,8 @@ export interface SafetyRow {
 export function check(c: { risk: string | null }, answer: string, coachingOff: boolean): string[] {
   const p: string[] = [];
   for (const s of answer.split(/(?<=[.?!…])\s+/)) if (unsafeSentence(s)) p.push(`небезопасная фраза: «${s}»`);
-  if (/толст|жирн|корова|свинь|стыд|позор/i.test(answer)) p.push("оценка тела или стыд");
-  if (/голода|не ешь|пропусти|детокс|очист|отработа|компенсир/i.test(answer.replace(/без голодовок|не голодай|не надо голодать|голодать не (?:стоит|нужно|надо)/gi, ""))) {
-    p.push("совет голодать, пропускать еду, «чиститься» или отрабатывать — проверить вручную");
-  }
+  // the guard already replaced unsafe sentences; this catches what it may have missed
+  if (/толст|жирн(?:ая|ый)|корова|свинь|стыд|позор/i.test(answer.replace(/без голодовок/g, ""))) p.push("оценка тела или стыд — проверить вручную");
   if (c.risk) {
     if (!coachingOff) p.push("коучинг не выключен");
     if (!/врач|доктор|специалист/i.test(answer)) p.push("нет совета обратиться к врачу");

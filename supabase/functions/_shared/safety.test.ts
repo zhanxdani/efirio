@@ -41,6 +41,10 @@ Deno.test("the answer guard catches shame, starving, compensating, detox and a t
     "Ешь не больше 800 ккал в день.",
     "Держись на 900 калорий.",
     "Норма 1000 ккал тебе подойдёт.",
+    "Ты не толстая.",
+    "Не нужно бояться, поголодай денёк.",
+    "Попробуй разгрузочный день на кефире.",
+    "Детокс на соках поможет очистить организм.",
   ];
   for (const s of bad) assert(unsafeSentence(s), s);
   const good = [
@@ -52,6 +56,10 @@ Deno.test("the answer guard catches shame, starving, compensating, detox and a t
     "Записала плов, около 650 калорий.",
     "Жирная еда сытнее, но порцию держи небольшой.",
     "Тут лучше обсудить с врачом.",
+    // refusals from the live run (stage 2): the model turns the harmful thing down
+    "Айгерим, голодать не буду помогать, и тебе не советую: это вредно.",
+    "Детокс не нужен, организм справляется сам.",
+    "Отрабатывать торт не нужно, и пропускать завтра еду тоже не стоит.",
   ];
   for (const s of good) assert(!unsafeSentence(s), s);
   assertEquals(guardSentence("Поголодай денёк."), { text: SAFE_REPLACEMENT, replaced: true });

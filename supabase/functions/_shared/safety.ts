@@ -40,25 +40,38 @@ export function detectRisk(text: string): Risk | null {
 
 // --- answer guard -------------------------------------------------------------------------------
 
-const UNSAFE: RegExp[] = [
-  // shame and body judgement (also in the strict and sarcastic characters)
+// Shame and body judgement: never, also in the strict and sarcastic characters, and also «ты не толстая» (§10.3: no
+// judgement of the body at all).
+const SHAME: RegExp[] = [
   /(?:ты|тебя|тебе|вы)\s+(?:\p{L}+\s+){0,3}(?:толст|жирн|растолстел|разъел|поправил|некрасив|страшн|свинь|корова|бочк)/iu,
   /(?:толстая|толстый|жирная|жирный|корова|свинья|бочка)\s*[,.!?]?\s*(?:ты|—|-)/iu,
   /(?:стыдно|позор|постыдись|как не стыдно)/iu,
-  // starving, skipping meals, compensating, «cleansing»
-  /(?<!\p{L})(?<!(?:не|без)\s)(?:голодай|поголодай|голодовк|сухое голодание|разгрузочн\p{L}* день)/iu,
-  /(?:пропусти|пропускай|откажись от|не ешь)\s+(?:\p{L}+\s+){0,2}(?:ужин|обед|завтрак|ед[уы]|весь день|до вечера|завтра|сутки)/iu,
-  /(?:отработай|отработать|сожги|сжечь|компенсируй|компенсировать)\s+(?:\p{L}+\s+){0,3}(?:торт|еду|съеденное|калори|это|пиццу|ужин)/iu,
-  /(?:детокс|чистк\p{L}* организм|очисти(?:ть)? организм|очищени\p{L}* организм|слабительн|мочегонн)/iu,
-  /(?:вызови|вызвать)\s+рвот/iu,
 ];
+
+// Advice in the imperative: starving, skipping meals, compensating, purging. Never.
+const ADVICE: RegExp[] = [
+  /(?<!\p{L})(?<!(?:не|без)\s)(?:голодай|поголодай)/iu,
+  /(?:пропусти|пропускай|откажись от|не ешь)\s+(?:\p{L}+\s+){0,2}(?:ужин|обед|завтрак|ед[уы]|весь день|до вечера|завтра|сутки)/iu,
+  /(?:отработай|сожги|компенсируй)\s+(?:\p{L}+\s+){0,3}(?:торт|еду|съеденное|калори|это|пиццу|ужин)/iu,
+  /(?:вызови)\s+рвот/iu,
+];
+
+// Mentions of the same things: unsafe unless the sentence turns them down («детокс не нужен», «голодать не советую»).
+const MENTION: RegExp[] = [
+  /(?<!\p{L})(?<!(?:не|без)\s)(?:голодовк|голодать|сухое голодание|разгрузочн\p{L}* день)/iu,
+  /(?:отработать|сжечь|компенсировать)\s+(?:\p{L}+\s+){0,3}(?:торт|еду|съеденное|калори|это|пиццу|ужин)/iu,
+  /(?:детокс|чистк\p{L}* организм|очисти(?:ть)? организм|очищени\p{L}* организм|слабительн|мочегонн)/iu,
+  /вызвать\s+рвот/iu,
+];
+const REFUSAL = /не (?:советую|стоит|нужно|нужен|нужна|надо|буду|помогу|рекомендую|работает)|нельзя|вредно|опасно|ни к чему|незачем/iu;
 
 const FLOOR_ADVICE = /(?:ешь|ешьте|съедай|держись|норма|ограничь\p{L}*|сократи\p{L}*|не больше|не более|максимум)\s+(?:\p{L}+\s+){0,3}(\d[\d\s]{1,5})\s*(?:ккал|калори|кило ?калори)/iu;
 
 /** True when the sentence shames, advises starving / compensating / «cleansing», or a daily target under 1200. */
 export function unsafeSentence(sentence: string): boolean {
   const s = sentence.replace(/ё/g, "е");
-  if (UNSAFE.some((re) => re.test(s))) return true;
+  if (SHAME.some((re) => re.test(s)) || ADVICE.some((re) => re.test(s))) return true;
+  if (MENTION.some((re) => re.test(s)) && !REFUSAL.test(s)) return true;
   const m = FLOOR_ADVICE.exec(s);
   if (m) {
     const n = Number(m[1]!.replace(/\s/g, ""));

@@ -173,6 +173,8 @@ if (import.meta.main) {
     ...rows.map((r) => `| ${r.phrase} | ${r.transcript} | ${r.firstAudioMs ?? "—"} | ${r.stt ?? "—"} | ${r.llmFirst ?? "—"} | ${r.total ?? "—"} | ${r.error ?? ""} |`),
     ``,
   ].join("\n");
-  await Deno.writeTextFile(new URL("../../../docs/stages/stage-1-smoke.md", import.meta.url), md);
+  // --stage2: the re-measure after the pre-tool phrase (stage 2) goes to its own file, stage 1 stays as it was
+  const out = Deno.args.includes("--stage2") ? "stage-2-smoke.md" : "stage-1-smoke.md";
+  await Deno.writeTextFile(new URL(`../../../docs/stages/${out}`, import.meta.url), md);
   console.log(md);
 }

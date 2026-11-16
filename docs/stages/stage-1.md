@@ -68,10 +68,11 @@
 
 1. **Ключ ElevenLabs — уже готов** (16.11.2026): в «Пароли» он лежит как `efirio-elevenlabs`, в секретах Supabase — как `ELEVENLABS_API_KEY`. Права у ключа только на Speech to Text и Text to Speech, поэтому `/v1/user` отвечает `missing_permissions` — так и должно быть.
 2. **Три голоса** (SPEC §17.2). Выбрать на слух, они должны поддерживать русский. Их `voice_id` прописываются в `app_settings.voices` (v1, v2, v3). Пока голоса не выбраны, голосовой ответ приходит текстом с тостом.
-3. **Деплой** (только с согласия):
-   - миграция `20261116000007_voice.sql`;
-   - функции `voice-turn` и `tts` (`functions deploy --use-api`), у `tts` в `config.toml` стоит `verify_jwt = false`;
-   - пуш в `main`, чтобы Vercel пересобрал сайт: изменения в `apps/web` есть.
+3. **Деплой — сделан 16.11.2026** с согласия владельца:
+   - миграция `20261116000007_voice.sql` применена через Management API (`db query --linked`) вместе с записью версии в `supabase_migrations`; проверено: функция `text_messages_today` считает только `via = 'text'`, цена STT 0,0034;
+   - функции `voice-turn` (v9) и `tts` (v1) загружены, обе с `verify_jwt = false`; без входа отвечают `unauthorized` нашим форматом, CORS открыт только для `https://lefiria.vercel.app`;
+   - `main` запушен, Vercel пересобрал сайт: `/vendor/vad` и `/vendor/mediapipe` отдаются с типами `application/wasm` и `application/javascript`.
+   - Живой голос всё ещё не проверен: голоса в `app_settings.voices` не выбраны, поэтому ответы пока приходят текстом с тостом.
 4. **Разрешение на платные прогоны:** `pnpm smoke:live -- --yes` (20 ходов, ~$0,06) и `pnpm eval:models -- --yes` (~$0,3).
 5. **Ручная проверка на ноутбуке:** 10 ответов подряд вслух без лишних реплик; метка у руки; рация в шумном месте.
 

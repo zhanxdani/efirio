@@ -3,20 +3,24 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "node scripts/copy-vendor.mjs && vite",
+    "build": "node scripts/copy-vendor.mjs && tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "dev:mock": "node ../../scripts/dev-mock-api.mjs"
+    "dev:mock": "node ../../scripts/dev-mock-api.mjs",
+    "e2e": "node scripts/copy-vendor.mjs && playwright test"
   },
   "dependencies": {
     "@fontsource/golos-text": "^5.2.0",
     "@fontsource/unbounded": "^5.2.0",
+    "@mediapipe/tasks-vision": "^1.2.3",
+    "@ricky0123/vad-web": "^0.0.31",
     "@supabase/supabase-js": "2",
     "@tanstack/react-query": "5",
     "i18next": "24",
     "lucide-react": "^1.72.0",
+    "onnxruntime-web": "^1.31.1",
     "qrcode-generator": "^1.4.4",
     "react": "18.3.1",
     "react-dom": "18.3.1",
@@ -25,6 +29,7 @@
     "zustand": "5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "4",
     "@testing-library/react": "16",
     "@types/react": "18",

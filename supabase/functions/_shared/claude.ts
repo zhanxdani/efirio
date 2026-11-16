@@ -5,8 +5,10 @@ import type { ToolDef } from "./tools.ts";
 export type TextBlock = { type: "text"; text: string };
 export type ToolUseBlock = { type: "tool_use"; id: string; name: string; input: unknown };
 export type ToolResultBlock = { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean };
+/** The current camera frame (F-24): JPEG, base64. Only ever in the current turn, never in history. */
+export type ImageBlock = { type: "image"; mediaType: "image/jpeg"; data: string };
 export type AssistantBlock = TextBlock | ToolUseBlock;
-export type UserBlock = TextBlock | ToolResultBlock;
+export type UserBlock = TextBlock | ToolResultBlock | ImageBlock;
 
 export type LlmMessage =
   | { role: "user"; content: string | UserBlock[] }
@@ -46,6 +48,8 @@ export interface MockRule {
 }
 
 export const DEFAULT_MOCK_SCRIPT: MockRule[] = [
+  { match: /в руках|что (это|у меня)/i, tool: { name: "tag_object", input: { label: "пачка чипсов" } }, reply: "Пачка чипсов." },
+  { match: /посмотри на меня|видишь меня|камер/i, tool: { name: "show_scene", input: { scene: "camera" } }, reply: "Вижу тебя." },
   { match: /рацион|калори|что я ел/i, tool: { name: "show_scene", input: { scene: "ration" } }, reply: "Открыла рацион. Он пока пустой, заполни профиль." },
   { match: /сегодня|тем[ыа]/i, tool: { name: "show_scene", input: { scene: "today" } }, reply: "Открыла сцену на сегодня." },
   { match: /сценари/i, tool: { name: "show_scene", input: { scene: "scripts" } }, reply: "Открыла сценарии." },
@@ -76,7 +80,11 @@ function hasToolResultLast(messages: LlmMessage[]): boolean {
 function turnText(messages: LlmMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
-    if (m.role === "user" && typeof m.content === "string") return m.content;
+    if (m.role !== "user") continue;
+    if (typeof m.content === "string") return m.content;
+    if (m.content.some((b) => b.type === "tool_result")) continue;
+    const t = m.content.find((b): b is TextBlock => b.type === "text");
+    if (t) return t.text;
   }
   return lastUserText(messages);
 }

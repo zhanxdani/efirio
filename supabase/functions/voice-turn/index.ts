@@ -4,16 +4,21 @@ import { createMockLlm } from "../_shared/claude.ts";
 import { fail } from "../_shared/cors.ts";
 import { adminClient, userIdFromRequest } from "../_shared/db.ts";
 import { servicesMode } from "../_shared/env.ts";
+import { createMockStt } from "../_shared/speech.ts";
+import { lazyLiveStt } from "../_shared/speech-live.ts";
 import { supabaseStore } from "../_shared/store-supabase.ts";
 import { handleVoiceTurn } from "./handler.ts";
 
-const llm = servicesMode() === "mock" ? createMockLlm() : createLiveLlm();
+const mock = servicesMode() === "mock";
+const llm = mock ? createMockLlm() : createLiveLlm();
+const stt = mock ? createMockStt() : lazyLiveStt();
 
 Deno.serve(async (req) => {
   try {
     return await handleVoiceTurn(req, {
       store: supabaseStore(adminClient()),
       llm,
+      stt,
       model: LIVE_MODEL,
       authenticate: userIdFromRequest,
       now: () => new Date(),

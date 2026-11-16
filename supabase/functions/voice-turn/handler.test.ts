@@ -2,6 +2,7 @@ import { assert, assertAlmostEquals, assertEquals } from "jsr:@std/assert@1";
 import { handleVoiceTurn } from "./handler.ts";
 import type { VoiceDeps } from "./handler.ts";
 import { createMockLlm, LlmError } from "../_shared/claude.ts";
+import { createMockStt } from "../_shared/speech.ts";
 import type { LlmClient, LlmRequest, LlmResult } from "../_shared/claude.ts";
 import { MemoryStore, parseSse } from "../_shared/testing.ts";
 import type { SseEvent } from "../_shared/testing.ts";
@@ -18,6 +19,7 @@ async function setup(over: Partial<VoiceDeps> = {}) {
   const deps: VoiceDeps = {
     store,
     llm: createMockLlm(),
+    stt: createMockStt(),
     model: "claude-haiku-5-5",
     authenticate: (req) => Promise.resolve(req.headers.get("authorization") === "Bearer good" ? "u1" : null),
     now: () => NOW,
@@ -117,7 +119,7 @@ Deno.test("the system prompt is cached and the state block is not; tools stream 
   assert(req.system[1]!.text.includes("не ест глютен"));
   assert(req.system[1]!.text.includes("Открытая сцена: ration"));
   assert(req.system[1]!.text.includes("Айгерим"));
-  assertEquals(req.tools.map((t) => t.name), ["show_scene"]);
+  assertEquals(req.tools.map((t) => t.name), ["show_scene", "tag_object"]);
   assert(req.tools.every((t) => t.eager_input_streaming));
   assertEquals(req.messages.at(-1), { role: "user", content: "привет всем" });
 });
@@ -186,7 +188,7 @@ Deno.test("empty, one-character and too long text never reach the model", async 
   assertEquals(called, 1);
 });
 
-Deno.test("audio is not enabled in stage 0; an event is a no-op done", async () => {
+Deno.test("audio that is not a WAV is refused before recognition; an event is a no-op done", async () => {
   const { deps } = await setup();
   const fd = new FormData();
   fd.set("audio", new Blob([new Uint8Array(10)], { type: "audio/wav" }), "a.wav");

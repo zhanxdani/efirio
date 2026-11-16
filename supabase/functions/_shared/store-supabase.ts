@@ -13,7 +13,9 @@ import type {
   Prices,
   Profile,
   Settings,
+  TtsRow,
   UsageEvent,
+  Voice,
 } from "./types.ts";
 
 const PROFILE_COLUMNS =
@@ -95,6 +97,7 @@ export function supabaseStore(db: SupabaseClient): Store {
         daily_script_jobs: n("daily_script_jobs", 10),
         paused: m.get("paused") === true,
         prices: (m.get("prices") ?? {}) as Prices,
+        voices: (m.get("voices") ?? {}) as Record<string, Voice>,
       };
     },
     async monthSpendUsd() {
@@ -127,6 +130,18 @@ export function supabaseStore(db: SupabaseClient): Store {
     async insertMessage(m: NewMessage) {
       const res = await db.from("messages").insert(m).select("id").single();
       return (must(res, "insertMessage") as { id: number }).id;
+    },
+
+    async enqueueTts(row) {
+      const res = await db.from("tts_queue").insert(row).select("id").single();
+      return (must(res, "enqueueTts") as { id: string }).id;
+    },
+    async takeTts(id, userId) {
+      // delete ... returning: one request can take a row only once.
+      const res = await db.from("tts_queue").delete().eq("id", id).eq("user_id", userId)
+        .select("id, user_id, text, voice_key, expires_at");
+      const rows = must(res, "takeTts") as TtsRow[];
+      return rows[0] ?? null;
     },
   };
 }

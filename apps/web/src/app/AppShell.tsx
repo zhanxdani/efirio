@@ -10,6 +10,8 @@ import { PlanPanel } from "../features/stage/PlanPanel";
 import { Stage } from "../features/stage/Stage";
 import { useStage } from "../features/stage/store";
 import { Sheet } from "../shared/ui/Sheet";
+import { stopCamera } from "../features/camera/camera";
+import { session, setWalkie } from "../features/voice/controller";
 import { DESKTOP_QUERY, useMediaQuery } from "./useMediaQuery";
 
 function isTyping(el: EventTarget | null): boolean {
@@ -24,24 +26,50 @@ export function AppShell() {
   const { status } = useAuth();
   const chatOpen = useStage((s) => s.chatOpen);
   const setChatOpen = useStage((s) => s.setChatOpen);
-  const showToast = useStage((s) => s.showToast);
   useHistory();
 
-  // Space is the voice key (stage 1); for now it only says so.
+  // Keys (SPEC §11.2): Space starts, interrupts, or (walkie-talkie) records while held; Esc pauses.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Space" && !isTyping(e.target) && !(e.target instanceof HTMLButtonElement)) {
-        e.preventDefault();
-        showToast(t("voice.coming"));
+    const own = (e: KeyboardEvent) => !isTyping(e.target) && !(e.target instanceof HTMLButtonElement && e.code === "Space");
+    const down = (e: KeyboardEvent) => {
+      if (e.code === "Escape") {
+        if (session.active) void session.pause();
+        return;
       }
+      if (e.code !== "Space" || !own(e)) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      if (session.walkie) void session.holdStart();
+      else void session.press();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [showToast, t]);
+    const up = (e: KeyboardEvent) => {
+      if (e.code === "Space" && session.walkie && own(e)) void session.holdEnd();
+    };
+    // F-18: a hidden tab or a locked screen pauses at once.
+    const vis = () => {
+      if (document.visibilityState === "hidden" && session.active) void session.pause();
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    document.addEventListener("visibilitychange", vis);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      document.removeEventListener("visibilitychange", vis);
+    };
+  }, []);
 
-  // Leaving the account clears the conversation of the previous person.
+  // Walkie-talkie mode is a profile setting (F-19).
+  const walkie = profile.data?.walkie_mode ?? false;
+  useEffect(() => setWalkie(walkie), [walkie]);
+
+  // Leaving the account clears the conversation of the previous person and turns the microphone and camera off.
   useEffect(() => {
-    if (status === "signed_out") useChat.getState().clear();
+    if (status === "signed_out") {
+      useChat.getState().clear();
+      void session.stop();
+      stopCamera();
+    }
   }, [status]);
 
   const name = profile.data?.assistant_name ?? "";

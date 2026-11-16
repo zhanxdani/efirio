@@ -1,6 +1,8 @@
 import { Camera, Eye } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatToday } from "../../shared/lib/dates";
+import { toggleCamera } from "../camera/useCameraToggle";
+import { useCamera } from "../camera/camera";
 import { NavList } from "./NavList";
 import { useStage } from "./store";
 
@@ -9,7 +11,7 @@ export function PlanPanel({ timezone }: { timezone: string }) {
   const { t } = useTranslation();
   const inFrame = useStage((s) => s.inFrame);
   const setInFrame = useStage((s) => s.setInFrame);
-  const showToast = useStage((s) => s.showToast);
+  const cameraOn = useCamera((s) => s.on);
   return (
     <aside className="bg-panel border-r border-line flex flex-col p-5 gap-5 min-h-0 overflow-y-auto" aria-label="efirio">
       <div>
@@ -24,8 +26,9 @@ export function PlanPanel({ timezone }: { timezone: string }) {
       <div className="mt-auto flex gap-2">
         <button
           type="button"
-          onClick={() => showToast(t("camera.coming"))}
-          className="flex-1 min-h-[44px] rounded-full border border-line inline-flex items-center justify-center gap-2 hover:bg-surface"
+          aria-pressed={cameraOn}
+          onClick={() => void toggleCamera()}
+          className={`flex-1 min-h-[44px] rounded-full border inline-flex items-center justify-center gap-2 ${cameraOn ? "bg-ink text-white border-ink" : "border-line hover:bg-surface"}`}
         >
           <Camera size={18} strokeWidth={1.75} aria-hidden="true" />
           {t("plan.camera")}

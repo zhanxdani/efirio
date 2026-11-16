@@ -20,7 +20,9 @@ interface ChatState {
   setHistory: (b: Bubble[]) => void;
   addUser: (text: string) => string;
   startAssistant: () => string;
-  appendAssistant: (id: string, sentence: string) => void;
+  /** `subtitle` false: the speech player shows it when the sentence starts sounding. */
+  appendAssistant: (id: string, sentence: string, subtitle?: boolean) => void;
+  setSubtitle: (text: string) => void;
   finishAssistant: (id: string) => void;
   addError: (text: string) => void;
   setBusy: (v: boolean) => void;
@@ -46,11 +48,12 @@ export const useChat = create<ChatState>((set) => ({
     set((s) => ({ bubbles: trim([...s.bubbles, { id, role: "assistant", text: "", streaming: true }]) }));
     return id;
   },
-  appendAssistant: (id, sentence) =>
+  appendAssistant: (id, sentence, subtitle = true) =>
     set((s) => ({
       bubbles: s.bubbles.map((b) => (b.id === id ? { ...b, text: b.text ? `${b.text} ${sentence}` : sentence } : b)),
-      subtitle: sentence,
+      subtitle: subtitle ? sentence : s.subtitle,
     })),
+  setSubtitle: (subtitle) => set({ subtitle }),
   finishAssistant: (id) =>
     set((s) => ({ bubbles: s.bubbles.flatMap((b) => (b.id !== id ? [b] : b.text ? [{ ...b, streaming: false }] : [])) })),
   addError: (text) =>

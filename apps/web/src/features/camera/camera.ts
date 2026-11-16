@@ -1,0 +1,113 @@
+// Camera (SPEC §4.5): the stream, the "camera on" state, the current frame for each turn (F-24) and the object
+// label from tag_object (F-25). Frames are only ever held in memory for one request: nothing is stored.
+import { create } from "zustand";
+
+export const FRAME_LONG_SIDE = 768;
+export const FRAME_QUALITY = 0.7;
+export const FRAME_MAX_BYTES = 150_000;
+/** How long a label stays in the viewfinder without a new turn. */
+export const TAG_MS = 10_000;
+
+export type CameraError = "denied" | "unavailable";
+
+interface CameraState {
+  on: boolean;
+  starting: boolean;
+  error: CameraError | null;
+  stream: MediaStream | null;
+  tag: { label: string; key: number } | null;
+  setTag: (label: string | null) => void;
+}
+
+let tagKey = 0;
+let tagTimer: ReturnType<typeof setTimeout> | null = null;
+
+export const useCamera = create<CameraState>((set) => ({
+  on: false,
+  starting: false,
+  error: null,
+  stream: null,
+  tag: null,
+  setTag: (label) => {
+    if (tagTimer) clearTimeout(tagTimer);
+    tagTimer = null;
+    if (!label) return set({ tag: null });
+    set({ tag: { label, key: ++tagKey } });
+    tagTimer = setTimeout(() => useCamera.setState({ tag: null }), TAG_MS);
+  },
+}));
+
+// A hidden <video> that keeps playing while the camera is on, whatever scene is shown: frames are drawn from it.
+let video: HTMLVideoElement | null = null;
+
+function captureVideo(): HTMLVideoElement {
+  if (!video) {
+    video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute("aria-hidden", "true");
+    // In the DOM (iOS Safari does not play detached videos) but invisible and out of the way.
+    Object.assign(video.style, { position: "fixed", width: "1px", height: "1px", opacity: "0", pointerEvents: "none", left: "0", top: "0" });
+    document.body.appendChild(video);
+  }
+  return video;
+}
+
+export async function startCamera(): Promise<boolean> {
+  const s = useCamera.getState();
+  if (s.on || s.starting) return s.on;
+  useCamera.setState({ starting: true, error: null });
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false,
+    });
+    const v = captureVideo();
+    v.srcObject = stream;
+    await v.play().catch(() => {});
+    useCamera.setState({ on: true, starting: false, stream });
+    return true;
+  } catch (e) {
+    const denied = e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError");
+    useCamera.setState({ on: false, starting: false, stream: null, error: denied ? "denied" : "unavailable" });
+    return false;
+  }
+}
+
+/** One button turns it off (F-26); a paused session turns it off too. */
+export function stopCamera(): void {
+  const { stream } = useCamera.getState();
+  stream?.getTracks().forEach((t) => t.stop());
+  if (video) video.srcObject = null;
+  useCamera.getState().setTag(null);
+  useCamera.setState({ on: false, starting: false, stream: null });
+}
+
+/** Scaled size so the long side is at most `max` px. */
+export function fitSize(w: number, h: number, max = FRAME_LONG_SIDE): { w: number; h: number } {
+  const k = Math.min(1, max / Math.max(w, h));
+  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+}
+
+function toJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null> {
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", quality));
+}
+
+/** The current frame as JPEG (long side ≤ 768 px, quality 0.7, ≤ 150 KB), or null when the camera is off. */
+export async function captureFrame(): Promise<Blob | null> {
+  const { on } = useCamera.getState();
+  const v = video;
+  if (!on || !v || v.videoWidth === 0) return null;
+  const { w, h } = fitSize(v.videoWidth, v.videoHeight);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  g.drawImage(v, 0, 0, w, h);
+  for (const q of [FRAME_QUALITY, 0.55, 0.4]) {
+    const blob = await toJpeg(canvas, q);
+    if (blob && blob.size <= FRAME_MAX_BYTES) return blob;
+  }
+  return null;
+}

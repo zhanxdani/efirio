@@ -15,6 +15,7 @@ pnpm i
 pnpm test:all     # tsc + Vitest + pgTAP + deno test (SERVICES_MODE=mock, без денег)
 pnpm dev          # клиент; ключи — в apps/web/.env.local по образцу .env.example
 pnpm build
+pnpm e2e          # Playwright, Chromium с поддельными микрофоном и камерой, мок-API (один раз: npx playwright install chromium)
 ```
 
-Запуск с настоящими сервисами (`pnpm smoke:live`) — только по прямой просьбе владельца.
+Запуск с настоящими сервисами (`pnpm smoke:live`, `pnpm eval:models`) — только по прямой просьбе владельца: они платные.

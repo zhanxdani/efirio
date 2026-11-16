@@ -4,7 +4,8 @@ import type { Store } from "./store.ts";
 import type { Profile } from "./types.ts";
 
 export type LimitCode = "paused" | "cap_reached" | "limit_voice" | "limit_text";
-export type LimitKind = "text" | "voice";
+/** "paid": only the pause and the monthly cap (a call already allowed by the user's own limit, e.g. tts). */
+export type LimitKind = "text" | "voice" | "paid";
 
 export type LimitCheck = { ok: true } | { ok: false; code: LimitCode; until?: string };
 
@@ -28,6 +29,7 @@ export async function checkLimits(
     return { ok: false, code: "cap_reached", until: nextMonthStart(now) };
   }
 
+  if (kind === "paid") return { ok: true };
   if (kind === "voice") {
     const used = await store.voiceSecondsToday(profile.id);
     if (used >= settings.daily_voice_seconds) return { ok: false, code: "limit_voice" };

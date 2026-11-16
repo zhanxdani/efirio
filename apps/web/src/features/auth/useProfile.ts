@@ -5,7 +5,7 @@ import { supabase } from "../../shared/lib/supabase";
 import { type Accent, isAccent, type Profile } from "../../types/db";
 import { useAuth } from "./AuthProvider";
 
-const COLUMNS = "id, display_name, first_name, assistant_name, accent, tone, timezone";
+const COLUMNS = "id, display_name, first_name, assistant_name, accent, tone, timezone, voice_key, walkie_mode";
 
 export function useProfile() {
   const { userId } = useAuth();
@@ -46,6 +46,26 @@ export function useSetAccent() {
         applyAccent(ctx.previous.accent);
         qc.setQueryData(["profile", userId], ctx.previous);
       }
+    },
+  });
+}
+
+/** profiles.walkie_mode (F-19): the walkie-talkie switch in the settings. */
+export function useSetWalkie() {
+  const { userId } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (walkie_mode: boolean) => {
+      const { error } = await supabase().from("profiles").update({ walkie_mode }).eq("id", userId!);
+      if (error) throw error;
+    },
+    onMutate: (walkie_mode) => {
+      const previous = qc.getQueryData<Profile>(["profile", userId]);
+      qc.setQueryData<Profile | undefined>(["profile", userId], (p) => (p ? { ...p, walkie_mode } : p));
+      return { previous };
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.previous) qc.setQueryData(["profile", userId], ctx.previous);
     },
   });
 }

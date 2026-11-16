@@ -1,0 +1,142 @@
+// The live voice session: real microphone, the Silero VAD (loaded lazily, N-5), the speech player and voice-turn.
+import { create } from "zustand";
+import i18n from "../../i18n";
+import { fetchTts } from "../../shared/lib/api";
+import { supabase } from "../../shared/lib/supabase";
+import { captureFrame, stopCamera } from "../camera/camera";
+import { runTurn } from "../conversation/turn";
+import { useChat } from "../conversation/store";
+import { useStage } from "../stage/store";
+import { encodeWav, HoldRecorder, openMic, readLevel } from "./audio";
+import { SpeechPlayer } from "./player";
+import { VoiceSession } from "./session";
+import type { AudioIo, Vad, VoiceStatus } from "./session";
+
+// @ricky0123/vad-web 0.0.31, docs checked 16.11.2026: options are *Ms (not *Frames); model "v5" must be named
+// (the default is "legacy"); the worklet, the model and the onnxruntime wasm are served from /vendor/vad.
+export const VAD_ASSETS = "/vendor/vad/";
+export const VAD_OPTIONS = {
+  model: "v5" as const,
+  redemptionMs: 700, // F-15: end of phrase is 700 ms of silence
+  positiveSpeechThreshold: 0.5, // stricter than the 0.3 default: fewer false starts from room noise
+  negativeSpeechThreshold: 0.35,
+  minSpeechMs: 250,
+  preSpeechPadMs: 300,
+  submitUserSpeechOnPause: false,
+};
+
+interface LiveAudio {
+  ctx: AudioContext;
+  stream: MediaStream;
+  mic: AnalyserNode;
+}
+
+interface VoiceState {
+  status: VoiceStatus;
+  walkie: boolean;
+}
+
+export const useVoice = create<VoiceState>(() => ({ status: "off", walkie: false }));
+
+let player: SpeechPlayer | null = null;
+let audio: LiveAudio | null = null;
+const levelBuf = new Float32Array(512);
+
+const io: AudioIo<LiveAudio> = {
+  async open() {
+    const ctx = new AudioContext();
+    try {
+      await ctx.resume(); // inside the press gesture: unlocks audio on iOS
+      const stream = await openMic();
+      const mic = ctx.createAnalyser();
+      mic.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(mic);
+      audio = { ctx, stream, mic };
+      return audio;
+    } catch (e) {
+      await ctx.close().catch(() => {});
+      throw e;
+    }
+  },
+  async close(a) {
+    a.stream.getTracks().forEach((t) => t.stop());
+    if (audio === a) audio = null;
+    await a.ctx.close();
+  },
+  async createVad(a, ev): Promise<Vad> {
+    const { MicVAD } = await import("@ricky0123/vad-web");
+    const vad = await MicVAD.new({
+      ...VAD_OPTIONS,
+      baseAssetPath: VAD_ASSETS,
+      onnxWASMBasePath: VAD_ASSETS,
+      audioContext: a.ctx,
+      // One microphone stream for the whole session: pausing the VAD must not stop it.
+      getStream: () => Promise.resolve(a.stream),
+      pauseStream: () => Promise.resolve(),
+      resumeStream: () => Promise.resolve(a.stream),
+      startOnLoad: false,
+      onSpeechStart: () => ev.onSpeechStart(),
+      onSpeechEnd: (samples) => ev.onSpeechEnd(samples),
+      onVADMisfire: () => ev.onMisfire(),
+    });
+    return { start: () => vad.start(), pause: () => vad.pause(), destroy: () => vad.destroy() };
+  },
+  createRecorder(a) {
+    return new HoldRecorder(a.ctx, a.stream);
+  },
+  createPlayer(a, hooks) {
+    let warned = false;
+    player = new SpeechPlayer(a.ctx, async (id, signal) => {
+      const { data } = await supabase().auth.getSession();
+      return fetchTts(id, data.session?.access_token ?? "", signal);
+    }, {
+      onSentence: (text) => useChat.getState().setSubtitle(text),
+      onSpeaking: () => hooks.onSpeaking(),
+      onAudioError: () => {
+        if (warned) return;
+        warned = true;
+        useStage.getState().showToast(i18n.t("toast.voice_unavailable"));
+      },
+    });
+    return player;
+  },
+};
+
+export const session = new VoiceSession<LiveAudio>({
+  io,
+  async runTurn(samples, signal, onSay) {
+    const frame = await captureFrame();
+    const out = await runTurn({
+      audio: encodeWav(samples),
+      frame,
+      signal,
+      onSay: (say) => {
+        onSay(say);
+        return say.id !== null; // the player shows the subtitle when the sentence sounds
+      },
+    }, i18n.t);
+    return { limit: out.limit, unauthorized: out.unauthorized };
+  },
+  onStatus: (status) => useVoice.setState({ status }),
+  onMicError: (e) => {
+    const denied = e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError");
+    useStage.getState().showToast(i18n.t(denied ? "voice.mic_denied" : "voice.mic_unavailable"));
+  },
+  onPause: () => stopCamera(),
+  onUnauthorized: () => void supabase().auth.signOut(),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+});
+
+export function setWalkie(on: boolean): void {
+  useVoice.setState({ walkie: on });
+  void session.setWalkie(on);
+}
+
+/** 0..1: the voice of the assistant while it speaks, the microphone otherwise (F-20). */
+export function voiceLevel(): number {
+  const s = useVoice.getState().status;
+  if (s === "speaking" && player?.speaking) return readLevel(player.analyser, levelBuf);
+  if ((s === "listening" || s === "recording") && audio) return readLevel(audio.mic, levelBuf);
+  return 0;
+}

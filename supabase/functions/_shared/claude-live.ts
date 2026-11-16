@@ -22,11 +22,11 @@ function toApiMessages(messages: LlmMessage[]): Anthropic.MessageParam[] {
     if (typeof m.content === "string") return { role: "user", content: m.content };
     return {
       role: "user",
-      content: m.content.map((b) =>
-        b.type === "text"
-          ? { type: "text" as const, text: b.text }
-          : { type: "tool_result" as const, tool_use_id: b.tool_use_id, content: b.content, is_error: b.is_error ?? false }
-      ),
+      content: m.content.map((b): Anthropic.ContentBlockParam => {
+        if (b.type === "text") return { type: "text", text: b.text };
+        if (b.type === "image") return { type: "image", source: { type: "base64", media_type: b.mediaType, data: b.data } };
+        return { type: "tool_result", tool_use_id: b.tool_use_id, content: b.content, is_error: b.is_error ?? false };
+      }),
     };
   });
 }
@@ -35,8 +35,19 @@ function mapStop(r: string | null): LlmResult["stopReason"] {
   return r === "end_turn" || r === "tool_use" || r === "max_tokens" || r === "refusal" ? r : "other";
 }
 
-export function createLiveLlm(): LlmClient {
+/** Thinking mode for the model comparison (SPEC §12.3). Conversation default: disabled (Haiku 5.5 accepts it at
+ *  effort high or below). Sonnet 5.5 rejects "disabled": its thinking-off mode is "between_tools". */
+export type ThinkingMode = "disabled" | "adaptive" | "between_tools";
+
+export interface LiveLlmOptions {
+  thinking?: ThinkingMode;
+  effort?: "low" | "medium" | "high";
+}
+
+export function createLiveLlm(opts: LiveLlmOptions = {}): LlmClient {
   const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
+  const thinking = opts.thinking ?? "disabled";
+  const effort = opts.effort ?? "low";
   return {
     async stream(req: LlmRequest, onText: (delta: string) => void): Promise<LlmResult> {
       const params: Anthropic.MessageCreateParamsStreaming = {
@@ -55,8 +66,9 @@ export function createLiveLlm(): LlmClient {
           input_schema: t.input_schema,
           eager_input_streaming: true,
         })),
-        thinking: { type: "disabled" },
-        output_config: { effort: "low" },
+        // between_tools is newer than some SDK typings: the cast keeps the request shape the API documents.
+        thinking: { type: thinking } as Anthropic.ThinkingConfigParam,
+        output_config: { effort },
       };
       try {
         const stream = client.messages.stream(params, { signal: req.signal });

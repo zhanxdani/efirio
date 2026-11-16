@@ -12,13 +12,14 @@ import type {
   Profile,
   Session,
   Settings,
+  TtsRow,
   UsageEvent,
 } from "./types.ts";
 
 export const DEFAULT_PRICES = {
   "claude-haiku-5-5": { in: 0.10, out: 0.50, cache_read: 0.01, cache_write: 0.125 },
   "claude-opus-5-5": { in: 4, out: 20, cache_read: 0.2, cache_write: 5, batch_factor: 0.5 },
-  stt_per_min: 0.006,
+  stt_per_min: 0.0034,
   tts_per_1k_chars: 0.04,
   apify_per_1k_results: 2.6,
 };
@@ -30,6 +31,11 @@ export const DEFAULT_SETTINGS: Settings = {
   daily_script_jobs: 10,
   paused: false,
   prices: DEFAULT_PRICES,
+  voices: {
+    v1: { label: "Голос 1", voice_id: "mock-voice-1" },
+    v2: { label: "Голос 2", voice_id: "mock-voice-2" },
+    v3: { label: "Голос 3", voice_id: null },
+  },
 };
 
 interface Invite {
@@ -47,6 +53,7 @@ export class MemoryStore implements Store {
   usage: (UsageEvent & { created_at: string })[] = [];
   messages: (NewMessage & { id: number; created_at: string })[] = [];
   facts = new Map<string, string[]>();
+  tts: TtsRow[] = [];
   settings: Settings = structuredClone(DEFAULT_SETTINGS);
   rate = new Map<string, number>();
   now = () => new Date();
@@ -155,7 +162,8 @@ export class MemoryStore implements Store {
   textMessagesToday(userId: string, _timezone: string) {
     const day = this.now().toISOString().slice(0, 10);
     return Promise.resolve(
-      this.messages.filter((m) => m.user_id === userId && m.role === "user" && m.created_at.startsWith(day)).length,
+      this.messages.filter((m) => m.user_id === userId && m.role === "user" && m.via === "text" && m.created_at.startsWith(day))
+        .length,
     );
   }
   addUsage(e: UsageEvent) {
@@ -174,6 +182,18 @@ export class MemoryStore implements Store {
     const id = ++this.seq;
     this.messages.push({ ...m, id, created_at: this.now().toISOString() });
     return Promise.resolve(id);
+  }
+
+  enqueueTts(row: { user_id: string; text: string; voice_key: string }) {
+    const id = `00000000-0000-4000-8000-${String(++this.seq).padStart(12, "0")}`;
+    this.tts.push({ id, ...row, expires_at: new Date(this.now().getTime() + 2 * 60_000).toISOString() });
+    return Promise.resolve(id);
+  }
+  takeTts(id: string, userId: string) {
+    const i = this.tts.findIndex((r) => r.id === id && r.user_id === userId);
+    if (i < 0) return Promise.resolve(null);
+    const [row] = this.tts.splice(i, 1);
+    return Promise.resolve(row ?? null);
   }
 }
 

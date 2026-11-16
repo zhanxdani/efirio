@@ -1,28 +1,21 @@
 import { useTranslation } from "react-i18next";
-import { Button } from "../../../shared/ui/Button";
 import type { Scene } from "../../../types/db";
+import { Viewfinder } from "../../camera/Viewfinder";
 import { useStage } from "../store";
 import { BreakScene } from "./BreakScene";
 import { SceneEmpty } from "./SceneEmpty";
 import { SettingsScene } from "./SettingsScene";
 
-/** Renders the current scene or the «Перерыв» screen. Stage 0 has only the empty state of every scene. */
+/** Renders the current scene or the «Перерыв» screen. Stage 1: the camera viewfinder; the other scenes are still empty states. */
 export function SceneView() {
   const { t } = useTranslation();
   const scene = useStage((s) => s.scene);
   const pause = useStage((s) => s.pause);
-  const showToast = useStage((s) => s.showToast);
 
   if (pause) return <BreakScene pause={pause} />;
   if (scene === "settings") return <SettingsScene />;
   const s: Scene = scene;
-  if (s === "camera") {
-    return (
-      <SceneEmpty key={s} title={t("scene.camera.title")} text={t("scene.camera.empty")}>
-        <Button onClick={() => showToast(t("camera.coming"))} className="self-start">{t("scene.camera.enable")}</Button>
-      </SceneEmpty>
-    );
-  }
+  if (s === "camera") return <Viewfinder />;
   if (s === "ration") {
     // SPEC §10.3: the ration scene always carries this line.
     return (

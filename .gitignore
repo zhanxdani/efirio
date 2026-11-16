@@ -10,3 +10,4 @@ playwright-report/
 supabase/.temp/
 supabase/functions/.env
 .pgdata/
+apps/web/public/vendor/

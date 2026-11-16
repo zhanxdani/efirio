@@ -63,3 +63,13 @@ Deno.test("daily voice limit counts speech seconds plus tts chars / 15", async (
   assertEquals(r.ok === false && r.code, "limit_voice");
   assertEquals(await voiceSecondsLeft(store, "u1"), 0);
 });
+
+Deno.test("kind paid checks only the pause and the cap, not the user's own limits", async () => {
+  const store = new MemoryStore();
+  store.settings.daily_voice_seconds = 0;
+  store.settings.daily_text_messages = 0;
+  const p = { id: "u", timezone: "Asia/Bishkek" };
+  assertEquals((await checkLimits(store, p, "paid")).ok, true);
+  store.settings.paused = true;
+  assertEquals(await checkLimits(store, p, "paid"), { ok: false, code: "paused" });
+});

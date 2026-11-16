@@ -22,6 +22,8 @@ export interface Profile {
   accent: Accent;
   tone: "strict" | "friendly" | "sarcastic";
   timezone: string;
+  voice_key: string;
+  walkie_mode: boolean;
 }
 
 export interface MessageRow {

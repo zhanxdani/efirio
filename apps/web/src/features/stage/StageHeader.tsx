@@ -1,6 +1,8 @@
 import { Menu } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Avatar } from "../../shared/ui/Avatar";
+import { useCamera } from "../camera/camera";
+import { useVoice } from "../voice/controller";
 import { useStage } from "./store";
 
 export function StoryBar({ total = 3, done = 0 }: { total?: number; done?: number }) {
@@ -15,7 +17,11 @@ export function StoryBar({ total = 3, done = 0 }: { total?: number; done?: numbe
 
 export function StageHeader({ name, showMenu }: { name: string; showMenu: boolean }) {
   const { t } = useTranslation();
-  const paused = useStage((s) => s.pause !== null);
+  const onBreak = useStage((s) => s.pause !== null);
+  const status = useVoice((s) => s.status);
+  const cameraOn = useCamera((s) => s.on);
+  const paused = onBreak || status === "paused";
+  const offline = status === "error";
   const setMenuOpen = useStage((s) => s.setMenuOpen);
   return (
     <header className="flex items-center gap-3 px-4 pt-3 pb-2 min-h-[56px]">
@@ -23,10 +29,16 @@ export function StageHeader({ name, showMenu }: { name: string; showMenu: boolea
       <div className="min-w-0 flex-1">
         <p className="font-semibold leading-5 truncate">{name}</p>
         <p className="t-small text-s-ink-2 flex items-center gap-1.5">
-          <i className={`inline-block w-2 h-2 rounded-full ${paused ? "bg-s-mute" : "bg-accent live-dot"}`} aria-hidden="true" />
-          {paused ? t("stage.paused") : t("stage.live")}
+          <i className={`inline-block w-2 h-2 rounded-full ${paused || offline ? "bg-s-mute" : "bg-accent live-dot"}`} aria-hidden="true" />
+          {offline ? t("stage.offline") : paused ? t("stage.paused") : t("stage.live")}
         </p>
       </div>
+      {cameraOn && (
+        <span className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-stage-2 t-small" data-testid="camera-indicator">
+          <i className="w-2 h-2 rounded-full bg-accent" aria-hidden="true" />
+          {t("camera.on")}
+        </span>
+      )}
       {showMenu && (
         <button
           type="button"

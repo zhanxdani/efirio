@@ -26,3 +26,7 @@ verify_jwt = false
 public = false
 file_size_limit = "300KiB"
 allowed_mime_types = ["image/jpeg"]
+
+# Speaks only what voice-turn queued (SPEC §9.4); the user JWT is verified inside.
+[functions.tts]
+verify_jwt = false

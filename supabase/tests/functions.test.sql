@@ -55,10 +55,13 @@ insert into usage_events (user_id, kind, units, cost_usd) values
 insert into messages (user_id, role, text, via) values
   ('00000000-0000-0000-0000-00000000000a', 'user', 'раз', 'text'), ('00000000-0000-0000-0000-00000000000a', 'user', 'два', 'text'), ('00000000-0000-0000-0000-00000000000a', 'assistant', 'ответ', 'text');
 insert into messages (user_id, role, text, via, created_at) values ('00000000-0000-0000-0000-00000000000a', 'user', 'вчера', 'text', now() - interval '2 days');
+-- spoken turns are counted in voice seconds, not in text messages (migration 0007)
+insert into messages (user_id, role, text, via) values ('00000000-0000-0000-0000-00000000000a', 'user', 'сказано голосом', 'voice');
 set local role service_role;
 select is(voice_seconds_today('00000000-0000-0000-0000-00000000000a'), 60::numeric, 'voice_seconds_today: 40 s of speech + 300 chars / 15 = 60');
 select is(voice_seconds_today('00000000-0000-0000-0000-00000000000b'), 500::numeric, 'voice_seconds_today is per user');
-select is(text_messages_today('00000000-0000-0000-0000-00000000000a'), 2, 'text_messages_today counts only today''s user messages of A');
+select is(text_messages_today('00000000-0000-0000-0000-00000000000a'), 2, 'text_messages_today counts only today''s typed user messages of A');
+select is((select (value ->> 'stt_per_min')::numeric from app_settings where key = 'prices'), 0.0034, 'STT price is the Scribe v3 one');
 select is(text_messages_today('00000000-0000-0000-0000-00000000000b'), 0, 'text_messages_today is per user');
 select is(month_spend_usd(), 0.067::numeric, 'month_spend_usd sums the month');
 reset role;

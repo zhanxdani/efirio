@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../../auth/AuthProvider";
-import { useProfile, useSetAccent } from "../../auth/useProfile";
+import { useProfile, useSetAccent, useSetWalkie } from "../../auth/useProfile";
 import { AccentPicker } from "../../settings/AccentPicker";
 import { Button } from "../../../shared/ui/Button";
 import { isAccent } from "../../../types/db";
@@ -11,6 +11,8 @@ export function SettingsScene() {
   const { signOut } = useAuth();
   const profile = useProfile();
   const setAccent = useSetAccent();
+  const setWalkie = useSetWalkie();
+  const walkie = profile.data?.walkie_mode ?? false;
   const current = isAccent(profile.data?.accent) ? profile.data!.accent : readStoredAccent() ?? "lime";
   const name = profile.data?.display_name ?? profile.data?.first_name ?? "";
   return (
@@ -25,6 +27,22 @@ export function SettingsScene() {
         <h2 className="font-semibold mb-1">{t("settings.accent")}</h2>
         <p className="t-small text-s-ink-3 mb-3">{t("settings.accent_hint")}</p>
         <AccentPicker value={current} onChange={(a) => setAccent.mutate(a)} />
+      </div>
+      <div>
+        <h2 className="font-semibold mb-1">{t("settings.voice")}</h2>
+        <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={walkie}
+            onChange={(e) => setWalkie.mutate(e.target.checked)}
+            className="mt-1 w-5 h-5 accent-[var(--accent)] shrink-0"
+          />
+          <span>
+            <span className="block">{t("settings.walkie")}</span>
+            <span className="block t-small text-s-ink-3">{t("settings.walkie_hint")}</span>
+          </span>
+        </label>
       </div>
       <Button variant="secondary" onClick={() => void signOut()} className="self-start">{t("settings.sign_out")}</Button>
     </section>

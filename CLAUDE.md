@@ -24,9 +24,13 @@ Efirio — голосовой ИИ-помощник для блогеров: в�
 - 13.11.2026: этап 0 сделан и проверен локально в тестовом режиме, отчёт — `docs/stages/stage-0.md`. Живой проход ждёт ключей владельца (Supabase, бот, Anthropic). Следующий шаг — этап 1.
 - 15.11.2026: живой проход этапа 0 сделан: Supabase `efirio` (ref `esubrzcurbchleoctntc`, организация «Lefiria»), бот `@lefiriabot`, вход владельца и ответ настоящего Claude работают (детали в отчёте этапа 0). Клиент вживую — конфигурация `web-live`. Supabase CLI: `~/.local/share/supabase-cli/node_modules/.bin/supabase`, токен `supabase-token-lefiria` в «Пароли».
 - 16.11.2026: сайт на Vercel — https://lefiria.vercel.app (проект `lefiria`, Root Directory `apps/web`, переменные `VITE_*` типа Config). `APP_URL` в Supabase указывает на него, поэтому `web-live` с Mac больше не проходит CORS: для разработки — тестовый режим. Vercel Hobby собирает только коммиты от аккаунта GitHub: в репозитории автор `zhanxdani` с noreply-адресом GitHub; коммит без изменений в `apps/web` Vercel пропускает. Обращение Эфи — на «ты» (решение владельца).
+- 16.11.2026: этап 1 (голос и камера) сделан и проверен локально в тестовом режиме, отчёт — `docs/stages/stage-1.md`. Ждёт владельца: ключ ElevenLabs, три голоса, деплой миграции 0007 и функций `voice-turn`/`tts`, разрешение на `smoke:live` и `eval:models`. Следующий шаг после живой проверки — этап 2.
 
 ## Команды
 - `pnpm test:all` — tsc, Vitest, pgTAP (`scripts/local-db`, Postgres без Docker), `deno test`; всё в `SERVICES_MODE=mock`.
+- `pnpm e2e` — Playwright в Chromium с поддельными микрофоном (`apps/web/e2e/fixtures/phrase.wav`) и камерой против мок-API.
+- `pnpm smoke:live -- --yes` и `pnpm eval:models -- --yes` — платные живые прогоны (N-1 и §12.3), только по прямой просьбе владельца.
+- Рантаймы VAD и MediaPipe копирует в `apps/web/public/vendor` скрипт `scripts/copy-vendor.mjs` (запускается в `dev`/`build`), папка не в git.
 - Deno запускать из `supabase/functions` (там свой `deno.json`), иначе он подхватит корневой `package.json`.
 - Клиент без ключей: `node scripts/dev-mock-api.mjs` + `pnpm dev` с `VITE_SUPABASE_URL=http://localhost:54321` (конфигурации `mock-api` и `web` в `.claude/launch.json`).
 - На Mac Node, pnpm и deno лежат в `~/.local/bin`.

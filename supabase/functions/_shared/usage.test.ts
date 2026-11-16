@@ -28,7 +28,7 @@ Deno.test("an unknown model has no silent price", () => {
 });
 
 Deno.test("stt and tts costs", () => {
-  assertAlmostEquals(sttCostUsd(DEFAULT_PRICES, 60), 0.006, 1e-9);
+  assertAlmostEquals(sttCostUsd(DEFAULT_PRICES, 60), 0.0034, 1e-9);
   assertAlmostEquals(ttsCostUsd(DEFAULT_PRICES, 1000), 0.04, 1e-9);
 });
 

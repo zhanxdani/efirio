@@ -47,6 +47,7 @@ export const authPoll = (publicId: string, secret: string) =>
 export const authExchange = (token: string) => postJson<{ session: Session }>("auth-exchange", { token });
 
 export type TurnEvent =
+  | { type: "transcript"; data: { text: string } }
   | { type: "scene"; data: { scene: string; data: Record<string, unknown> } }
   | { type: "say"; data: { id: string | null; seq: number; text: string } }
   | { type: "status"; data: { text: string } }
@@ -56,7 +57,11 @@ export type TurnEvent =
   | { type: "done"; data: { message_id: number | null; timings: Record<string, number>; voice_seconds_left: number } };
 
 export interface TurnInput {
-  text: string;
+  /** Typed text, or `audio` (WAV 16 kHz mono) for a spoken turn. */
+  text?: string;
+  audio?: Blob;
+  /** The current camera frame (JPEG), only while the camera is on (F-24). */
+  frame?: Blob | null;
   scene: string | null;
   token: string;
   signal?: AbortSignal;
@@ -64,17 +69,19 @@ export interface TurnInput {
 
 function toTurnEvent(ev: SseEvent): TurnEvent | null {
   switch (ev.type) {
-    case "scene": case "say": case "status": case "toast": case "tag": case "error": case "done":
+    case "transcript": case "scene": case "say": case "status": case "toast": case "tag": case "error": case "done":
       return ev as TurnEvent;
     default:
       return null;
   }
 }
 
-/** One chat turn (text mode): the answer arrives as events, the way voice will in stage 1. */
+/** One turn, typed or spoken: the answer arrives as events (SPEC §9.3). */
 export async function* voiceTurn(input: TurnInput): AsyncGenerator<TurnEvent> {
   const form = new FormData();
-  form.set("text", input.text);
+  if (input.audio) form.set("audio", input.audio, "turn.wav");
+  else form.set("text", input.text ?? "");
+  if (input.frame) form.set("frame", input.frame, "frame.jpg");
   if (input.scene) form.set("scene", input.scene);
   let res: Response;
   try {
@@ -97,4 +104,24 @@ export async function* voiceTurn(input: TurnInput): AsyncGenerator<TurnEvent> {
     const te = toTurnEvent(ev);
     if (te) yield te;
   }
+}
+
+/** The audio of one queued sentence (SPEC §9.4). */
+export async function fetchTts(id: string, token: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  let res: Response;
+  try {
+    res = await fetch(functionsUrl("tts"), {
+      method: "POST",
+      headers: { ...functionHeaders(token), "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+      signal,
+    });
+  } catch {
+    throw new ApiError("network", "network error", 0);
+  }
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+    throw new ApiError(payload?.error?.code ?? "tts_failed", payload?.error?.message ?? res.statusText, res.status);
+  }
+  return res.arrayBuffer();
 }

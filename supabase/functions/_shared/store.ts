@@ -11,6 +11,7 @@ import type {
   Profile,
   Session,
   Settings,
+  TtsRow,
   UsageEvent,
 } from "./types.ts";
 
@@ -41,6 +42,11 @@ export interface Store {
   recentMessages(userId: string, limit: number): Promise<MessageRow[]>;
   memoryFacts(userId: string): Promise<string[]>;
   insertMessage(m: NewMessage): Promise<number>;
+
+  /** Queues one sentence for synthesis (SPEC §9.4): the tts function speaks only what is queued here. */
+  enqueueTts(row: { user_id: string; text: string; voice_key: string }): Promise<string>;
+  /** Removes and returns the row if it belongs to this user (expired rows are returned too: the caller decides). */
+  takeTts(id: string, userId: string): Promise<TtsRow | null>;
 }
 
 /** Auth users and sessions (SPEC §9.2): service address tg_<id>@users.invalid and a derived password. */

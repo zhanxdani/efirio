@@ -1,7 +1,11 @@
-import { Camera, Keyboard } from "lucide-react";
+import { Camera, CameraOff, Keyboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Toast } from "../../shared/ui/Toast";
+import { toggleCamera } from "../camera/useCameraToggle";
+import { useCamera } from "../camera/camera";
 import { useChat } from "../conversation/store";
+import { session, useVoice, voiceLevel } from "../voice/controller";
+import type { VoiceStatus } from "../voice/session";
 import { SceneView } from "./scenes/SceneView";
 import { StageHeader, StoryBar } from "./StageHeader";
 import { useStage } from "./store";
@@ -14,11 +18,12 @@ export function Stage({ assistantName, variant }: { assistantName: string; varia
   const busy = useChat((s) => s.busy);
   const pause = useStage((s) => s.pause);
   const inFrame = useStage((s) => s.inFrame);
-  const showToast = useStage((s) => s.showToast);
   const setChatOpen = useStage((s) => s.setChatOpen);
+  const status = useVoice((s) => s.status);
+  const walkie = useVoice((s) => s.walkie);
+  const cameraOn = useCamera((s) => s.on);
 
-  // Stage 0 has no voice: the wave shows `thinking` while the reply comes and `limit` on a break.
-  const wave: WaveState = pause ? "limit" : busy ? "thinking" : "idle";
+  const wave = waveState(status, !!pause, busy);
   const phone = variant === "full";
 
   return (
@@ -49,13 +54,22 @@ export function Stage({ assistantName, variant }: { assistantName: string; varia
       <div className="flex items-center gap-2 px-4 pb-4" style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
         <button
           type="button"
-          aria-label={t("camera.toggle")}
-          onClick={() => showToast(t("camera.coming"))}
-          className="w-14 h-14 rounded-[12px] bg-stage-2 inline-flex items-center justify-center hover:bg-stage-3 shrink-0"
+          aria-label={t(cameraOn ? "camera.off" : "camera.toggle")}
+          aria-pressed={cameraOn}
+          data-testid="camera-button"
+          onClick={() => void toggleCamera()}
+          className="relative w-14 h-14 rounded-[12px] bg-stage-2 inline-flex items-center justify-center hover:bg-stage-3 shrink-0"
         >
-          <Camera size={22} strokeWidth={1.75} />
+          {cameraOn ? <CameraOff size={22} strokeWidth={1.75} /> : <Camera size={22} strokeWidth={1.75} />}
+          {cameraOn && <i className="absolute top-2 right-2 w-2 h-2 rounded-full bg-accent" aria-hidden="true" />}
         </button>
-        <VoiceWave state={wave} onPress={() => showToast(t("voice.coming"))} />
+        <VoiceWave
+          state={wave}
+          getLevel={voiceLevel}
+          onPress={() => void session.press()}
+          hold={walkie ? { start: () => void session.holdStart(), end: () => void session.holdEnd() } : undefined}
+          labelOverride={walkie && (wave === "idle" || (wave === "listening" && status !== "recording")) ? t("voice.hold") : undefined}
+        />
         {phone && (
           <button
             type="button"
@@ -70,4 +84,25 @@ export function Stage({ assistantName, variant }: { assistantName: string; varia
       <Toast />
     </div>
   );
+}
+
+/** Wave state from the voice session (F-20); a break («Перерыв») shows `limit`; a typed turn shows `thinking`. */
+export function waveState(status: VoiceStatus, onBreak: boolean, busy: boolean): WaveState {
+  if (onBreak || status === "limit") return "limit";
+  switch (status) {
+    case "listening":
+    case "recording":
+      return "listening";
+    case "starting":
+    case "thinking":
+      return "thinking";
+    case "speaking":
+      return "speaking";
+    case "paused":
+      return busy ? "thinking" : "paused";
+    case "error":
+      return "error";
+    default:
+      return busy ? "thinking" : "idle";
+  }
 }

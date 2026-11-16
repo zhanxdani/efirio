@@ -75,6 +75,12 @@ export interface Prices {
   [model: string]: ModelPrice | number;
 }
 
+export interface Voice {
+  label: string;
+  /** ElevenLabs voice id; null until the owner picks the voice by ear (SPEC §17.2). */
+  voice_id: string | null;
+}
+
 export interface Settings {
   monthly_cap_usd: number;
   daily_voice_seconds: number;
@@ -82,6 +88,16 @@ export interface Settings {
   daily_script_jobs: number;
   paused: boolean;
   prices: Prices;
+  /** app_settings.voices: v1, v2, v3 (SPEC §8). */
+  voices: Record<string, Voice>;
+}
+
+export interface TtsRow {
+  id: string;
+  user_id: string;
+  text: string;
+  voice_key: string;
+  expires_at: string;
 }
 
 export type UsageKind = "stt" | "llm_live" | "llm_scripts" | "llm_research" | "tts" | "apify";

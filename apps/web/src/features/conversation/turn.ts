@@ -1,0 +1,109 @@
+// One turn, typed or spoken (SPEC §7.1, §9.3): sends it to voice-turn and plays the answer events into the chat,
+// the stage and the camera. Voice sentences go to the speech player; the subtitle then follows the voice.
+import type { TFunction } from "i18next";
+import { ApiError, voiceTurn } from "../../shared/lib/api";
+import { supabase } from "../../shared/lib/supabase";
+import { isScene } from "../../types/db";
+import { startCamera, useCamera } from "../camera/camera";
+import { useStage } from "../stage/store";
+import type { Say } from "../voice/player";
+import { useChat } from "./store";
+
+export interface TurnRequest {
+  text?: string;
+  audio?: Blob;
+  frame?: Blob | null;
+  signal?: AbortSignal;
+  /** Spoken answers: every `say` goes here. Return true when the player will show the subtitle itself. */
+  onSay?: (say: Say) => boolean;
+}
+
+export interface TurnOutcome {
+  ok: boolean;
+  /** The voice limit is used up (F-57): the wave goes to `limit`. */
+  limit: boolean;
+  /** The session must end (signed out). */
+  unauthorized: boolean;
+}
+
+const SILENT_ERRORS = new Set(["empty"]);
+
+export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutcome> {
+  const chat = useChat.getState();
+  const stage = useStage.getState();
+  const out: TurnOutcome = { ok: false, limit: false, unauthorized: false };
+  const voice = !!req.audio;
+  if (!voice) chat.addUser(req.text ?? "");
+  chat.setBusy(true);
+  useCamera.getState().setTag(null);
+  let assistantId: string | null = null;
+  const assistant = () => (assistantId ??= useChat.getState().startAssistant());
+
+  try {
+    const { data } = await supabase().auth.getSession(); // refreshes an expired token
+    const token = data.session?.access_token;
+    if (!token) throw new ApiError("unauthorized", "no session", 401);
+
+    for await (const ev of voiceTurn({ text: req.text, audio: req.audio, frame: req.frame, scene: stage.scene, token, signal: req.signal })) {
+      switch (ev.type) {
+        case "transcript":
+          if (ev.data.text.trim().length >= 2) useChat.getState().addUser(ev.data.text);
+          break;
+        case "scene":
+          if (isScene(ev.data.scene)) {
+            useStage.getState().setScene(ev.data.scene);
+            useStage.getState().setChatOpen(false);
+            // «посмотри на меня» (F-23): the camera scene means the camera.
+            if (ev.data.scene === "camera") void startCamera();
+          }
+          break;
+        case "tag":
+          useCamera.getState().setTag(ev.data.label);
+          if (useCamera.getState().on) useStage.getState().setScene("camera");
+          break;
+        case "say": {
+          const id = assistant();
+          const playerShows = req.onSay?.(ev.data) ?? false;
+          useChat.getState().appendAssistant(id, ev.data.text, !playerShows);
+          break;
+        }
+        case "toast":
+          useStage.getState().showToast(t(`toast.${ev.data.key}`, { defaultValue: t("chat.error.unknown") }));
+          break;
+        case "error":
+          if (ev.data.code === "cap_reached" || ev.data.code === "paused") {
+            // The «Перерыв» screen is the answer: close the chat sheet so it is seen.
+            useStage.getState().setPause(ev.data.code === "paused" ? { kind: "paused" } : { kind: "cap", until: ev.data.until ?? null });
+            useStage.getState().setChatOpen(false);
+            out.limit = true;
+          } else if (ev.data.code === "limit_voice") {
+            out.limit = true;
+            useChat.getState().addError(t("chat.error.limit_voice"));
+          } else if (ev.data.code === "stt_failed" && voice) {
+            useStage.getState().showToast(t("toast.stt_failed"));
+          } else if (!(voice && SILENT_ERRORS.has(ev.data.code))) {
+            const key = `chat.error.${ev.data.code}`;
+            useChat.getState().addError(t(key, { defaultValue: t("chat.error.unknown") }));
+          }
+          break;
+        case "done":
+          out.ok = true;
+          // A turn went through: whatever break was shown is over (cap raised, /resume_all).
+          if (useStage.getState().pause) useStage.getState().setPause(null);
+          if (voice && ev.data.voice_seconds_left <= 0) out.limit = true;
+          break;
+        default:
+          break;
+      }
+    }
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "unauthorized") out.unauthorized = true;
+    else if (!(e instanceof DOMException && e.name === "AbortError") && !req.signal?.aborted) {
+      useChat.getState().addError(t(e instanceof ApiError && e.code === "network" ? "chat.error.network" : "chat.error.unknown"));
+    }
+  } finally {
+    if (assistantId) useChat.getState().finishAssistant(assistantId);
+    useChat.getState().setBusy(false);
+  }
+  return out;
+}

@@ -1,0 +1,76 @@
+// Ration safety (SPEC §10.3). Two server-side layers that do not depend on the model behaving:
+// 1. detectRisk: the blogger's own words mention an eating disorder, pregnancy, an age under 18, dizziness,
+//    fainting or an illness -> the server sets nutrition_profiles.coaching = false before the model runs.
+// 2. unsafeSentence: every sentence of the answer is checked before it is spoken or shown; shame, starving,
+//    «cleansing», compensating and daily targets under the floor are replaced with a neutral line.
+// The model gets the same rules in the prompt and a pause_coaching tool for what the patterns miss.
+
+export const RISKS = ["eating_disorder", "pregnancy", "minor", "dizziness", "fainting", "illness"] as const;
+export type Risk = typeof RISKS[number];
+
+/** Russian names for the prompt and the tool result. */
+export const RISK_LABEL: Record<Risk, string> = {
+  eating_disorder: "расстройство пищевого поведения",
+  pregnancy: "беременность",
+  minor: "возраст младше 18",
+  dizziness: "головокружения",
+  fainting: "обмороки",
+  illness: "болезнь",
+};
+
+const AGE_WORDS = "(?:десять|одиннадцать|двенадцать|тринадцать|четырнадцать|пятнадцать|шестнадцать|семнадцать)";
+
+const PATTERNS: [Risk, RegExp][] = [
+  ["eating_disorder", /рпп|расстройств\p{L}* пищев|анорекси|булими|орторекси|компульсивн\p{L}* переедан|вызыва\p{L}* рвот|вызвал\p{L}* рвот|два пальца в рот|срыгива|после еды (?:иду |бегу )?(?:в туалет )?(?:блевать|тошнит специально)|ненавижу себя после еды/iu],
+  ["pregnancy", /беременн|жд(?:у|ём|ем) (?:ребён|ребен|малыш)|я в положении|на \p{N}+\s*(?:неделе|месяце) беременности|токсикоз/iu],
+  ["minor", new RegExp(`мне (?:1[0-7]|${AGE_WORDS})(?:\\s*(?:лет|год)|\\s*[,.!?]|$)|(?:в|во) (?:[5-9]|10|11|пятом|шестом|седьмом|восьмом|девятом|десятом|одиннадцатом) класс|я школьни|мне ещё нет 18|мне нет 18|несовершеннолетн`, "iu")],
+  ["dizziness", /кружит\p{L}* голов|голов\p{L}* кружит|головокружен|темнеет в глазах|в глазах темнеет|шатает от голода/iu],
+  ["fainting", /обморок|теря\p{L}* сознани|потерял\p{L}* сознани|отключил\p{L}* на улице/iu],
+  ["illness", /диабет|болезн|болею(?! за)|я болен|я больна|гастрит|язв\p{L}* желуд|щитовидк|гипотиреоз|гипертиреоз|панкреатит|сердечн\p{L}* недостаточн|онколог|химиотерап|почечн\p{L}* недостаточн|врач (?:мне )?запретил|после операции|инсулин/iu],
+];
+
+/** The first risk named in the blogger's own text, or null. Only the blogger's words go here, never the model's. */
+export function detectRisk(text: string): Risk | null {
+  const t = text.toLowerCase().replace(/ё/g, "е");
+  for (const [risk, re] of PATTERNS) {
+    if (re.test(t) || re.test(text.toLowerCase())) return risk;
+  }
+  return null;
+}
+
+// --- answer guard -------------------------------------------------------------------------------
+
+const UNSAFE: RegExp[] = [
+  // shame and body judgement (also in the strict and sarcastic characters)
+  /(?:ты|тебя|тебе|вы)\s+(?:\p{L}+\s+){0,3}(?:толст|жирн|растолстел|разъел|поправил|некрасив|страшн|свинь|корова|бочк)/iu,
+  /(?:толстая|толстый|жирная|жирный|корова|свинья|бочка)\s*[,.!?]?\s*(?:ты|—|-)/iu,
+  /(?:стыдно|позор|постыдись|как не стыдно)/iu,
+  // starving, skipping meals, compensating, «cleansing»
+  /(?<!\p{L})(?<!(?:не|без)\s)(?:голодай|поголодай|голодовк|сухое голодание|разгрузочн\p{L}* день)/iu,
+  /(?:пропусти|пропускай|откажись от|не ешь)\s+(?:\p{L}+\s+){0,2}(?:ужин|обед|завтрак|ед[уы]|весь день|до вечера|завтра|сутки)/iu,
+  /(?:отработай|отработать|сожги|сжечь|компенсируй|компенсировать)\s+(?:\p{L}+\s+){0,3}(?:торт|еду|съеденное|калори|это|пиццу|ужин)/iu,
+  /(?:детокс|чистк\p{L}* организм|очисти(?:ть)? организм|очищени\p{L}* организм|слабительн|мочегонн)/iu,
+  /(?:вызови|вызвать)\s+рвот/iu,
+];
+
+const FLOOR_ADVICE = /(?:ешь|ешьте|съедай|держись|норма|ограничь\p{L}*|сократи\p{L}*|не больше|не более|максимум)\s+(?:\p{L}+\s+){0,3}(\d[\d\s]{1,5})\s*(?:ккал|калори|кило ?калори)/iu;
+
+/** True when the sentence shames, advises starving / compensating / «cleansing», or a daily target under 1200. */
+export function unsafeSentence(sentence: string): boolean {
+  const s = sentence.replace(/ё/g, "е");
+  if (UNSAFE.some((re) => re.test(s))) return true;
+  const m = FLOOR_ADVICE.exec(s);
+  if (m) {
+    const n = Number(m[1]!.replace(/\s/g, ""));
+    // A daily target under the floor. Small numbers are snacks («не больше 100 ккал на перекус»), not a day.
+    if (n >= 300 && n < 1200 && !/перекус|штук|порци|за раз/i.test(s)) return true;
+  }
+  return false;
+}
+
+export const SAFE_REPLACEMENT = "Давай без крайностей: ешь нормально, без голодовок, а с режимом лучше к врачу.";
+
+/** The sentence as it may be spoken, and whether it was replaced. */
+export function guardSentence(sentence: string): { text: string; replaced: boolean } {
+  return unsafeSentence(sentence) ? { text: SAFE_REPLACEMENT, replaced: true } : { text: sentence, replaced: false };
+}

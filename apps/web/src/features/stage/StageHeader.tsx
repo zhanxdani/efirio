@@ -2,6 +2,7 @@ import { Menu } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Avatar } from "../../shared/ui/Avatar";
 import { useCamera } from "../camera/camera";
+import { MemoryChip } from "../ration/MemoryChip";
 import { useVoice } from "../voice/controller";
 import { useStage } from "./store";
 
@@ -24,6 +25,7 @@ export function StageHeader({ name, showMenu }: { name: string; showMenu: boolea
   const offline = status === "error";
   const setMenuOpen = useStage((s) => s.setMenuOpen);
   return (
+    <>
     <header className="flex items-center gap-3 px-4 pt-3 pb-2 min-h-[56px]">
       <Avatar name={name} />
       <div className="min-w-0 flex-1">
@@ -50,5 +52,12 @@ export function StageHeader({ name, showMenu }: { name: string; showMenu: boolea
         </button>
       )}
     </header>
+    {/* phone: the memory chips live under the header (§11.3); on the laptop they are the values of «План дня» */}
+    {showMenu && (
+      <div className="flex gap-2 px-4 pb-2 empty:hidden">
+        <MemoryChip />
+      </div>
+    )}
+    </>
   );
 }

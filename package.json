@@ -12,7 +12,8 @@
     "test:all": "pnpm typecheck && pnpm test && pnpm test:db && pnpm test:fn",
     "smoke:live": "echo 'smoke:live costs money (ElevenLabs + Claude): only on the owner request (SPEC §15). Needs SUPABASE_URL and SUPABASE_ANON_KEY; sign-in is confirmed in the bot.' && cd supabase/functions && deno run --allow-net --allow-env --allow-run=say,afconvert --allow-read --allow-write _eval/smoke-live.ts",
     "eval:models": "echo 'eval:models calls the Anthropic API (~$0.3): only on the owner request (SPEC §12.3).' && cd supabase/functions && deno run --allow-net --allow-env --allow-read --allow-write _eval/compare.ts",
-    "e2e": "pnpm --filter web e2e"
+    "e2e": "pnpm --filter web e2e",
+    "eval:safety": "echo 'eval:safety calls the Anthropic API (~$0.01): only on the owner request (SPEC §10.3).' && cd supabase/functions && deno run --allow-net --allow-env --allow-read --allow-write _eval/safety.ts"
   },
   "devDependencies": {
     "embedded-postgres": "17.11.0-beta.19",

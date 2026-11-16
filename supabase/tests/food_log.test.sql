@@ -21,5 +21,9 @@ set local role anon;
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
 select throws_ok($$select * from food_log$$, '42501', null::text, 'anon has no access');
 reset role;
+-- migration 0009
+select throws_ok($$insert into food_log (user_id, day, name, kcal, source) values ('00000000-0000-0000-0000-00000000000a', current_date, '', 10, 'manual')$$, '23514', null::text, 'name is required');
+select throws_ok($$insert into food_log (user_id, day, name, qty, kcal, source) values ('00000000-0000-0000-0000-00000000000a', current_date, 'x', 0, 10, 'manual')$$, '23514', null::text, 'qty is positive');
+select throws_ok($$insert into food_log (user_id, day, name, unit, kcal, source) values ('00000000-0000-0000-0000-00000000000a', current_date, 'x', repeat('u', 21), 10, 'manual')$$, '23514', null::text, 'unit is up to 20 characters');
 select * from finish();
 rollback;

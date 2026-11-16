@@ -81,7 +81,7 @@ test("a spoken phrase without the camera opens a scene: «покажи раци�
   await page.request.post(`${API}/dev/transcript?text=${encodeURIComponent("покажи рацион")}`);
   const wave = page.getByTestId("voice-wave");
   await wave.click();
-  await expect(page.getByRole("heading", { name: "Рацион" })).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByRole("heading", { name: "Рацион", level: 1 })).toBeVisible({ timeout: 40_000 });
   await expect(page.getByText("Это не медицинская рекомендация.")).toBeVisible();
   const t = (await turns(page)).find((x) => x.via === "voice")!;
   expect(t.frameBytes).toBe(0); // camera off: no frame is sent
@@ -90,7 +90,7 @@ test("a spoken phrase without the camera opens a scene: «покажи раци�
 test("walkie-talkie mode: the phrase is recorded while the wave is held, without the VAD", async ({ page }) => {
   await signIn(page);
   await page.getByRole("button", { name: /Настройки/ }).first().click();
-  const sw = page.getByRole("switch");
+  const sw = page.getByRole("switch", { name: /рация/ });
   await sw.click();
   await expect(sw).toBeChecked();
   await page.request.post(`${API}/dev/transcript?text=${encodeURIComponent("покажи рацион")}`);
@@ -104,7 +104,7 @@ test("walkie-talkie mode: the phrase is recorded while the wave is held, without
   await page.waitForTimeout(2500);
   await page.mouse.up();
 
-  await expect(page.getByRole("heading", { name: "Рацион" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: "Рацион", level: 1 })).toBeVisible({ timeout: 20_000 });
   const t = (await turns(page)).find((x) => x.via === "voice")!;
   expect(t.seconds).toBeGreaterThan(1.5);
   expect(t.seconds).toBeLessThan(4);

@@ -5,6 +5,8 @@ import { AccentPicker } from "../../settings/AccentPicker";
 import { Button } from "../../../shared/ui/Button";
 import { isAccent } from "../../../types/db";
 import { readStoredAccent } from "../../../shared/lib/accent";
+import { NutritionForm } from "../../ration/forms";
+import { saveNutrition, useRation } from "../../ration/store";
 
 export function SettingsScene() {
   const { t } = useTranslation();
@@ -15,6 +17,8 @@ export function SettingsScene() {
   const walkie = profile.data?.walkie_mode ?? false;
   const current = isAccent(profile.data?.accent) ? profile.data!.accent : readStoredAccent() ?? "lime";
   const name = profile.data?.display_name ?? profile.data?.first_name ?? "";
+  const nutrition = useRation((s) => s.profile);
+  const coaching = useRation((s) => s.view?.coaching ?? true);
   return (
     <section className="px-5 pt-4 pb-6 flex flex-col gap-6 scene-in" aria-label={t("settings.title")}>
       <h1 className="t-title">{t("settings.title")}</h1>
@@ -43,6 +47,25 @@ export function SettingsScene() {
             <span className="block t-small text-s-ink-3">{t("settings.walkie_hint")}</span>
           </span>
         </label>
+      </div>
+      <div>
+        <h2 className="font-semibold mb-3">{t("settings.ration")}</h2>
+        {/* §10.3: coaching comes back only here */}
+        <label className="flex items-start gap-3 min-h-[44px] cursor-pointer mb-3">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={coaching}
+            onChange={(e) => void saveNutrition({ coaching: e.target.checked }).catch(() => {})}
+            className="mt-1 w-5 h-5 accent-[var(--accent)] shrink-0"
+            data-testid="coaching-switch"
+          />
+          <span>
+            <span className="block">{t("ration.form.coaching")}</span>
+            <span className="block t-small text-s-ink-3">{t("ration.form.coaching_hint")}</span>
+          </span>
+        </label>
+        <NutritionForm initial={nutrition} />
       </div>
       <Button variant="secondary" onClick={() => void signOut()} className="self-start">{t("settings.sign_out")}</Button>
     </section>

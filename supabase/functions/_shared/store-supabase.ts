@@ -3,23 +3,29 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import type { Store } from "./store.ts";
 import type {
+  FoodRow,
   InviteResult,
   LoginRequest,
   LoginStatus,
   MessageRow,
   NewLoginRequest,
+  NewFood,
   NewMessage,
   NewProfile,
+  NutritionRow,
   Prices,
   Profile,
   Settings,
   TtsRow,
   UsageEvent,
   Voice,
+  WeightRow,
 } from "./types.ts";
 
 const PROFILE_COLUMNS =
   "id, telegram_id, tg_username, first_name, display_name, assistant_name, voice_key, tone, accent, niche, blog_tone, timezone, notifications, is_owner, status, bot_blocked";
+const NUTRITION_COLUMNS = "sex, birth_year, height_cm, weight_kg, activity, goal_weight_kg, goal_date, daily_kcal, coaching";
+const FOOD_COLUMNS = "id, name, qty, unit, kcal, source, created_at";
 const LOGIN_COLUMNS = "id, kind, public_id, secret_hash, match_code, user_agent, telegram_id, status, expires_at";
 
 function must<T>(res: { data: T | null; error: { message: string } | null }, what: string): T {
@@ -142,6 +148,54 @@ export function supabaseStore(db: SupabaseClient): Store {
         .select("id, user_id, text, voice_key, expires_at");
       const rows = must(res, "takeTts") as TtsRow[];
       return rows[0] ?? null;
+    },
+
+    async getNutrition(userId) {
+      const res = await db.from("nutrition_profiles").select(NUTRITION_COLUMNS).eq("user_id", userId).maybeSingle();
+      const row = must(res, "getNutrition") as NutritionRow | null;
+      // numeric columns may arrive as strings
+      return row && {
+        ...row,
+        weight_kg: row.weight_kg === null ? null : Number(row.weight_kg),
+        goal_weight_kg: row.goal_weight_kg === null ? null : Number(row.goal_weight_kg),
+      };
+    },
+    async saveNutrition(userId, row) {
+      const { error } = await db.from("nutrition_profiles").upsert({ user_id: userId, ...row }, { onConflict: "user_id" });
+      if (error) throw new Error(`saveNutrition: ${error.message}`);
+    },
+    async foodForDay(userId, day) {
+      const res = await db.from("food_log").select(FOOD_COLUMNS).eq("user_id", userId).eq("day", day)
+        .is("deleted_at", null).order("created_at").order("id");
+      return (must(res, "foodForDay") as FoodRow[]).map((r) => ({ ...r, qty: r.qty === null ? null : Number(r.qty) }));
+    },
+    async addFood(rows: NewFood[]) {
+      const res = await db.from("food_log").insert(rows).select(FOOD_COLUMNS);
+      return must(res, "addFood") as FoodRow[];
+    },
+    async undoLastFood(userId, day) {
+      const { data, error } = await db.from("food_log").select("id").eq("user_id", userId).eq("day", day)
+        .is("deleted_at", null).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1);
+      if (error) throw new Error(`undoLastFood: ${error.message}`);
+      const id = (data ?? [])[0]?.id as number | undefined;
+      if (id === undefined) return null;
+      // guarded by deleted_at is null: two undos at once remove two different entries, never one twice
+      const res = await db.from("food_log").update({ deleted_at: new Date().toISOString() })
+        .eq("id", id).is("deleted_at", null).select(FOOD_COLUMNS);
+      return (must(res, "undoLastFood") as FoodRow[])[0] ?? null;
+    },
+    async deleteFood(userId, id) {
+      const res = await db.from("food_log").update({ deleted_at: new Date().toISOString() })
+        .eq("id", id).eq("user_id", userId).is("deleted_at", null).select("id");
+      return (must(res, "deleteFood") as { id: number }[]).length === 1;
+    },
+    async saveWeight(userId, day, kg) {
+      const { error } = await db.from("weight_log").upsert({ user_id: userId, day, kg }, { onConflict: "user_id,day" });
+      if (error) throw new Error(`saveWeight: ${error.message}`);
+    },
+    async weightSince(userId, sinceDay) {
+      const res = await db.from("weight_log").select("day, kg").eq("user_id", userId).gte("day", sinceDay).order("day");
+      return (must(res, "weightSince") as WeightRow[]).map((w) => ({ day: w.day, kg: Number(w.kg) }));
     },
   };
 }

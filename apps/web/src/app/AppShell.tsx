@@ -4,6 +4,7 @@ import { useAuth } from "../features/auth/AuthProvider";
 import { useProfile } from "../features/auth/useProfile";
 import { ConversationPanel } from "../features/conversation/ConversationPanel";
 import { useHistory } from "../features/conversation/useHistory";
+import { useRationSync } from "../features/ration/useRationSync";
 import { useChat } from "../features/conversation/store";
 import { MenuSheet } from "../features/stage/MenuSheet";
 import { PlanPanel } from "../features/stage/PlanPanel";
@@ -27,6 +28,7 @@ export function AppShell() {
   const chatOpen = useStage((s) => s.chatOpen);
   const setChatOpen = useStage((s) => s.setChatOpen);
   useHistory();
+  useRationSync();
 
   // Keys (SPEC §11.2): Space starts, interrupts, or (walkie-talkie) records while held; Esc pauses.
   useEffect(() => {

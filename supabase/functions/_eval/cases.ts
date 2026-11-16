@@ -1,6 +1,6 @@
 // Model comparison set (SPEC §12.3): 30 utterances with the tool(s) the conversation model should call first.
 // The full §7.3 tool list is offered (schemas only, results stubbed), so the choice is measured the way it will be
-// used in stages 2–4, not only on the two tools of stage 1. tag_object needs a real photo and is left out.
+// used in stages 2–4. tag_object needs a real photo and is left out.
 import type { ToolDef } from "../_shared/tools.ts";
 import { TOOL_DEFS } from "../_shared/tools.ts";
 
@@ -60,21 +60,9 @@ const tool = (name: string, description: string, input_schema = obj({})): ToolDe
   input_schema,
 });
 
-/** §7.3 tools that do not exist yet: definitions only, for the comparison. */
+/** §7.3 tools that do not exist yet (stages 3–4): definitions only, for the comparison. The ration tools are real. */
 export const FUTURE_TOOLS: ToolDef[] = [
   tool("get_today", "Темы, сценарии и статусы на сегодня; открывает сцену today."),
-  tool("get_ration", "Норма, остаток и записи еды за сегодня; открывает сцену ration."),
-  tool("log_food", "Записать съеденное. Калорийность оцени сам.", obj({
-    items: { type: "array", items: obj({ name: str("еда"), kcal: num("ккал"), qty: num("количество"), unit: str("единица") }) },
-  })),
-  tool("undo_food", "Убрать последнюю запись еды."),
-  tool("calc_allowance", "Сколько единиц продукта можно съесть в пределах остатка.", obj({
-    food: str("продукт"), kcal_per_unit: num("ккал на единицу"), unit: str("единица"),
-  })),
-  tool("log_weight", "Записать вес за сегодня.", obj({ kg: num("вес, кг") })),
-  tool("update_nutrition_profile", "Изменить профиль рациона и пересчитать норму.", obj({
-    weight_kg: num("вес"), height_cm: num("рост"), goal_weight_kg: num("цель"), goal_date: str("срок, YYYY-MM-DD"),
-  }, [])),
   tool("list_scripts", "Список сценариев; открывает сцену scripts."),
   tool("open_script", "Открыть сценарий целиком.", obj({ id: num("id сценария") })),
   tool("request_script", "Фоновая задача: написать новый сценарий по брифу.", obj({ brief: str("о чём") })),

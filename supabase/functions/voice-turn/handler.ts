@@ -8,13 +8,16 @@ import { LlmError } from "../_shared/claude.ts";
 import { decideLimits, voiceSecondsLeft } from "../_shared/limits.ts";
 import type { LimitKind } from "../_shared/limits.ts";
 import { stateBlock, systemPrompt } from "../_shared/prompts.ts";
+import { loadView, pauseCoaching, rationLine } from "../_shared/ration-service.ts";
+import type { RationCtx } from "../_shared/ration-service.ts";
+import { detectRisk, guardSentence, RISK_LABEL } from "../_shared/safety.ts";
 import { isScene } from "../_shared/scenes.ts";
 import { SpeechError } from "../_shared/speech.ts";
 import type { SttProvider } from "../_shared/speech.ts";
 import { SentenceSplitter, sseResponse } from "../_shared/sse.ts";
 import type { Send } from "../_shared/sse.ts";
 import type { Store } from "../_shared/store.ts";
-import { runTool, TOOL_DEFS } from "../_shared/tools.ts";
+import { executeTool, TOOL_DEFS } from "../_shared/tools.ts";
 import type { ToolState } from "../_shared/tools.ts";
 import { recordLlmUsage, sttCostUsd } from "../_shared/usage.ts";
 import { voiceIdFor } from "../_shared/voices.ts";
@@ -141,7 +144,12 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
 
     // Limits in one round trip; the conversation context is read at the same time (free reads, used later).
     const kind: LimitKind = voice ? "voice" : "text";
-    const contextP = Promise.all([deps.store.recentMessages(userId, HISTORY_LIMIT), deps.store.memoryFacts(userId)]);
+    const rationCtx: RationCtx = { store: deps.store, userId, timezone: profile.timezone, tone: profile.tone, now: deps.now() };
+    const contextP = Promise.all([
+      deps.store.recentMessages(userId, HISTORY_LIMIT),
+      deps.store.memoryFacts(userId),
+      loadView(rationCtx),
+    ]);
     contextP.catch(() => {}); // awaited below; a failure here must not become an unhandled rejection
     const [settings, spent, used] = await Promise.all([
       deps.store.getSettings(),
@@ -190,7 +198,16 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
 
     background.push(deps.store.patchProfile(userId, { last_seen_at: deps.now().toISOString() }).catch(() => {}));
 
-    const [history, facts] = await contextP;
+    const [history, facts, ration] = await contextP;
+    // §10.3: the blogger's own words name a risk -> neutral logging before the model says anything.
+    const risk = detectRisk(text);
+    if (risk && ration.coaching) {
+      await pauseCoaching(rationCtx);
+      ration.coaching = false;
+      ration.daily_kcal = null;
+      ration.remaining = null;
+      ration.goal = null;
+    }
     const system = [
       { text: systemPrompt(profile.tone), cache: true },
       {
@@ -201,6 +218,8 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
           now: deps.now(),
           cameraOn: frame !== null,
           voice,
+          ration: rationLine(ration),
+          risk: risk ? RISK_LABEL[risk] : null,
         }),
       },
     ];
@@ -220,8 +239,8 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     let speak = voice && voiceIdFor(settings, voiceKey) !== null;
     if (voice && !speak) send("toast", { key: "voice_unavailable" });
 
-    const toolState: ToolState = { sceneShown: null, cameraOn: frame !== null };
-    const toolLog: { name: string; ok: boolean }[] = [];
+    const toolState: ToolState = { sceneShown: null, cameraOn: frame !== null, coachingPaused: risk };
+    const toolLog: { name: string; ok: boolean }[] = risk ? [{ name: "safety_pause", ok: true }] : [];
     const usage: TokenUsage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
     const spoken: string[] = [];
     let spokenChars = 0;
@@ -229,7 +248,12 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     let firstTokenMs: number | null = null;
     let sayChain: Promise<void> = Promise.resolve();
 
-    const emitSay = (sentence: string) => {
+    const emitSay = (raw: string) => {
+      // §10.3: no sentence with shame, starving or a target under the floor is spoken or shown.
+      const guarded = guardSentence(raw);
+      if (guarded.replaced) console.warn("voice-turn: unsafe sentence replaced");
+      const sentence = guarded.text;
+      if (guarded.replaced && spoken.includes(sentence)) return;
       spoken.push(sentence);
       const n = seq++;
       sayChain = sayChain.then(async () => {
@@ -285,7 +309,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
         messages.push({ role: "assistant", content: result.content as AssistantBlock[] });
         const results: UserBlock[] = [];
         for (const use of toolUses) {
-          const out = runTool(use.name, use.input, toolState);
+          const out = await executeTool(use.name, use.input, toolState, { ...rationCtx, source: frame ? "camera" : "voice" });
           toolLog.push({ name: use.name, ok: !out.isError });
           for (const ev of out.events) send(ev.type, ev.data);
           results.push({ type: "tool_result", tool_use_id: use.id, content: out.result, is_error: out.isError });

@@ -54,5 +54,5 @@ Deno.test("tag_object: label 1..40 chars, no percentages, only with the camera o
   runTool("tag_object", { label: "телефон" }, state);
   runTool("tag_object", { label: "ключи" }, state);
   assertEquals(runTool("tag_object", { label: "четвёртое" }, state).isError, true);
-  assertEquals(TOOL_DEFS.map((t) => t.name), ["show_scene", "tag_object"]);
+  assertEquals(TOOL_DEFS.slice(0, 2).map((t) => t.name), ["show_scene", "tag_object"]);
 });

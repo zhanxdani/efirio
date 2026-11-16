@@ -133,3 +133,20 @@ export async function fetchTts(id: string, token: string, signal?: AbortSignal):
   }
   return res.arrayBuffer();
 }
+
+/** Manual actions that need the server (SPEC §9.5): the ration ones in stage 2. */
+export async function appAction<T>(action: string, payload: Record<string, unknown>, token: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(functionsUrl("app-actions"), {
+      method: "POST",
+      headers: { ...functionHeaders(token), "Content-Type": "application/json" },
+      body: JSON.stringify({ action, payload }),
+    });
+  } catch {
+    throw new ApiError("network", "network error", 0);
+  }
+  const body = (await res.json().catch(() => null)) as (T & { error?: { code?: string; message?: string } }) | null;
+  if (!res.ok || !body) throw new ApiError(body?.error?.code ?? "unknown", body?.error?.message ?? res.statusText, res.status);
+  return body;
+}

@@ -1,5 +1,10 @@
-// Model tools (SPEC §7.3). Stage 0: show_scene; stage 1: tag_object. Every tool executes on the server, input is validated
-// against its schema before running (eager input streaming may deliver truncated or invalid JSON).
+// Model tools (SPEC §7.3). Stage 0: show_scene; stage 1: tag_object; stage 2: the ration tools (ration-tools.ts).
+// Every tool executes on the server, input is validated against its schema before running (eager input streaming
+// may deliver truncated or invalid JSON).
+import { loadView } from "./ration-service.ts";
+import { RATION_TOOL_DEFS, RATION_TOOLS, runRationTool } from "./ration-tools.ts";
+import type { RationToolCtx } from "./ration-tools.ts";
+import type { Risk } from "./safety.ts";
 import { isScene, SCENES } from "./scenes.ts";
 import type { Scene } from "./scenes.ts";
 
@@ -15,7 +20,7 @@ export interface ToolDef {
   };
 }
 
-export const TOOL_DEFS: ToolDef[] = [
+export const BASE_TOOL_DEFS: ToolDef[] = [
   {
     name: "show_scene",
     description:
@@ -45,6 +50,8 @@ export const TOOL_DEFS: ToolDef[] = [
   },
 ];
 
+export const TOOL_DEFS: ToolDef[] = [...BASE_TOOL_DEFS, ...RATION_TOOL_DEFS];
+
 export const TAG_MAX = 40;
 
 export type ClientEvent =
@@ -67,6 +74,8 @@ export interface ToolState {
   cameraOn?: boolean;
   /** Labels tagged this turn (at most 3, F-25). */
   tags?: string[];
+  /** Coaching was switched off this turn (§10.3), by the server or by pause_coaching. */
+  coachingPaused?: Risk | null;
 }
 
 export function validateTagObject(input: unknown): { ok: true; label: string } | { ok: false; error: string } {
@@ -113,4 +122,16 @@ export function runTool(name: string, input: unknown, state: ToolState): ToolOut
     return { result: `Метка «${v.label}» показана.`, isError: false, events: [{ type: "tag", data: { label: v.label } }] };
   }
   return { result: `Неизвестный инструмент ${name}`, isError: true, events: [] };
+}
+
+/** Runs any tool of the conversation model. The ration tools and show_scene(ration) read the store. */
+export async function executeTool(name: string, input: unknown, state: ToolState, ctx: RationToolCtx): Promise<ToolOutcome> {
+  if (RATION_TOOLS.has(name)) return await runRationTool(name, input, state, ctx);
+  const out = runTool(name, input, state);
+  // The ration scene opens with its data, so it is never shown empty when there is something to show.
+  if (name === "show_scene" && !out.isError && state.sceneShown === "ration") {
+    const view = await loadView(ctx);
+    for (const ev of out.events) if (ev.type === "scene") ev.data.data = { ration: view };
+  }
+  return out;
 }

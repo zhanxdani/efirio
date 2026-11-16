@@ -157,3 +157,46 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .scrollbar-none { scrollbar-width: none; }
 .scrollbar-none::-webkit-scrollbar { display: none; }
+
+/* ration (SPEC §11.4, §11.6): the recount — icons are outlined one by one, then the allowed ones fill with the accent */
+.unit {
+  aspect-ratio: 5 / 4;
+  border: 2px solid var(--s-ink);
+  border-radius: 58% 42% 55% 45% / 52% 60% 40% 48%;
+}
+.unit.yes { background: var(--accent); border-color: var(--accent); }
+.unit-play { animation: unit-count 140ms ease-out calc(var(--i) * 60ms) both; }
+.unit-play.yes {
+  animation:
+    unit-count 140ms ease-out calc(var(--i) * 60ms) both,
+    unit-yes 220ms ease-out calc(var(--n) * 60ms + 120ms + var(--y) * 90ms) both;
+}
+@keyframes unit-count { from { border-color: var(--s-mute); } to { border-color: var(--s-ink); } }
+@keyframes unit-yes {
+  from { background-color: transparent; border-color: var(--s-ink); }
+  to { background-color: var(--accent); border-color: var(--accent); }
+}
+.allow-result { animation: scene-in-fade 200ms ease-out 1s both; }
+/* the fact line: on the accent plate, like the subtitles */
+.fact-line { font-weight: 600; font-size: 18px; line-height: 30px; }
+.fact-line span {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 6px;
+  padding: 2px 8px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.stage-field {
+  min-height: 44px;
+  border-radius: 12px;
+  background: var(--stage-2);
+  color: var(--s-ink);
+  border: 1px solid var(--stage-line);
+  padding: 0 12px;
+  width: 100%;
+}
+.stage-field::placeholder { color: var(--s-ink-3); }
+@media (prefers-reduced-motion: reduce) {
+  .unit-play, .unit-play.yes, .allow-result { animation: none; }
+}

@@ -1,18 +1,22 @@
 // Data access used by the functions. The Supabase-backed implementation is in store-supabase.ts; tests use
 // the in-memory one in testing.ts, so the logic runs without a database (Docker is not available on the dev Mac).
 import type {
+  FoodRow,
   InviteResult,
   LoginRequest,
   LoginStatus,
   MessageRow,
   NewLoginRequest,
+  NewFood,
   NewMessage,
   NewProfile,
+  NutritionRow,
   Profile,
   Session,
   Settings,
   TtsRow,
   UsageEvent,
+  WeightRow,
 } from "./types.ts";
 
 export interface Store {
@@ -47,6 +51,21 @@ export interface Store {
   enqueueTts(row: { user_id: string; text: string; voice_key: string }): Promise<string>;
   /** Removes and returns the row if it belongs to this user (expired rows are returned too: the caller decides). */
   takeTts(id: string, userId: string): Promise<TtsRow | null>;
+
+  // Ration (SPEC §4.6). The norm and every sum are computed on the server; the client only reads under RLS.
+  getNutrition(userId: string): Promise<NutritionRow | null>;
+  /** Insert or replace the whole row. */
+  saveNutrition(userId: string, row: NutritionRow): Promise<void>;
+  /** Today's entries (not deleted), oldest first. */
+  foodForDay(userId: string, day: string): Promise<FoodRow[]>;
+  addFood(rows: NewFood[]): Promise<FoodRow[]>;
+  /** Marks the latest not-deleted entry of that day deleted and returns it. */
+  undoLastFood(userId: string, day: string): Promise<FoodRow | null>;
+  /** Marks one own entry deleted; false when there is no such live entry. */
+  deleteFood(userId: string, id: number): Promise<boolean>;
+  saveWeight(userId: string, day: string, kg: number): Promise<void>;
+  /** Weights from `sinceDay` on, oldest first. */
+  weightSince(userId: string, sinceDay: string): Promise<WeightRow[]>;
 }
 
 /** Auth users and sessions (SPEC §9.2): service address tg_<id>@users.invalid and a derived password. */

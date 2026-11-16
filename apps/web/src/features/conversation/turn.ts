@@ -3,7 +3,8 @@
 import type { TFunction } from "i18next";
 import { ApiError, voiceTurn } from "../../shared/lib/api";
 import { supabase } from "../../shared/lib/supabase";
-import { isScene } from "../../types/db";
+import { isScene, readRationScene } from "../../types/db";
+import { useRation } from "../ration/store";
 import { startCamera, useCamera } from "../camera/camera";
 import { useStage } from "../stage/store";
 import type { Say } from "../voice/player";
@@ -51,6 +52,11 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
           break;
         case "scene":
           if (isScene(ev.data.scene)) {
+            // The ration scene comes with its data and, for «сколько можно», the server's count (§10.2).
+            if (ev.data.scene === "ration") {
+              const r = readRationScene(ev.data.data);
+              if (r) useRation.getState().set(r.ration, r.allowance);
+            }
             useStage.getState().setScene(ev.data.scene);
             useStage.getState().setChatOpen(false);
             // «посмотри на меня» (F-23): the camera scene means the camera.

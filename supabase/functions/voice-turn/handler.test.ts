@@ -81,7 +81,10 @@ Deno.test("«покажи рацион» opens the (empty) ration scene, once, a
   const { deps, store } = await setup();
   const ev = await events(await turn(deps, "покажи рацион"));
   assertEquals(types(ev), ["scene", "say", "say", "done"]); // "Открыла рацион." + "Он пока пустой, заполни профиль."
-  assertEquals(ev[0]!.data, { scene: "ration", data: {} });
+  assertEquals(ev[0]!.data.scene, "ration");
+  // the scene opens with its data (stage 2): an empty profile, nothing eaten
+  const view = (ev[0]!.data.data as { ration: { complete: boolean; eaten: number; daily_kcal: number | null } }).ration;
+  assertEquals([view.complete, view.eaten, view.daily_kcal], [false, 0, null]);
   assertEquals(String(ev[1]!.data.text).includes("рацион"), true);
   const assistant = store.messages.find((m) => m.role === "assistant")!;
   assertEquals(assistant.scene, "ration");
@@ -119,7 +122,11 @@ Deno.test("the system prompt is cached and the state block is not; tools stream 
   assert(req.system[1]!.text.includes("не ест глютен"));
   assert(req.system[1]!.text.includes("Открытая сцена: ration"));
   assert(req.system[1]!.text.includes("Айгерим"));
-  assertEquals(req.tools.map((t) => t.name), ["show_scene", "tag_object"]);
+  assertEquals(req.tools.map((t) => t.name), [
+    "show_scene", "tag_object", "get_ration", "log_food", "undo_food", "calc_allowance", "log_weight", "update_nutrition_profile",
+    "pause_coaching",
+  ]);
+  assert(req.system[1]!.text.includes("Рацион: профиль не заполнен"));
   assert(req.tools.every((t) => t.eager_input_streaming));
   assertEquals(req.messages.at(-1), { role: "user", content: "привет всем" });
 });

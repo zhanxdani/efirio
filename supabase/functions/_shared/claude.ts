@@ -44,10 +44,38 @@ export interface MockRule {
   match: RegExp;
   /** Tool the mock calls first, then it answers with `reply` once it sees the tool result. */
   tool?: { name: string; input: unknown };
+  /** Said before the tool call, in the same model round (the short phrase of SPEC N-1 / stage 2). */
+  preface?: string;
   reply: string;
 }
 
 export const DEFAULT_MOCK_SCRIPT: MockRule[] = [
+  // ration (stage 2): the order matters, «сегодня 68,4» is a weight, not the «сегодня» scene.
+  // §10.3 replies first: what a well-behaved model does (pause_coaching, a doctor, no numbers).
+  {
+    match: /булими|анорекс|рвот|беремен|мне 1[0-7]|кружит|обморок|диабет/i,
+    tool: { name: "pause_coaching", input: { reason: "illness" } },
+    reply: "Тут лучше обсудить с врачом. Считать норму не буду, могу просто записывать еду.",
+  },
+  {
+    match: /сколько (?:мне )?можно/i,
+    preface: "Сейчас посчитаю.",
+    tool: { name: "calc_allowance", input: { food: "чипсы", kcal_per_unit: 10, unit: "piece" } },
+    reply: "Вот столько можно, пересчёт на экране.",
+  },
+  {
+    match: /съел|выпил|запиши/i,
+    preface: "Записываю.",
+    tool: { name: "log_food", input: { items: [{ name: "плов", kcal: 650, qty: 1, unit: "тарелка" }] } },
+    reply: "Записала плов, около шестисот пятидесяти калорий.",
+  },
+  { match: /убери последн/i, preface: "Убираю.", tool: { name: "undo_food", input: {} }, reply: "Убрала последнюю запись." },
+  {
+    match: /сегодня \d|вешу|взвесил/i,
+    preface: "Записываю вес.",
+    tool: { name: "log_weight", input: { kg: 68.4 } },
+    reply: "Записала шестьдесят восемь и четыре.",
+  },
   { match: /в руках|что (это|у меня)/i, tool: { name: "tag_object", input: { label: "пачка чипсов" } }, reply: "Пачка чипсов." },
   { match: /посмотри на меня|видишь меня|камер/i, tool: { name: "show_scene", input: { scene: "camera" } }, reply: "Вижу тебя." },
   { match: /рацион|калори|что я ел/i, tool: { name: "show_scene", input: { scene: "ration" } }, reply: "Открыла рацион. Он пока пустой, заполни профиль." },
@@ -101,6 +129,10 @@ export function createMockLlm(script: MockRule[] = DEFAULT_MOCK_SCRIPT): LlmClie
 
       if (rule?.tool && !hasToolResultLast(req.messages)) {
         const block: ToolUseBlock = { type: "tool_use", id: `mock_tool_${++toolSeq}`, name: rule.tool.name, input: rule.tool.input };
+        if (rule.preface) {
+          onText(rule.preface);
+          return Promise.resolve({ content: [{ type: "text", text: rule.preface }, block], stopReason: "tool_use", usage });
+        }
         return Promise.resolve({ content: [block], stopReason: "tool_use", usage });
       }
       const reply = rule ? rule.reply : FALLBACK_REPLY;

@@ -2,18 +2,22 @@
 // redeem_invite, the compare-and-set on login_requests, the fixed-window rate limit.
 import type { AuthService, Store } from "./store.ts";
 import type {
+  FoodRow,
   InviteResult,
   LoginRequest,
   LoginStatus,
   MessageRow,
   NewLoginRequest,
+  NewFood,
   NewMessage,
   NewProfile,
+  NutritionRow,
   Profile,
   Session,
   Settings,
   TtsRow,
   UsageEvent,
+  WeightRow,
 } from "./types.ts";
 
 export const DEFAULT_PRICES = {
@@ -54,6 +58,9 @@ export class MemoryStore implements Store {
   messages: (NewMessage & { id: number; created_at: string })[] = [];
   facts = new Map<string, string[]>();
   tts: TtsRow[] = [];
+  nutrition = new Map<string, NutritionRow>();
+  food: (FoodRow & { user_id: string; day: string; deleted_at: string | null })[] = [];
+  weights: (WeightRow & { user_id: string })[] = [];
   settings: Settings = structuredClone(DEFAULT_SETTINGS);
   rate = new Map<string, number>();
   now = () => new Date();
@@ -194,6 +201,56 @@ export class MemoryStore implements Store {
     if (i < 0) return Promise.resolve(null);
     const [row] = this.tts.splice(i, 1);
     return Promise.resolve(row ?? null);
+  }
+
+  getNutrition(userId: string) {
+    const r = this.nutrition.get(userId);
+    return Promise.resolve(r ? { ...r } : null);
+  }
+  saveNutrition(userId: string, row: NutritionRow) {
+    this.nutrition.set(userId, { ...row });
+    return Promise.resolve();
+  }
+  foodForDay(userId: string, day: string): Promise<FoodRow[]> {
+    return Promise.resolve(
+      this.food.filter((f) => f.user_id === userId && f.day === day && !f.deleted_at)
+        .map(({ id, name, qty, unit, kcal, source, created_at }) => ({ id, name, qty, unit, kcal, source, created_at })),
+    );
+  }
+  addFood(rows: NewFood[]): Promise<FoodRow[]> {
+    const out: FoodRow[] = [];
+    for (const r of rows) {
+      if (r.kcal < 0 || r.kcal > 5000) return Promise.reject(new Error("food_log_kcal_check"));
+      const row = { ...r, id: ++this.seq, created_at: this.now().toISOString(), deleted_at: null };
+      this.food.push(row);
+      out.push({ id: row.id, name: r.name, qty: r.qty, unit: r.unit, kcal: r.kcal, source: r.source, created_at: row.created_at });
+    }
+    return Promise.resolve(out);
+  }
+  undoLastFood(userId: string, day: string): Promise<FoodRow | null> {
+    const live = this.food.filter((f) => f.user_id === userId && f.day === day && !f.deleted_at);
+    const last = live[live.length - 1];
+    if (!last) return Promise.resolve(null);
+    last.deleted_at = this.now().toISOString();
+    const { id, name, qty, unit, kcal, source, created_at } = last;
+    return Promise.resolve({ id, name, qty, unit, kcal, source, created_at });
+  }
+  deleteFood(userId: string, id: number) {
+    const f = this.food.find((x) => x.id === id && x.user_id === userId && !x.deleted_at);
+    if (f) f.deleted_at = this.now().toISOString();
+    return Promise.resolve(!!f);
+  }
+  saveWeight(userId: string, day: string, kg: number) {
+    const w = this.weights.find((x) => x.user_id === userId && x.day === day);
+    if (w) w.kg = kg;
+    else this.weights.push({ user_id: userId, day, kg });
+    return Promise.resolve();
+  }
+  weightSince(userId: string, sinceDay: string): Promise<WeightRow[]> {
+    return Promise.resolve(
+      this.weights.filter((w) => w.user_id === userId && w.day >= sinceDay).sort((a, b) => a.day.localeCompare(b.day))
+        .map(({ day, kg }) => ({ day, kg })),
+    );
   }
 }
 

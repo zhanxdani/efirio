@@ -129,3 +129,46 @@ export interface Session {
   access_token: string;
   refresh_token: string;
 }
+
+// --- ration (SPEC §8 nutrition_profiles, food_log, weight_log) -----------------------------------
+
+export interface NutritionRow {
+  sex: "female" | "male" | null;
+  birth_year: number | null;
+  height_cm: number | null;
+  weight_kg: number | null;
+  activity: "low" | "light" | "medium" | "high" | null;
+  goal_weight_kg: number | null;
+  goal_date: string | null;
+  /** Computed by the server (§10.1); null while the profile is incomplete. */
+  daily_kcal: number | null;
+  /** false = neutral logging only (§10.3). */
+  coaching: boolean;
+}
+
+export type FoodSource = "voice" | "camera" | "manual";
+
+export interface FoodRow {
+  id: number;
+  name: string;
+  qty: number | null;
+  unit: string | null;
+  kcal: number;
+  source: FoodSource;
+  created_at: string;
+}
+
+export interface NewFood {
+  user_id: string;
+  day: string;
+  name: string;
+  qty: number | null;
+  unit: string | null;
+  kcal: number;
+  source: FoodSource;
+}
+
+export interface WeightRow {
+  day: string;
+  kg: number;
+}

@@ -35,5 +35,5 @@ Deno.test("a dry run with a fake model: every variant gets a row, the verdict fo
   assertEquals(results[1]!.correct, 4); // only the four "no tool" cases
   const md = report(results, "2026-11-16");
   assertStringIncludes(md, "остаётся моделью разговора");
-  assertStringIncludes(md, "| Haiku 5.5, размышления выключены | 30 из 30 (100%) | 500 | 500 |");
+  assertStringIncludes(md, "| Haiku 5.5, размышления выключены | 30 из 30 (100%) | 500 | 500 | — | 0 из 26 |");
 });

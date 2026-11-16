@@ -1,7 +1,7 @@
 // Limits and the monthly cap (SPEC §4.12, §10.4). Checked before every paid call, in this order:
 // paused -> monthly cap -> the user's own daily limit.
 import type { Store } from "./store.ts";
-import type { Profile } from "./types.ts";
+import type { Profile, Settings } from "./types.ts";
 
 export type LimitCode = "paused" | "cap_reached" | "limit_voice" | "limit_text";
 /** "paid": only the pause and the monthly cap (a call already allowed by the user's own limit, e.g. tts). */
@@ -21,22 +21,27 @@ export async function checkLimits(
   kind: LimitKind,
   now: Date = new Date(),
 ): Promise<LimitCheck> {
-  const settings = await store.getSettings();
-  if (settings.paused) return { ok: false, code: "paused" };
+  // One round trip instead of three (SPEC N-1): the order of the decision stays paused -> cap -> own limit.
+  const [settings, spent, used] = await Promise.all([
+    store.getSettings(),
+    store.monthSpendUsd(),
+    kind === "voice"
+      ? store.voiceSecondsToday(profile.id)
+      : kind === "text"
+      ? store.textMessagesToday(profile.id, profile.timezone)
+      : Promise.resolve(0),
+  ]);
+  return decideLimits(settings, spent, kind, used, now);
+}
 
-  const spent = await store.monthSpendUsd();
+/** The decision of checkLimits from already fetched values (also used where they are fetched in one batch). */
+export function decideLimits(settings: Settings, spent: number, kind: LimitKind, used: number, now: Date): LimitCheck {
+  if (settings.paused) return { ok: false, code: "paused" };
   if (settings.monthly_cap_usd <= 0 || spent >= settings.monthly_cap_usd) {
     return { ok: false, code: "cap_reached", until: nextMonthStart(now) };
   }
-
-  if (kind === "paid") return { ok: true };
-  if (kind === "voice") {
-    const used = await store.voiceSecondsToday(profile.id);
-    if (used >= settings.daily_voice_seconds) return { ok: false, code: "limit_voice" };
-  } else {
-    const used = await store.textMessagesToday(profile.id, profile.timezone);
-    if (used >= settings.daily_text_messages) return { ok: false, code: "limit_text" };
-  }
+  if (kind === "voice" && used >= settings.daily_voice_seconds) return { ok: false, code: "limit_voice" };
+  if (kind === "text" && used >= settings.daily_text_messages) return { ok: false, code: "limit_text" };
   return { ok: true };
 }
 

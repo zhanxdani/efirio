@@ -1,7 +1,7 @@
 // The live voice session: real microphone, the Silero VAD (loaded lazily, N-5), the speech player and voice-turn.
 import { create } from "zustand";
 import i18n from "../../i18n";
-import { fetchTts } from "../../shared/lib/api";
+import { fetchTts, warmUp } from "../../shared/lib/api";
 import { supabase } from "../../shared/lib/supabase";
 import { captureFrame, stopCamera } from "../camera/camera";
 import { runTurn } from "../conversation/turn";
@@ -45,6 +45,7 @@ const levelBuf = new Float32Array(512);
 const io: AudioIo<LiveAudio> = {
   async open() {
     const ctx = new AudioContext();
+    void supabase().auth.getSession().then(({ data }) => warmUp(data.session?.access_token ?? null));
     try {
       await ctx.resume(); // inside the press gesture: unlocks audio on iOS
       const stream = await openMic();

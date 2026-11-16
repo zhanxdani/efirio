@@ -19,11 +19,15 @@ export function anonClient(): SupabaseClient {
   });
 }
 
-/** Verifies a user JWT against Supabase Auth and returns the user id, or null. */
+/** Verifies a user JWT and returns the user id, or null. getClaims checks the signature locally against the
+ *  project's cached JWKS (asymmetric keys) and falls back to a call to Auth otherwise: one round trip less per
+ *  request than getUser (latency, SPEC N-1). The profile row is still read and checked (status) by the caller. */
 export async function userIdFromRequest(req: Request): Promise<string | null> {
   const header = req.headers.get("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) return null;
-  const { data, error } = await adminClient().auth.getUser(token);
-  return error || !data.user ? null : data.user.id;
+  const { data, error } = await adminClient().auth.getClaims(token);
+  const claims = data?.claims;
+  if (error || !claims || claims.role !== "authenticated" || typeof claims.sub !== "string") return null;
+  return claims.sub;
 }

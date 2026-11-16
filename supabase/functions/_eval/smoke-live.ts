@@ -140,6 +140,13 @@ if (import.meta.main) {
   const anon = need("SUPABASE_ANON_KEY");
   const token = await deviceLogin(base, anon);
 
+  // Like the app on a wave press: boot both functions first (cold starts are not what N-1 measures).
+  await fetch(`${base}/functions/v1/tts`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: JSON.stringify({ warm: true }) }).then((r) => r.body?.cancel());
+  await fetch(`${base}/functions/v1/voice-turn`, {
+    method: "POST",
+    headers: { apikey: anon, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ event: "session_start" }),
+  }).then((r) => r.text());
   const dir = await Deno.makeTempDir();
   const rows: Row[] = [];
   for (const p of PHRASES) {

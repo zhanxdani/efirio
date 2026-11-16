@@ -136,7 +136,8 @@ http.createServer(async (req, res) => {
   if (path === "/dev/reset") { turns.length = 0; ttsQueue.clear(); voiceLeft = 360; profile.walkie_mode = false; transcriptNext = "что у меня в руках"; return send(res, 200, { ok: true }); }
 
   if (path === "/functions/v1/tts" && req.method === "POST") {
-    const { id } = JSON.parse((await readBody(req)).toString() || "{}");
+    const { id, warm } = JSON.parse((await readBody(req)).toString() || "{}");
+    if (warm) { res.writeHead(204, cors); return res.end(); }
     const text = ttsQueue.get(id);
     if (text === undefined) return send(res, 404, { error: { code: "not_found", message: "nothing queued" } });
     ttsQueue.delete(id);
@@ -145,6 +146,12 @@ http.createServer(async (req, res) => {
     return res.end(silentMp3(Math.min(120, 12 + Math.ceil(text.length / 3))));
   }
 
+  if (path === "/functions/v1/voice-turn" && req.method === "POST" && (req.headers["content-type"] ?? "").includes("application/json")) {
+    await readBody(req); // {event: "session_start"}: the warm-up, a no-op done
+    res.writeHead(200, { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+    sse(res, "done", { message_id: null, timings: {}, voice_seconds_left: Math.round(voiceLeft) });
+    return res.end();
+  }
   if (path === "/functions/v1/voice-turn" && req.method === "POST") {
     const parts = multipart(await readBody(req), req.headers["content-type"]);
     const audio = parts.audio?.data ?? null;

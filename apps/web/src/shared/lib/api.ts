@@ -106,6 +106,14 @@ export async function* voiceTurn(input: TurnInput): AsyncGenerator<TurnEvent> {
   }
 }
 
+/** Boots voice-turn and tts when the wave is pressed, so the first phrase does not pay for a cold start (N-1).
+ *  Free: session_start runs no model, warm speaks nothing. Errors are ignored. */
+export function warmUp(token: string | null): void {
+  const opts = { method: "POST", headers: { ...functionHeaders(token ?? undefined), "Content-Type": "application/json" } };
+  void fetch(functionsUrl("tts"), { ...opts, body: JSON.stringify({ warm: true }) }).catch(() => {});
+  if (token) void fetch(functionsUrl("voice-turn"), { ...opts, body: JSON.stringify({ event: "session_start" }) }).catch(() => {});
+}
+
 /** The audio of one queued sentence (SPEC §9.4). */
 export async function fetchTts(id: string, token: string, signal?: AbortSignal): Promise<ArrayBuffer> {
   let res: Response;

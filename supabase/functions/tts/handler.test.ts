@@ -110,3 +110,10 @@ Deno.test("OPTIONS is answered, GET is 405", async () => {
   assertEquals((await handleTts(new Request("https://x/", { method: "GET" }), deps)).status, 405);
   assert(true);
 });
+
+Deno.test("warm-up: {warm: true} boots the function, needs no JWT and speaks nothing", async () => {
+  const { deps, store, calls } = await setup();
+  const res = await handleTts(new Request("https://x/tts", { method: "POST", body: JSON.stringify({ warm: true }) }), deps);
+  assertEquals(res.status, 204);
+  assertEquals([calls.length, store.usage.length], [0, 0]);
+});

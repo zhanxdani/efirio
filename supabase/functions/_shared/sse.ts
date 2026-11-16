@@ -9,22 +9,33 @@ export function sseEvent(type: string, data: unknown): Uint8Array {
 export type Send = (type: string, data: unknown) => void;
 
 /** Cuts a stream of text into sentences on . ? ! … followed by whitespace; a sentence shorter than minLen
- *  is merged with the next one. "68,4" and "3.5" are not boundaries (no whitespace after the dot). */
+ *  is merged with the next one. "68,4" and "3.5" are not boundaries (no whitespace after the dot).
+ *  Until the first piece goes out, a clause boundary (, ; : — followed by whitespace) also cuts once the piece is
+ *  at least firstClauseMin long: the first sound starts sooner (SPEC N-1). TODO(spec): §7.1 says sentences; the
+ *  first piece may be a clause. */
 export class SentenceSplitter {
   private buf = "";
-  constructor(private readonly minLen = 12) {}
+  private emitted = false;
+  /** firstClauseMin = Infinity (default): sentence ends only. */
+  constructor(private readonly minLen = 12, private readonly firstClauseMin = Infinity) {}
 
   push(chunk: string): string[] {
     this.buf += chunk;
     const out: string[] = [];
-    const re = /[.?!…]+(?=\s)/g;
+    const re = this.emitted ? /[.?!…]+(?=\s)/g : /[.?!…]+(?=\s)|[,;:—–]+(?=\s)/g;
     let start = 0;
     for (let m = re.exec(this.buf); m; m = re.exec(this.buf)) {
       const end = m.index + m[0].length;
       const sentence = this.buf.slice(start, end).trim();
+      const clause = !/[.?!…]/.test(m[0]);
+      if (clause && (this.emitted || sentence.length < this.firstClauseMin)) continue;
       if (sentence.length >= this.minLen) {
         out.push(sentence);
         start = end;
+        if (!this.emitted) {
+          this.emitted = true;
+          re.lastIndex = end;
+        }
       }
     }
     this.buf = this.buf.slice(start);

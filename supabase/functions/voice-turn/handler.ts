@@ -5,7 +5,8 @@
 import { corsHeaders, fail, preflight } from "../_shared/cors.ts";
 import type { AssistantBlock, LlmClient, LlmMessage, ToolUseBlock, UserBlock } from "../_shared/claude.ts";
 import { LlmError } from "../_shared/claude.ts";
-import { checkLimits, voiceSecondsLeft } from "../_shared/limits.ts";
+import { decideLimits, voiceSecondsLeft } from "../_shared/limits.ts";
+import type { LimitKind } from "../_shared/limits.ts";
 import { stateBlock, systemPrompt } from "../_shared/prompts.ts";
 import { isScene } from "../_shared/scenes.ts";
 import { SpeechError } from "../_shared/speech.ts";
@@ -98,21 +99,17 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
   if (pre) return pre;
   if (req.method !== "POST") return fail("method_not_allowed", "POST only", 405);
 
-  const userId = await deps.authenticate(req);
-  if (!userId) return fail("unauthorized", "sign in first", 401);
-  const profile = await deps.store.getProfileById(userId);
-  if (!profile) return fail("no_profile", "profile not found", 403);
-  if (profile.status === "blocked") return fail("blocked", "access is closed", 403);
-
   const declared = Number(req.headers.get("content-length") ?? "0");
   if (declared > MAX_AUDIO_BYTES + MAX_FRAME_BYTES + 64_000) return fail("too_long", "request is too large", 413);
 
-  let input: TurnInput;
-  try {
-    input = await readInput(req);
-  } catch {
-    return fail("bad_request", "malformed body");
-  }
+  // The body is read while the JWT is checked (SPEC N-1: every round trip before the first sound counts).
+  const inputP = readInput(req).then((i) => i, () => null);
+  const userId = await deps.authenticate(req);
+  if (!userId) return fail("unauthorized", "sign in first", 401);
+  const [profile, input] = await Promise.all([deps.store.getProfileById(userId), inputP]);
+  if (!profile) return fail("no_profile", "profile not found", 403);
+  if (profile.status === "blocked") return fail("blocked", "access is closed", 403);
+  if (!input) return fail("bad_request", "malformed body");
 
   return sseResponse(async (send) => {
     const startedAt = Date.now();
@@ -124,8 +121,9 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     }
 
     const voice = input.audio !== null;
-    const settings = await deps.store.getSettings();
     const timings: Record<string, number> = {};
+    /** Writes that must finish before `done` but must not hold up the answer (usage, last_seen). */
+    const background: Promise<unknown>[] = [];
     let text: string;
 
     if (voice) {
@@ -135,10 +133,27 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
       if (!wav) return sendError("stt_failed", { message: "audio must be a WAV file" });
       if (wav.seconds > MAX_AUDIO_SECONDS) return sendError("too_long");
       if (wav.seconds < MIN_AUDIO_SECONDS) return sendError("empty");
+    } else {
+      const typed = (input.text ?? "").trim();
+      if (typed.length > MAX_TEXT) return sendError("too_long");
+      if ([...typed].length < 2) return sendError("empty");
+    }
 
-      const limit = await checkLimits(deps.store, profile, "voice", deps.now());
-      if (!limit.ok) return sendError(limit.code, limit.until ? { until: limit.until } : {});
+    // Limits in one round trip; the conversation context is read at the same time (free reads, used later).
+    const kind: LimitKind = voice ? "voice" : "text";
+    const contextP = Promise.all([deps.store.recentMessages(userId, HISTORY_LIMIT), deps.store.memoryFacts(userId)]);
+    contextP.catch(() => {}); // awaited below; a failure here must not become an unhandled rejection
+    const [settings, spent, used] = await Promise.all([
+      deps.store.getSettings(),
+      deps.store.monthSpendUsd(),
+      voice ? deps.store.voiceSecondsToday(userId) : deps.store.textMessagesToday(userId, profile.timezone),
+    ]);
+    const limit = decideLimits(settings, spent, kind, used, deps.now());
+    if (!limit.ok) return sendError(limit.code, limit.until ? { until: limit.until } : {});
 
+    if (voice) {
+      const audio = input.audio!;
+      const wav = parseWav(audio)!;
       let heard: string;
       const sttStart = Date.now();
       try {
@@ -156,29 +171,26 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
       timings.stt_ms = Date.now() - sttStart;
       // Recognition is paid by the second whatever it heard; the seconds also count toward the voice limit.
       const seconds = Math.round(wav.seconds * 100) / 100;
-      await deps.store.addUsage({ user_id: userId, kind: "stt", units: { seconds }, cost_usd: sttCostUsd(settings.prices, seconds) });
+      const sttUsage = deps.store.addUsage({ user_id: userId, kind: "stt", units: { seconds }, cost_usd: sttCostUsd(settings.prices, seconds) });
 
       text = heard.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
       send("transcript", { text });
-      if ([...text].length < 2) return sendError("empty"); // F-22: noise never reaches the model
+      if ([...text].length < 2) {
+        await sttUsage;
+        return sendError("empty"); // F-22: noise never reaches the model
+      }
+      background.push(sttUsage);
     } else {
       text = (input.text ?? "").trim();
-      if (text.length > MAX_TEXT) return sendError("too_long");
-      if ([...text].length < 2) return sendError("empty");
-      const limit = await checkLimits(deps.store, profile, "text", deps.now());
-      if (!limit.ok) return sendError(limit.code, limit.until ? { until: limit.until } : {});
     }
 
     // F-24: one current frame, JPEG only; anything else is dropped (the turn still goes, without the picture).
     const frame = input.frame && input.frame.length <= MAX_FRAME_BYTES && isJpeg(input.frame) ? input.frame : null;
     if (input.frame && !frame) console.warn("voice-turn: frame dropped (not a JPEG or over 150 KB)");
 
-    await deps.store.patchProfile(userId, { last_seen_at: deps.now().toISOString() }).catch(() => {});
+    background.push(deps.store.patchProfile(userId, { last_seen_at: deps.now().toISOString() }).catch(() => {}));
 
-    const [history, facts] = await Promise.all([
-      deps.store.recentMessages(userId, HISTORY_LIMIT),
-      deps.store.memoryFacts(userId),
-    ]);
+    const [history, facts] = await contextP;
     const system = [
       { text: systemPrompt(profile.tone), cache: true },
       {
@@ -241,7 +253,8 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         const left = TURN_BUDGET_MS - (Date.now() - startedAt);
         if (left <= 0) throw new LlmError("turn time budget exhausted");
-        const splitter = new SentenceSplitter();
+        // Spoken turns may start with a clause (first sound sooner); typed ones split on sentence ends only.
+        const splitter = new SentenceSplitter(12, voice && round === 0 ? 20 : Infinity);
         const result = await deps.llm.stream({
           model: deps.model,
           system,
@@ -283,6 +296,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
       if (!(e instanceof LlmError) && !(e instanceof DOMException)) throw e;
       console.error("voice-turn llm", e instanceof Error ? e.message : e);
       await sayChain.catch(() => {});
+      await Promise.all(background);
       // The tokens of a failed turn were still spent: count them.
       if (usage.input_tokens + usage.output_tokens > 0) {
         await recordLlmUsage(deps.store, userId, "llm_live", deps.model, usage, settings.prices).catch(() => {});
@@ -292,6 +306,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
 
     if (spoken.length === 0) emitSay("Готово.");
     await sayChain;
+    await Promise.all(background);
     const reply = spoken.join(" ").trim();
 
     await recordLlmUsage(deps.store, userId, "llm_live", deps.model, usage, settings.prices);

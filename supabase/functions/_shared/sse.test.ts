@@ -38,3 +38,21 @@ Deno.test("flush returns the tail; empty input returns nothing", () => {
   assertEquals(collect([]), []);
   assertEquals(collect(["   "]), []);
 });
+
+Deno.test("the first piece may end at a clause boundary once it is 20+ characters; later ones only at sentence ends", () => {
+  const s = new SentenceSplitter(12, 20);
+  assertEquals(s.push("Открыла рацион на сегодня, он пока пустой, "), ["Открыла рацион на сегодня,"]);
+  assertEquals(s.push("заполни профиль, и я посчитаю норму. Потом "), ["он пока пустой, заполни профиль, и я посчитаю норму."]);
+  assertEquals(s.flush(), ["Потом"]);
+});
+
+Deno.test("a short first clause is not cut: «Привет, Айгерим.» stays whole", () => {
+  const s = new SentenceSplitter(12, 20);
+  assertEquals(s.push("Привет, Айгерим. Как дела? "), ["Привет, Айгерим."]);
+  assertEquals(s.flush(), ["Как дела?"]);
+});
+
+Deno.test("decimals with a comma are not clause boundaries", () => {
+  const s = new SentenceSplitter(12, 20);
+  assertEquals(s.push("Сегодня ты весишь 68,4 килограмма. "), ["Сегодня ты весишь 68,4 килограмма."]);
+});

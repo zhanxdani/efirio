@@ -1,9 +1,9 @@
 // pnpm smoke:live (SPEC §15 stage 1, N-1): 20 live spoken turns against the deployed functions; measures the
 // time from the end of the phrase (the upload starts) to the first byte of the first spoken sentence.
 // Costs money (~$0.06: Scribe, Haiku, Flash): run only on the owner's request, with --yes.
-// Env: SUPABASE_URL, SUPABASE_ANON_KEY (public), AUTH_PASSWORD_PEPPER and OWNER_TELEGRAM_ID (sign in as the owner
-// the same way auth-* does). macOS only: phrases are spoken by `say -v Milena` and converted by `afconvert`.
-import { derivePassword, emailFor } from "../_shared/auth.ts";
+// Env: SUPABASE_URL, SUPABASE_ANON_KEY (public values only). Sign-in is the normal device login (F-3): the script
+// prints the code and the Telegram link, the owner confirms it in the bot. No password or secret is handled here.
+// macOS only: phrases are spoken by `say -v Milena` and converted by `afconvert`.
 
 export const PHRASES = [
   "Привет, ты меня слышишь?",
@@ -111,6 +111,26 @@ async function turn(base: string, anon: string, token: string, audio: Uint8Array
   return row;
 }
 
+/** F-3 device login: auth-start, the owner picks the code in the bot, auth-poll (at most 9 polls a minute: the
+ *  auth-* functions allow 10 per minute per IP). */
+async function deviceLogin(base: string, anon: string): Promise<string> {
+  const post = (fn: string, body: unknown) =>
+    fetch(`${base}/functions/v1/${fn}`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const start = await post("auth-start", {});
+  if (!start.ok) throw new Error(`auth-start ${start.status}`);
+  const s = (await start.json()) as { public_id: string; secret: string; match_code: string; tg_link: string };
+  console.log(`LOGIN: открой ${s.tg_link} и выбери код ${s.match_code}`);
+  for (let i = 0; i < 45; i++) {
+    await new Promise((r) => setTimeout(r, 7000));
+    const res = await post("auth-poll", { public_id: s.public_id, secret: s.secret });
+    if (!res.ok) continue;
+    const p = (await res.json()) as { status: string; session?: { access_token: string } };
+    if (p.status === "approved" && p.session) return p.session.access_token;
+    if (p.status === "denied" || p.status === "expired") throw new Error(`login ${p.status}`);
+  }
+  throw new Error("login timed out");
+}
+
 if (import.meta.main) {
   if (!Deno.args.includes("--yes")) {
     console.error("smoke:live calls ElevenLabs and Claude and costs money. Run with --yes only on the owner's request.");
@@ -118,15 +138,7 @@ if (import.meta.main) {
   }
   const base = need("SUPABASE_URL").replace(/\/$/, "");
   const anon = need("SUPABASE_ANON_KEY");
-  const tg = Number(need("OWNER_TELEGRAM_ID"));
-  const password = await derivePassword(need("AUTH_PASSWORD_PEPPER"), tg);
-  const auth = await fetch(`${base}/auth/v1/token?grant_type=password`, {
-    method: "POST",
-    headers: { apikey: anon, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: emailFor(tg), password }),
-  });
-  if (!auth.ok) throw new Error(`sign in failed: ${auth.status}`);
-  const token = ((await auth.json()) as { access_token: string }).access_token;
+  const token = await deviceLogin(base, anon);
 
   const dir = await Deno.makeTempDir();
   const rows: Row[] = [];

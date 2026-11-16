@@ -10,7 +10,7 @@
     "test:db": "node scripts/local-db/run.mjs",
     "test:fn": "cd supabase/functions && SERVICES_MODE=mock deno test --config deno.json --allow-env .",
     "test:all": "pnpm typecheck && pnpm test && pnpm test:db && pnpm test:fn",
-    "smoke:live": "echo 'smoke:live costs money (ElevenLabs + Claude): only on the owner request (SPEC §15). Needs SUPABASE_URL, SUPABASE_ANON_KEY, AUTH_PASSWORD_PEPPER, OWNER_TELEGRAM_ID.' && cd supabase/functions && deno run --allow-net --allow-env --allow-run=say,afconvert --allow-read --allow-write _eval/smoke-live.ts",
+    "smoke:live": "echo 'smoke:live costs money (ElevenLabs + Claude): only on the owner request (SPEC §15). Needs SUPABASE_URL and SUPABASE_ANON_KEY; sign-in is confirmed in the bot.' && cd supabase/functions && deno run --allow-net --allow-env --allow-run=say,afconvert --allow-read --allow-write _eval/smoke-live.ts",
     "eval:models": "echo 'eval:models calls the Anthropic API (~$0.3): only on the owner request (SPEC §12.3).' && cd supabase/functions && deno run --allow-net --allow-env --allow-read --allow-write _eval/compare.ts",
     "e2e": "pnpm --filter web e2e"
   },

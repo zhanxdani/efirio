@@ -3,7 +3,8 @@
 import type { TFunction } from "i18next";
 import { ApiError, voiceTurn } from "../../shared/lib/api";
 import { supabase } from "../../shared/lib/supabase";
-import { isScene, readRationScene } from "../../types/db";
+import { isScene, readContentScene, readRationScene } from "../../types/db";
+import { markShot, useContent } from "../content/store";
 import { useRation } from "../ration/store";
 import { startCamera, useCamera } from "../camera/camera";
 import { useStage } from "../stage/store";
@@ -14,6 +15,11 @@ export interface TurnRequest {
   text?: string;
   audio?: Blob;
   frame?: Blob | null;
+  /** job_done and other phrase-less turns (§7.5). */
+  event?: { event: string; job_id?: number; voice?: boolean };
+  /** The teleprompter is open: only commands are recognized, the model is not called (F-43). */
+  mode?: "talk" | "shoot";
+  scriptId?: number | null;
   signal?: AbortSignal;
   /** Spoken answers: every `say` goes here. Return true when the player will show the subtitle itself. */
   onSay?: (say: Say) => boolean;
@@ -27,14 +33,14 @@ export interface TurnOutcome {
   unauthorized: boolean;
 }
 
-const SILENT_ERRORS = new Set(["empty"]);
+const SILENT_ERRORS = new Set(["empty", "not_ready"]);
 
 export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutcome> {
   const chat = useChat.getState();
   const stage = useStage.getState();
   const out: TurnOutcome = { ok: false, limit: false, unauthorized: false };
   const voice = !!req.audio;
-  if (!voice) chat.addUser(req.text ?? "");
+  if (!voice && !req.event) chat.addUser(req.text ?? "");
   chat.setBusy(true);
   useCamera.getState().setTag(null);
   let assistantId: string | null = null;
@@ -45,8 +51,22 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
     const token = data.session?.access_token;
     if (!token) throw new ApiError("unauthorized", "no session", 401);
 
-    for await (const ev of voiceTurn({ text: req.text, audio: req.audio, frame: req.frame, scene: stage.scene, token, signal: req.signal })) {
+    for await (const ev of voiceTurn({
+      text: req.text, audio: req.audio, frame: req.frame, event: req.event, mode: req.mode, scriptId: req.scriptId,
+      scene: stage.scene, token, signal: req.signal,
+    })) {
       switch (ev.type) {
+        case "command": {
+          // Teleprompter by voice (F-42): «дальше», «назад», «снято», «стоп».
+          const c = useContent.getState();
+          if (ev.data.name === "next") c.goStep(1);
+          else if (ev.data.name === "back") c.goStep(-1);
+          else if (ev.data.name === "shot" && c.script) {
+            c.setScript({ ...c.script, status: "shot" });
+            void markShot(c.script.id).catch(() => {});
+          } else if (ev.data.name === "stop") useStage.getState().setScene("today");
+          break;
+        }
         case "transcript":
           if (ev.data.text.trim().length >= 2) useChat.getState().addUser(ev.data.text);
           break;
@@ -56,6 +76,14 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
             if (ev.data.scene === "ration") {
               const r = readRationScene(ev.data.data);
               if (r) useRation.getState().set(r.ration, r.allowance);
+            }
+            const content = readContentScene(ev.data.scene, ev.data.data);
+            if (content) {
+              const c = useContent.getState();
+              if ("today" in content) c.setToday(content.today);
+              if ("scripts" in content) c.setScripts(content.scripts);
+              if ("script" in content) c.setScript(content.script);
+              if ("locations" in content) c.setLocations(content.locations);
             }
             useStage.getState().setScene(ev.data.scene);
             useStage.getState().setChatOpen(false);
@@ -74,7 +102,7 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
           break;
         }
         case "toast":
-          useStage.getState().showToast(t(`toast.${ev.data.key}`, { defaultValue: t("chat.error.unknown") }));
+          useStage.getState().showToast(t(`toast.${ev.data.key}`, { ...(ev.data.params ?? {}), defaultValue: t("chat.error.unknown") }));
           break;
         case "error":
           if (ev.data.code === "cap_reached" || ev.data.code === "paused") {
@@ -87,7 +115,7 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
             useChat.getState().addError(t("chat.error.limit_voice"));
           } else if (ev.data.code === "stt_failed" && voice) {
             useStage.getState().showToast(t("toast.stt_failed"));
-          } else if (!(voice && SILENT_ERRORS.has(ev.data.code))) {
+          } else if (!((voice || req.event) && SILENT_ERRORS.has(ev.data.code))) {
             const key = `chat.error.${ev.data.code}`;
             useChat.getState().addError(t(key, { defaultValue: t("chat.error.unknown") }));
           }

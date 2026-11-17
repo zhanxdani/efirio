@@ -2,6 +2,7 @@
 // it needs a real project. Its SQL-side counterparts are covered by pgTAP (redeem_invite, rate_limit_hit, ...).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import type { Store } from "./store.ts";
+import { supabaseContentStore } from "./content-store.ts";
 import type {
   FoodRow,
   InviteResult,
@@ -23,7 +24,7 @@ import type {
 } from "./types.ts";
 
 const PROFILE_COLUMNS =
-  "id, telegram_id, tg_username, first_name, display_name, assistant_name, voice_key, tone, accent, niche, blog_tone, timezone, notifications, is_owner, status, bot_blocked";
+  "id, telegram_id, tg_username, first_name, display_name, assistant_name, voice_key, tone, accent, niche, blog_tone, ig_username, timezone, digest_time, digest_sent_on, notifications, is_owner, status, bot_blocked";
 const NUTRITION_COLUMNS = "sex, birth_year, height_cm, weight_kg, activity, goal_weight_kg, goal_date, daily_kcal, coaching";
 const FOOD_COLUMNS = "id, name, qty, unit, kcal, source, created_at";
 const LOGIN_COLUMNS = "id, kind, public_id, secret_hash, match_code, user_agent, telegram_id, status, expires_at";
@@ -35,6 +36,7 @@ function must<T>(res: { data: T | null; error: { message: string } | null }, wha
 
 export function supabaseStore(db: SupabaseClient): Store {
   return {
+    ...supabaseContentStore(db),
     async getProfileByTelegramId(telegramId) {
       const res = await db.from("profiles").select(PROFILE_COLUMNS).eq("telegram_id", telegramId).maybeSingle();
       return must(res, "getProfileByTelegramId") as Profile | null;

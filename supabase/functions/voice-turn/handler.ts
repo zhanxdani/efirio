@@ -1,8 +1,14 @@
 // POST multipart (or JSON) -> text/event-stream (SPEC §9.3).
 // Order: JWT -> limits -> recognition (voice) -> context -> Claude loop with tools -> messages -> usage -> done.
 // Voice turns put every spoken sentence into tts_queue; the client fetches the audio from `tts` by id (§7.1, §9.4).
-// TODO(spec): mode=shoot (command search without the model) and the job_done event arrive in stage 3.
+// mode=shoot (F-43): only recognition and the command search, the model is never called and nothing is spoken.
+// event job_done (§7.5): a fixed short line and the scene, no model call.
 import { corsHeaders, fail, preflight } from "../_shared/cors.ts";
+import type { ScriptWriter } from "../_shared/content.ts";
+import { contentLine, jobDoneLine, scriptsView, todayView } from "../_shared/content-service.ts";
+import type { ContentCtx } from "../_shared/content-service.ts";
+import { matchCommand } from "../_shared/shoot.ts";
+import type { Tg } from "../_shared/telegram.ts";
 import type { AssistantBlock, LlmClient, LlmMessage, ToolUseBlock, UserBlock } from "../_shared/claude.ts";
 import { LlmError } from "../_shared/claude.ts";
 import { decideLimits, voiceSecondsLeft } from "../_shared/limits.ts";
@@ -17,6 +23,7 @@ import type { SttProvider } from "../_shared/speech.ts";
 import { SentenceSplitter, sseResponse } from "../_shared/sse.ts";
 import type { Send } from "../_shared/sse.ts";
 import type { Store } from "../_shared/store.ts";
+import type { Profile } from "../_shared/types.ts";
 import { executeTool, TOOL_DEFS } from "../_shared/tools.ts";
 import type { ToolState } from "../_shared/tools.ts";
 import { recordLlmUsage, sttCostUsd } from "../_shared/usage.ts";
@@ -46,14 +53,29 @@ export interface VoiceDeps {
   /** Verifies the user JWT and returns the user id, or null. */
   authenticate: (req: Request) => Promise<string | null>;
   now: () => Date;
+  /** Topics and scripts (stage 3). */
+  writer: ScriptWriter;
+  tg: Tg;
+  /** Work that continues after the response (EdgeRuntime.waitUntil); tests collect it. */
+  background: (p: Promise<unknown>) => void;
+}
+
+export interface TurnEvent {
+  event: string;
+  job_id?: number;
+  /** The voice session is on: the line is spoken. */
+  voice?: boolean;
 }
 
 interface TurnInput {
   text: string | null;
   audio: Uint8Array | null;
   frame: Uint8Array | null;
-  hasEvent: boolean;
+  event: TurnEvent | null;
   scene: string | null;
+  mode: "talk" | "shoot";
+  /** The script in the teleprompter (mode=shoot): «снято» marks it shot. */
+  scriptId: number | null;
   /** Tests only (SERVICES_MODE=mock): what the mock recognizer "hears". */
   testTranscript: string | null;
 }
@@ -62,6 +84,30 @@ async function fileBytes(v: FormDataEntryValue | null): Promise<Uint8Array | nul
   if (v === null || typeof v === "string") return null;
   return new Uint8Array(await v.arrayBuffer());
 }
+
+function parseEvent(v: unknown): TurnEvent | null {
+  let o = v;
+  if (typeof v === "string") {
+    try {
+      o = JSON.parse(v);
+    } catch {
+      return { event: v };
+    }
+  }
+  if (typeof o !== "object" || o === null) return null;
+  const r = o as Record<string, unknown>;
+  if (typeof r.event !== "string") return null;
+  return {
+    event: r.event,
+    job_id: typeof r.job_id === "number" && Number.isInteger(r.job_id) ? r.job_id : undefined,
+    voice: r.voice === true,
+  };
+}
+
+const intOrNull = (v: unknown) => {
+  const n = typeof v === "string" ? Number(v) : v;
+  return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : null;
+};
 
 async function readInput(req: Request): Promise<TurnInput> {
   const rawHint = req.headers.get("x-mock-transcript");
@@ -73,20 +119,25 @@ async function readInput(req: Request): Promise<TurnInput> {
       text: typeof b.text === "string" ? b.text : null,
       audio: null,
       frame: null,
-      hasEvent: b.event !== undefined,
+      event: b.event !== undefined ? parseEvent(b.event === null ? null : (typeof b.event === "object" ? b.event : b)) : null,
       scene: typeof b.scene === "string" ? b.scene : null,
+      mode: b.mode === "shoot" ? "shoot" : "talk",
+      scriptId: intOrNull(b.script_id),
       testTranscript,
     };
   }
   const form = await req.formData();
   const text = form.get("text");
   const scene = form.get("scene");
+  const event = form.get("event");
   return {
     text: typeof text === "string" ? text : null,
     audio: await fileBytes(form.get("audio")),
     frame: await fileBytes(form.get("frame")),
-    hasEvent: form.get("event") !== null,
+    event: event !== null ? parseEvent(event) : null,
     scene: typeof scene === "string" ? scene : null,
+    mode: form.get("mode") === "shoot" ? "shoot" : "talk",
+    scriptId: intOrNull(form.get("script_id")),
     testTranscript,
   };
 }
@@ -118,8 +169,8 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     const startedAt = Date.now();
     const sendError = (code: string, extra: Record<string, unknown> = {}) => send("error", { code, ...extra });
 
-    if (input.hasEvent && !input.audio) {
-      send("done", { message_id: null, timings: {}, voice_seconds_left: await voiceSecondsLeft(deps.store, userId) });
+    if (input.event && !input.audio) {
+      await handleEvent(input.event, send, deps, userId, profile);
       return;
     }
 
@@ -145,10 +196,14 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     // Limits in one round trip; the conversation context is read at the same time (free reads, used later).
     const kind: LimitKind = voice ? "voice" : "text";
     const rationCtx: RationCtx = { store: deps.store, userId, timezone: profile.timezone, tone: profile.tone, now: deps.now() };
+    const contentCtx: ContentCtx = {
+      store: deps.store, userId, profile, now: deps.now(), writer: deps.writer, tg: deps.tg, background: deps.background,
+    };
     const contextP = Promise.all([
       deps.store.recentMessages(userId, HISTORY_LIMIT),
       deps.store.memoryFacts(userId),
       loadView(rationCtx),
+      todayView(contentCtx),
     ]);
     contextP.catch(() => {}); // awaited below; a failure here must not become an unhandled rejection
     const [settings, spent, used] = await Promise.all([
@@ -182,6 +237,18 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
       const sttUsage = deps.store.addUsage({ user_id: userId, kind: "stt", units: { seconds }, cost_usd: sttCostUsd(settings.prices, seconds) });
 
       text = heard.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
+      if (input.mode === "shoot") {
+        // F-43: during shooting the assistant is silent; only the four commands are looked for. The words
+        // themselves belong to the video being shot, so they are neither sent back nor stored.
+        const command = matchCommand(text);
+        if (command) send("command", { name: command });
+        if (command === "shot" && input.scriptId) {
+          await deps.store.updateScript(userId, input.scriptId, { status: "shot" }).catch(() => null);
+        }
+        await sttUsage;
+        send("done", { message_id: null, timings, voice_seconds_left: await voiceSecondsLeft(deps.store, userId) });
+        return;
+      }
       send("transcript", { text });
       if ([...text].length < 2) {
         await sttUsage;
@@ -198,7 +265,8 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
 
     background.push(deps.store.patchProfile(userId, { last_seen_at: deps.now().toISOString() }).catch(() => {}));
 
-    const [history, facts, ration] = await contextP;
+    const [history, facts, ration, today] = await contextP;
+    contentCtx.frame = frame;
     // §10.3: the blogger's own words name a risk -> neutral logging before the model says anything.
     const risk = detectRisk(text);
     if (risk && ration.coaching) {
@@ -219,6 +287,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
           cameraOn: frame !== null,
           voice,
           ration: rationLine(ration),
+          content: contentLine(today),
           risk: risk ? RISK_LABEL[risk] : null,
         }),
       },
@@ -309,7 +378,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
         messages.push({ role: "assistant", content: result.content as AssistantBlock[] });
         const results: UserBlock[] = [];
         for (const use of toolUses) {
-          const out = await executeTool(use.name, use.input, toolState, { ...rationCtx, source: frame ? "camera" : "voice" });
+          const out = await executeTool(use.name, use.input, toolState, { ...rationCtx, source: frame ? "camera" : "voice", content: contentCtx });
           toolLog.push({ name: use.name, ok: !out.isError });
           for (const ev of out.events) send(ev.type, ev.data);
           results.push({ type: "tool_result", tool_use_id: use.id, content: out.result, is_error: out.isError });
@@ -353,6 +422,42 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     const left = Math.max(0, (await voiceSecondsLeft(deps.store, userId)) - Math.round(spokenChars / TTS_CHARS_PER_SECOND));
     send("done", { message_id: messageId, timings, voice_seconds_left: left });
   }, corsHeaders());
+}
+
+/** Events without a phrase (§9.3): session_start (the warm-up) and job_done (§7.5). No model is called. */
+async function handleEvent(ev: TurnEvent, send: Send, deps: VoiceDeps, userId: string, profile: Profile): Promise<void> {
+  const left = () => voiceSecondsLeft(deps.store, userId);
+  if (ev.event !== "job_done" || !ev.job_id) {
+    send("done", { message_id: null, timings: {}, voice_seconds_left: await left() });
+    return;
+  }
+  const job = await deps.store.getJob(ev.job_id, userId);
+  if (!job || (job.state !== "done" && job.state !== "failed")) {
+    send("error", { code: "not_ready" });
+    return;
+  }
+  const ctx: ContentCtx = { store: deps.store, userId, profile, now: deps.now(), writer: deps.writer, tg: deps.tg, background: deps.background };
+  if (job.state === "done") {
+    if (job.kind === "topics") send("scene", { scene: "today", data: { today: await todayView(ctx) } });
+    else send("scene", { scene: "scripts", data: { scripts: await scriptsView(ctx) } });
+  }
+  const line = jobDoneLine(job);
+  // The line is spoken only while the voice session is on and the voice limit allows it.
+  let id: string | null = null;
+  let spokenChars = 0;
+  if (ev.voice) {
+    const [settings, spent, used] = await Promise.all([deps.store.getSettings(), deps.store.monthSpendUsd(), deps.store.voiceSecondsToday(userId)]);
+    const ok = decideLimits(settings, spent, "voice", used, deps.now()).ok && voiceIdFor(settings, profile.voice_key) !== null;
+    if (ok) {
+      id = await deps.store.enqueueTts({ user_id: userId, text: line, voice_key: profile.voice_key }).catch(() => null);
+      if (id) spokenChars = line.length;
+    }
+  }
+  send("say", { id, seq: 0, text: line });
+  const messageId = await deps.store.insertMessage({
+    user_id: userId, role: "assistant", text: line, via: "event", scene: job.kind === "topics" ? "today" : "scripts", tools: null, timings: null,
+  });
+  send("done", { message_id: messageId, timings: {}, voice_seconds_left: Math.max(0, (await left()) - Math.round(spokenChars / TTS_CHARS_PER_SECOND)) });
 }
 
 export type { Send };

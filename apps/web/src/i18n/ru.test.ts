@@ -21,7 +21,9 @@ describe("i18n (SPEC N-6)", () => {
     expect(Object.keys(sources).length).toBeGreaterThan(20);
     for (const [file, text] of Object.entries(sources)) {
       for (const m of text.matchAll(/\bt\(\s*"([a-z_]+(?:\.[a-z_]+)+)"/g)) {
-        if (!has(ru as Tree, m[1]!)) missing.push(`${m[1]} (${file})`);
+        // i18next plurals: a key used with {count} lives as key_one / key_few / key_many / key_other
+        const plural = ["_one", "_few", "_many", "_other"].every((suf) => has(ru as Tree, `${m[1]}${suf}`));
+        if (!has(ru as Tree, m[1]!) && !plural) missing.push(`${m[1]} (${file})`);
       }
     }
     expect(missing).toEqual([]);

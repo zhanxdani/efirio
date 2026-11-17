@@ -4,6 +4,8 @@ import { formatToday } from "../../shared/lib/dates";
 import { toggleCamera } from "../camera/useCameraToggle";
 import { useCamera } from "../camera/camera";
 import { NavList } from "./NavList";
+import { TopicMark } from "../content/ContentScenes";
+import { fetchScript, useContent } from "../content/store";
 import { useStage } from "./store";
 
 /** «План дня»: the left column of the laptop layout (SPEC §11.2). */
@@ -12,6 +14,12 @@ export function PlanPanel({ timezone }: { timezone: string }) {
   const inFrame = useStage((s) => s.inFrame);
   const setInFrame = useStage((s) => s.setInFrame);
   const cameraOn = useCamera((s) => s.on);
+  const today = useContent((s) => s.today);
+  const setScene = useStage((s) => s.setScene);
+  const rows = today ? [
+    ...today.topics.filter((x) => x.script).map((x) => ({ color: x.color, s: x.script! })),
+    ...today.extra.map((s) => ({ color: null, s })),
+  ] : [];
   return (
     <aside className="bg-panel border-r border-line flex flex-col p-5 gap-5 min-h-0 overflow-y-auto" aria-label="efirio">
       <div>
@@ -20,8 +28,30 @@ export function PlanPanel({ timezone }: { timezone: string }) {
       </div>
       <NavList withValues />
       <div>
-        <h2 className="t-small text-ink-2 mb-2">{t("plan.shoot_head", { done: 0, total: 0 })}</h2>
-        <p className="t-small text-ink-3">{t("plan.no_scripts")}</p>
+        <h2 className="t-small text-ink-2 mb-2">{t("plan.shoot_head", { done: today?.shot ?? 0, total: rows.length })}</h2>
+        {rows.length === 0 ? <p className="t-small text-ink-3">{t("plan.no_scripts")}</p> : (
+          <ul className="flex flex-col" data-testid="shot-list">
+            {rows.map(({ color, s }) => (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const full = await fetchScript(s.id);
+                    if (full) {
+                      useContent.getState().setScript(full);
+                      setScene("script");
+                    }
+                  }}
+                  className="flex items-center gap-3 w-full min-h-[44px] px-1 rounded-[12px] hover:bg-surface text-left"
+                >
+                  {color ? <TopicMark color={color} onPanel /> : <i className="w-[14px] shrink-0" />}
+                  <span className="flex-1 min-w-0 truncate">{s.title}</span>
+                  <span className="t-small text-ink-3 tnum">{s.status === "shot" ? t("content.status.shot") : t("content.sec", { sec: s.duration_sec })}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
       <div className="mt-auto flex gap-2">
         <button

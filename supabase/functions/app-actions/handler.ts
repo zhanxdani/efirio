@@ -1,7 +1,24 @@
-// POST {action, payload} -> JSON (SPEC §9.5): manual actions that need server logic. Stage 2: the ration ones
-// (nutrition_save recomputes the norm, food_add, weight_add). The other actions of §9.5 arrive with their stages.
-// Nothing here calls a paid service, so no limits and no usage are involved.
+// POST {action, payload} -> JSON (SPEC §9.5): manual actions that need server logic.
+// Stage 2: the ration ones (nutrition_save recomputes the norm, food_add, weight_add).
+// Stage 3: script_request, script_revise, topics_request (background jobs: limits and usage live in startJob),
+// telegram_send, location_save (multipart: the frame). onboarding_save, research_run and account_delete come later.
 import { fail, json, preflight } from "../_shared/cors.ts";
+import type { ScriptWriter } from "../_shared/content.ts";
+import {
+  ensureTopics,
+  locationCards,
+  saveLocation,
+  scriptsView,
+  sendScripts,
+  startJob,
+  todayView,
+  validateBrief,
+  validateInstruction,
+  validateLocationName,
+} from "../_shared/content-service.ts";
+import type { ContentCtx, StartResult } from "../_shared/content-service.ts";
+import type { Tg } from "../_shared/telegram.ts";
+import { isJpeg } from "../_shared/wav.ts";
 import {
   addFood,
   loadView,
@@ -19,11 +36,22 @@ export interface ActionDeps {
   store: Store;
   authenticate: (req: Request) => Promise<string | null>;
   now: () => Date;
+  writer: ScriptWriter;
+  tg: Tg;
+  background: (p: Promise<unknown>) => void;
 }
 
 /** §9.5 actions of later stages: known, but not available yet. */
-const LATER = new Set(["onboarding_save", "script_request", "script_revise", "research_run", "telegram_send", "location_save", "account_delete"]);
+const LATER = new Set(["onboarding_save", "research_run", "account_delete"]);
 const MAX_BODY = 8_000;
+/** location_save carries a JPEG frame (≤ 150 KB, F-24) in multipart. */
+const MAX_MULTIPART = 200_000;
+const MAX_FRAME = 150_000;
+
+function startFail(r: Extract<StartResult, { ok: false }>): Response {
+  if (r.code === "limit_scripts") return fail("limit_scripts", "daily script jobs are used up", 429);
+  return fail(r.code, "paid calls are stopped", 429);
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -31,13 +59,34 @@ export async function handleAppActions(req: Request, deps: ActionDeps): Promise<
   const pre = preflight(req);
   if (pre) return pre;
   if (req.method !== "POST") return fail("method_not_allowed", "POST only", 405);
-  if (Number(req.headers.get("content-length") ?? "0") > MAX_BODY) return fail("too_long", "request is too large", 413);
+  const multipart = (req.headers.get("content-type") ?? "").includes("multipart/form-data");
+  if (Number(req.headers.get("content-length") ?? "0") > (multipart ? MAX_MULTIPART : MAX_BODY)) {
+    return fail("too_long", "request is too large", 413);
+  }
 
   const userId = await deps.authenticate(req);
   if (!userId) return fail("unauthorized", "sign in first", 401);
   const profile = await deps.store.getProfileById(userId);
   if (!profile) return fail("no_profile", "profile not found", 403);
   if (profile.status === "blocked") return fail("blocked", "access is closed", 403);
+
+  const content: ContentCtx = {
+    store: deps.store, userId, profile, now: deps.now(), writer: deps.writer, tg: deps.tg, background: deps.background,
+  };
+
+  if (multipart) {
+    // The only multipart action: save the current frame as a place (F-40).
+    const form = await req.formData().catch(() => null);
+    if (!form || form.get("action") !== "location_save") return fail("bad_request", "multipart is only for location_save");
+    const name = validateLocationName(form.get("name"));
+    if (!name) return fail("invalid", "name must be 1..60 characters");
+    const file = form.get("frame");
+    const frame = file && typeof file !== "string" ? new Uint8Array(await file.arrayBuffer()) : null;
+    if (!frame || frame.length > MAX_FRAME || !isJpeg(frame)) return fail("invalid", "frame must be a JPEG up to 150 KB");
+    const r = await saveLocation(content, name, frame);
+    if (!r.ok) return fail(r.code, "cannot save the place", r.code === "too_many" ? 409 : 400);
+    return json({ location: r.location, locations: await locationCards(content) });
+  }
 
   const body = await req.json().catch(() => null) as unknown;
   if (!isObj(body) || typeof body.action !== "string") return fail("bad_request", "expected {action, payload}");
@@ -85,6 +134,44 @@ export async function handleAppActions(req: Request, deps: ActionDeps): Promise<
       if (!v.ok) return fail("invalid", v.error);
       await logWeight(ctx, v.value);
       return json({ ration: await loadView(ctx) });
+    }
+  }
+  switch (body.action) {
+    case "script_request": {
+      if (Object.keys(payload).some((k) => k !== "brief")) return fail("invalid", "only brief is allowed");
+      const brief = validateBrief(payload.brief);
+      if (!brief) return fail("invalid", "brief must be 3..300 characters");
+      const r = await startJob(content, "script", { brief });
+      if (!r.ok) return startFail(r);
+      return json({ job: { id: r.job.id, kind: r.job.kind, state: r.job.state }, scripts: await scriptsView(content) });
+    }
+
+    case "script_revise": {
+      if (Object.keys(payload).some((k) => k !== "id" && k !== "instruction")) return fail("invalid", "only id and instruction are allowed");
+      if (typeof payload.id !== "number" || !Number.isInteger(payload.id)) return fail("invalid", "id must be an integer");
+      const instruction = validateInstruction(payload.instruction);
+      if (!instruction) return fail("invalid", "instruction must be 3..300 characters");
+      if (!(await deps.store.getScript(userId, payload.id))) return fail("not_found", "no such script", 404);
+      const r = await startJob(content, "revise", { script_id: payload.id, instruction });
+      if (!r.ok) return startFail(r);
+      return json({ job: { id: r.job.id, kind: r.job.kind, state: r.job.state }, scripts: await scriptsView(content) });
+    }
+
+    case "topics_request": {
+      // TODO(spec): not in §9.5 — the «Подготовить темы» button of an empty `today` scene.
+      if (Object.keys(payload).length) return fail("invalid", "no fields expected");
+      const r = await ensureTopics(content);
+      if (r && !r.ok) return startFail(r);
+      return json({ job: r ? { id: r.job.id, kind: r.job.kind, state: r.job.state } : null, today: await todayView(content) });
+    }
+
+    case "telegram_send": {
+      if (Object.keys(payload).some((k) => k !== "kind" && k !== "ids") || payload.kind !== "scripts") return fail("invalid", "kind must be scripts");
+      const ids = payload.ids ?? [];
+      if (!Array.isArray(ids) || !ids.every((x) => typeof x === "number" && Number.isInteger(x))) return fail("invalid", "ids must be integers");
+      const r = await sendScripts(content, ids as number[]);
+      if (!r.ok) return fail(r.code, "nothing was sent", r.code === "telegram_failed" ? 502 : 409);
+      return json({ sent: r.sent });
     }
   }
   if (LATER.has(body.action)) return fail("not_available", `${body.action} arrives in a later stage`, 501);

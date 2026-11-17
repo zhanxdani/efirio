@@ -1,0 +1,176 @@
+// Data access for topics, scripts, jobs and places (SPEC §8, §4.7, §4.8). Part of the Store; the Supabase
+// implementation is below, the in-memory one is in testing.ts.
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import type {
+  DigestCandidate,
+  JobKind,
+  JobRow,
+  JobState,
+  LocationRow,
+  NewScript,
+  NewTopic,
+  ScriptBody,
+  ScriptRow,
+  ScriptStatus,
+  TopicRow,
+} from "./types.ts";
+
+export type ScriptPatch = Partial<ScriptBody> & {
+  status?: ScriptStatus;
+  revision?: number;
+  history?: ScriptBody[];
+};
+
+export interface ContentStore {
+  topicsForDay(userId: string, day: string): Promise<TopicRow[]>;
+  insertTopics(userId: string, rows: NewTopic[]): Promise<TopicRow[]>;
+
+  /** Newest first. `day` limits to that day; archived scripts are left out unless asked for. */
+  listScripts(userId: string, opts: { day?: string; limit: number; includeArchived?: boolean }): Promise<ScriptRow[]>;
+  getScript(userId: string, id: number): Promise<ScriptRow | null>;
+  insertScript(userId: string, row: NewScript): Promise<ScriptRow>;
+  updateScript(userId: string, id: number, patch: ScriptPatch): Promise<ScriptRow | null>;
+
+  createJob(userId: string, kind: JobKind, payload: Record<string, unknown>): Promise<JobRow>;
+  /** With userId: only that user's job. */
+  getJob(id: number, userId?: string): Promise<JobRow | null>;
+  /** Compare-and-set to running: a queued job, or a running one not touched since `staleBefore`. */
+  claimJob(id: number, staleBefore: string): Promise<boolean>;
+  finishJob(id: number, state: Extract<JobState, "done" | "failed">, result: Record<string, unknown> | null, error: string | null): Promise<void>;
+  /** Jobs of these kinds created since `sinceIso` (daily_script_jobs, F-57). */
+  countJobsSince(userId: string, sinceIso: string, kinds: JobKind[]): Promise<number>;
+  /** Queued or running jobs of this user (the «пишу…» cards). */
+  pendingJobs(userId: string): Promise<JobRow[]>;
+  /** Jobs jobs-tick should pick up: queued and not touched since `queuedBefore`, or running since `runningBefore`. */
+  stuckJobs(queuedBefore: string, runningBefore: string, limit: number): Promise<JobRow[]>;
+
+  listLocations(userId: string): Promise<LocationRow[]>;
+  addLocation(userId: string, name: string, note: string | null): Promise<LocationRow>;
+  setLocationPhoto(userId: string, id: number, path: string): Promise<void>;
+  /** Private bucket `locations` (§8.2). */
+  putLocationPhoto(path: string, jpeg: Uint8Array): Promise<void>;
+  /** Signed URLs for 10 minutes, by path. */
+  signLocationPhotos(paths: string[]): Promise<Record<string, string>>;
+
+  digestCandidates(): Promise<DigestCandidate[]>;
+  markDigestSent(userId: string, day: string): Promise<void>;
+}
+
+const SCRIPT_COLUMNS =
+  "id, topic_id, day, title, hook, beats, cta, duration_sec, revision, history, status, created_at, updated_at";
+const JOB_COLUMNS = "id, user_id, kind, payload, state, result, error, created_at, updated_at";
+const LOCATION_COLUMNS = "id, name, note, photo_path, created_at";
+export const SIGNED_URL_SECONDS = 600;
+
+function must<T>(res: { data: T | null; error: { message: string } | null }, what: string): T {
+  if (res.error) throw new Error(`${what}: ${res.error.message}`);
+  return res.data as T;
+}
+
+export function supabaseContentStore(db: SupabaseClient): ContentStore {
+  return {
+    async topicsForDay(userId, day) {
+      const res = await db.from("topics").select("id, day, title, why, color, source, created_at")
+        .eq("user_id", userId).eq("day", day).order("color");
+      return must(res, "topicsForDay") as TopicRow[];
+    },
+    async insertTopics(userId, rows) {
+      const res = await db.from("topics").insert(rows.map((r) => ({ ...r, user_id: userId })))
+        .select("id, day, title, why, color, source, created_at");
+      return must(res, "insertTopics") as TopicRow[];
+    },
+
+    async listScripts(userId, opts) {
+      let q = db.from("scripts").select(SCRIPT_COLUMNS).eq("user_id", userId);
+      if (opts.day) q = q.eq("day", opts.day);
+      if (!opts.includeArchived) q = q.neq("status", "archived");
+      const res = await q.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(opts.limit);
+      return must(res, "listScripts") as ScriptRow[];
+    },
+    async getScript(userId, id) {
+      const res = await db.from("scripts").select(SCRIPT_COLUMNS).eq("user_id", userId).eq("id", id).maybeSingle();
+      return must(res, "getScript") as ScriptRow | null;
+    },
+    async insertScript(userId, row) {
+      const res = await db.from("scripts").insert({ ...row, user_id: userId, status: "ready" }).select(SCRIPT_COLUMNS).single();
+      return must(res, "insertScript") as ScriptRow;
+    },
+    async updateScript(userId, id, patch) {
+      const res = await db.from("scripts").update(patch).eq("user_id", userId).eq("id", id).select(SCRIPT_COLUMNS).maybeSingle();
+      return must(res, "updateScript") as ScriptRow | null;
+    },
+
+    async createJob(userId, kind, payload) {
+      const res = await db.from("jobs").insert({ user_id: userId, kind, payload }).select(JOB_COLUMNS).single();
+      return must(res, "createJob") as JobRow;
+    },
+    async getJob(id, userId) {
+      let q = db.from("jobs").select(JOB_COLUMNS).eq("id", id);
+      if (userId) q = q.eq("user_id", userId);
+      const res = await q.maybeSingle();
+      return must(res, "getJob") as JobRow | null;
+    },
+    async claimJob(id, staleBefore) {
+      const { data, error } = await db.from("jobs").update({ state: "running" }).eq("id", id)
+        .or(`state.eq.queued,and(state.eq.running,updated_at.lt.${staleBefore})`).select("id");
+      if (error) throw new Error(`claimJob: ${error.message}`);
+      return (data ?? []).length === 1;
+    },
+    async finishJob(id, state, result, error) {
+      const res = await db.from("jobs").update({ state, result, error }).eq("id", id);
+      if (res.error) throw new Error(`finishJob: ${res.error.message}`);
+    },
+    async countJobsSince(userId, sinceIso, kinds) {
+      const { count, error } = await db.from("jobs").select("id", { count: "exact", head: true })
+        .eq("user_id", userId).gte("created_at", sinceIso).in("kind", kinds);
+      if (error) throw new Error(`countJobsSince: ${error.message}`);
+      return count ?? 0;
+    },
+    async pendingJobs(userId) {
+      const res = await db.from("jobs").select(JOB_COLUMNS).eq("user_id", userId).in("state", ["queued", "running"])
+        .order("created_at");
+      return must(res, "pendingJobs") as JobRow[];
+    },
+    async stuckJobs(queuedBefore, runningBefore, limit) {
+      const res = await db.from("jobs").select(JOB_COLUMNS)
+        .or(`and(state.eq.queued,updated_at.lt.${queuedBefore}),and(state.eq.running,updated_at.lt.${runningBefore})`)
+        .order("updated_at").limit(limit);
+      return must(res, "stuckJobs") as JobRow[];
+    },
+
+    async listLocations(userId) {
+      const res = await db.from("locations").select(LOCATION_COLUMNS).eq("user_id", userId).order("created_at");
+      return must(res, "listLocations") as LocationRow[];
+    },
+    async addLocation(userId, name, note) {
+      const res = await db.from("locations").insert({ user_id: userId, name, note }).select(LOCATION_COLUMNS).single();
+      return must(res, "addLocation") as LocationRow;
+    },
+    async setLocationPhoto(userId, id, path) {
+      const res = await db.from("locations").update({ photo_path: path }).eq("user_id", userId).eq("id", id);
+      if (res.error) throw new Error(`setLocationPhoto: ${res.error.message}`);
+    },
+    async putLocationPhoto(path, jpeg) {
+      const { error } = await db.storage.from("locations").upload(path, jpeg, { contentType: "image/jpeg", upsert: true });
+      if (error) throw new Error(`putLocationPhoto: ${error.message}`);
+    },
+    async signLocationPhotos(paths) {
+      if (paths.length === 0) return {};
+      const { data, error } = await db.storage.from("locations").createSignedUrls(paths, SIGNED_URL_SECONDS);
+      if (error) throw new Error(`signLocationPhotos: ${error.message}`);
+      const out: Record<string, string> = {};
+      for (const d of data ?? []) if (d.path && d.signedUrl) out[d.path] = d.signedUrl;
+      return out;
+    },
+
+    async digestCandidates() {
+      const res = await db.from("profiles").select("id, telegram_id, timezone, digest_time, digest_sent_on, niche")
+        .eq("status", "active").eq("notifications", true).eq("bot_blocked", false);
+      return must(res, "digestCandidates") as DigestCandidate[];
+    },
+    async markDigestSent(userId, day) {
+      const res = await db.from("profiles").update({ digest_sent_on: day }).eq("id", userId);
+      if (res.error) throw new Error(`markDigestSent: ${res.error.message}`);
+    },
+  };
+}

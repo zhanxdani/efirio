@@ -18,6 +18,10 @@ import { randomUUID } from "node:crypto";
 
 const R = await import(new URL("../supabase/functions/_shared/ration.ts", import.meta.url).href);
 
+// Stage 3: the same mock writer and teleprompter commands as the Deno functions (content.ts and shoot.ts).
+const W = await import(new URL("../supabase/functions/_shared/content.ts", import.meta.url).href);
+const SH = await import(new URL("../supabase/functions/_shared/shoot.ts", import.meta.url).href);
+
 const PORT = Number(process.env.PORT ?? 54321);
 let CAP0 = process.env.MOCK_CAP0 === "1";
 let approved = process.env.MOCK_AUTO_APPROVE === "0" ? false : null; // null: approve after 3 polls
@@ -132,6 +136,139 @@ function rationPreset(name) {
   }
 }
 // §10.3, the same idea as supabase/functions/_shared/safety.ts (shortened for the stand)
+// --- content (stage 3): topics, scripts, jobs, places, Telegram -----------------------------------
+//   MOCK_JOB_MS=1500                         -> how long a background job "writes"
+//   POST /dev/content?preset=today|empty     -> three topics with scripts at once, or nothing
+//   GET  /dev/telegram                       -> what the bot would have sent
+const JOB_MS = Number(process.env.MOCK_JOB_MS ?? 1500);
+const writer = W.createMockWriter();
+const wprofile = () => ({ niche: profile.niche ?? null, blog_tone: profile.blog_tone ?? null, display_name: profile.display_name, tone: profile.tone });
+let topics = [];
+let scripts = [];
+let jobs = [];
+let locations = [];
+const photos = new Map();
+const tgSent = [];
+const jobEvents = [];
+let cseq = 100;
+const card = (x) => ({ id: x.id, title: x.title, status: x.status, duration_sec: x.duration_sec, topic_id: x.topic_id });
+const full = (x) => ({ id: x.id, title: x.title, hook: x.hook, beats: x.beats, cta: x.cta, duration_sec: x.duration_sec, status: x.status });
+const pending = () => jobs.filter((j) => j.state === "queued" || j.state === "running");
+function todayView() {
+  const d = today();
+  const ts = topics.filter((t) => t.day === d).sort((a, b) => a.color.localeCompare(b.color));
+  const ss = scripts.filter((x) => x.day === d && x.status !== "archived");
+  const rows = ts.map((t) => ({ id: t.id, title: t.title, why: t.why, color: t.color, source: t.source, script: ss.find((x) => x.topic_id === t.id) ? card(ss.find((x) => x.topic_id === t.id)) : null }));
+  const extra = ss.filter((x) => x.topic_id === null).map(card);
+  const all = [...rows.map((r) => r.script).filter(Boolean), ...extra];
+  const jl = pending().map((j) => ({ id: j.id, kind: j.kind, state: j.state }));
+  return { day: d, topics: rows, extra, writing: jl.length, jobs: jl, shot: all.filter((c) => c.status === "shot").length, total: all.length };
+}
+function scriptsView() {
+  const ss = scripts.filter((x) => x.status !== "archived").sort((a, b) => b.id - a.id).slice(0, 20);
+  return { scripts: ss.map(card), ready: ss.filter((x) => x.status === "ready" || x.status === "sent").length, writing: pending().filter((j) => j.kind !== "topics").length, jobs: pending().map((j) => ({ id: j.id, kind: j.kind, state: j.state })) };
+}
+function addScript(body, topicId) {
+  const now = new Date().toISOString();
+  const x = { ...body, id: ++cseq, topic_id: topicId, day: today(), revision: 1, history: [], status: "ready", created_at: now, updated_at: now };
+  scripts.push(x);
+  return x;
+}
+async function runJob(j) {
+  j.state = "running";
+  if (j.kind === "topics") {
+    const r = await writer.topics(wprofile(), today());
+    const ids = [];
+    r.value.forEach((t, i) => {
+      const topic = { id: ++cseq, day: today(), title: t.title, why: t.why, color: ["a", "b", "c"][i], source: "niche" };
+      topics.push(topic);
+      ids.push(addScript(t.script, topic.id).id);
+    });
+    Object.assign(j, { state: "done", result: { script_ids: ids } });
+  } else if (j.kind === "script") {
+    const r = await writer.script(wprofile(), String(j.payload.brief ?? ""));
+    const x = addScript(r.value, null);
+    Object.assign(j, { state: "done", result: { script_id: x.id, title: x.title } });
+  } else {
+    const x = scripts.find((y) => y.id === j.payload.script_id);
+    const r = await writer.revise(wprofile(), full(x), String(j.payload.instruction ?? ""));
+    x.history = [full(x), ...x.history].slice(0, 5);
+    Object.assign(x, r.value, { revision: x.revision + 1 });
+    Object.assign(j, { state: "done", result: { script_id: x.id, title: x.title } });
+  }
+}
+function startJob(kind, payload) {
+  const j = { id: ++cseq, kind, payload, state: "queued", result: null, error: null, created_at: new Date().toISOString() };
+  jobs.push(j);
+  setTimeout(() => void runJob(j), JOB_MS);
+  return j;
+}
+function ensureTopics() {
+  if (topics.some((t) => t.day === today()) || pending().some((j) => j.kind === "topics")) return null;
+  return startJob("topics", { day: today() });
+}
+const scriptText = (x) => `${x.title}\n\nХук: ${x.hook}\n\n${x.beats.map((b, i) => `${i + 1}. ${b.label}: ${b.text}`).join("\n")}\n\nПризыв: ${x.cta}\n≈ ${x.duration_sec} сек`;
+function sendScripts(ids) {
+  const list = ids.length ? scripts.filter((x) => ids.includes(x.id)) : scripts.filter((x) => x.day === today() && x.status !== "archived");
+  for (const x of list) {
+    tgSent.push({ chat: 1, text: scriptText(x) });
+    if (x.status === "ready") x.status = "sent";
+  }
+  return list.length;
+}
+function jobDoneLine(j) {
+  if (j.state === "failed") return "Не получилось дописать сценарий. Попробуй ещё раз чуть позже.";
+  if (j.kind === "topics") return "Темы на сегодня готовы, к каждой есть сценарий.";
+  const title = j.result?.title ? `«${j.result.title}» ` : "";
+  return j.kind === "revise" ? `Поправила сценарий ${title}— посмотри.` : `Сценарий ${title}готов.`;
+}
+function locationCards(picks) {
+  const sign = (l) => (l.photo_path ? `http://localhost:${PORT}/storage/v1/object/sign/locations/${l.photo_path}?token=mock` : null);
+  const chosen = picks ? picks.map((p) => ({ l: locations.find((x) => x.id === p.id), reason: p.reason })).filter((x) => x.l) : locations.map((l) => ({ l }));
+  return chosen.map(({ l, reason }) => ({ id: l.id, name: l.name, note: l.note, photo_url: sign(l), ...(reason ? { reason } : {}) }));
+}
+function saveLocation(name, frame) {
+  const l = { id: ++cseq, name, note: null, photo_path: null, created_at: new Date().toISOString() };
+  l.photo_path = `${USER.id}/${l.id}.jpg`;
+  photos.set(l.photo_path, frame);
+  locations.push(l);
+  return l;
+}
+/** PostgREST filters the client sends: col=eq.v, col=neq.v, col=in.(a,b). */
+function where(url, rows) {
+  let out = rows;
+  for (const [k, v] of url.searchParams) {
+    if (["select", "order", "limit", "offset"].includes(k)) continue;
+    const m = /^(eq|neq|in)\.(.*)$/.exec(v);
+    if (!m) continue;
+    const [, op, raw] = m;
+    if (op === "eq") out = out.filter((r) => String(r[k]) === raw);
+    if (op === "neq") out = out.filter((r) => String(r[k]) !== raw);
+    if (op === "in") { const set = raw.replace(/^\(|\)$/g, "").split(","); out = out.filter((r) => set.includes(String(r[k]))); }
+  }
+  const limit = Number(url.searchParams.get("limit") ?? 0);
+  return limit ? out.slice(0, limit) : out;
+}
+const withUser = (rows) => rows.map((r) => ({ ...r, user_id: USER.id }));
+
+/** Phrase-less turns (§9.3): session_start (warm-up) and job_done (§7.5), as in voice-turn. */
+function turnEvent(res, ev) {
+  res.writeHead(200, { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+  if (ev.event === "job_done") {
+    const j = jobs.find((x) => x.id === ev.job_id);
+    if (!j || (j.state !== "done" && j.state !== "failed")) { sse(res, "error", { code: "not_ready" }); return res.end(); }
+    if (j.state === "done") sse(res, "scene", j.kind === "topics" ? { scene: "today", data: { today: todayView() } } : { scene: "scripts", data: { scripts: scriptsView() } });
+    const line = jobDoneLine(j);
+    let id = null;
+    if (ev.voice) { id = randomUUID(); ttsQueue.set(id, line); }
+    sse(res, "say", { id, seq: 0, text: line });
+    messages.push({ id: ++seq, role: "assistant", text: line, created_at: new Date().toISOString() });
+    jobEvents.push({ job_id: j.id, voice: !!ev.voice });
+  }
+  sse(res, "done", { message_id: null, timings: {}, voice_seconds_left: Math.round(voiceLeft) });
+  return res.end();
+}
+
 const RISK = /булими|анорекс|рпп|рвот|беремен|мне 1[0-7]\b|кружит|обморок|диабет|болезн/i;
 
 const RULES = [
@@ -175,6 +312,29 @@ http.createServer(async (req, res) => {
     return send(res, 200, single ? profile : [profile]);
   }
   if (path === "/rest/v1/messages") return send(res, 200, messages.slice(-50).reverse());
+  if (path === "/rest/v1/topics") return send(res, 200, where(url, withUser(topics)).sort((a, b) => a.color.localeCompare(b.color)));
+  if (path === "/rest/v1/scripts" && req.method === "PATCH") {
+    const patch = JSON.parse((await readBody(req)).toString() || "{}");
+    for (const x of where(url, withUser(scripts))) Object.assign(scripts.find((y) => y.id === x.id), { status: patch.status });
+    return send(res, 204);
+  }
+  if (path === "/rest/v1/scripts") {
+    const rows = where(url, withUser(scripts)).sort((a, b) => (url.searchParams.get("order")?.includes("created_at") ? b.id - a.id : a.id - b.id));
+    const single = (req.headers.accept ?? "").includes("vnd.pgrst.object");
+    return send(res, 200, single ? rows[0] ?? null : rows);
+  }
+  if (path === "/rest/v1/jobs") return send(res, 200, where(url, withUser(jobs)));
+  if (path === "/rest/v1/locations") return send(res, 200, where(url, withUser(locations)));
+  if (path === "/storage/v1/object/sign/locations" && req.method === "POST") {
+    const { paths = [] } = JSON.parse((await readBody(req)).toString() || "{}");
+    return send(res, 200, paths.map((p) => ({ path: p, signedURL: `/object/sign/locations/${p}?token=mock`, error: null })));
+  }
+  if (path.startsWith("/storage/v1/object/sign/locations/")) {
+    const img = photos.get(path.slice("/storage/v1/object/sign/locations/".length));
+    if (!img) return send(res, 404, { error: "not found" });
+    res.writeHead(200, { ...cors, "Content-Type": "image/jpeg" });
+    return res.end(img);
+  }
   if (path === "/rest/v1/rpc/ration_today") {
     const v = rationView();
     return send(res, 200, { daily_kcal: v.daily_kcal, coaching: v.coaching, eaten: v.eaten, remaining: v.remaining, entries: v.entries });
@@ -196,8 +356,34 @@ http.createServer(async (req, res) => {
     return send(res, 204);
   }
   if (path === "/dev/ration") { rationPreset(url.searchParams.get("preset") ?? "empty"); return send(res, 200, rationView()); }
+  if (path === "/functions/v1/app-actions" && req.method === "POST" && (req.headers["content-type"] ?? "").includes("multipart")) {
+    const parts = multipart(await readBody(req), req.headers["content-type"]);
+    const name = parts.name?.data.toString("utf8").trim();
+    const frame = parts.frame?.data;
+    if (parts.action?.data.toString() !== "location_save" || !name || !frame || frame[0] !== 0xff) return send(res, 400, { error: { code: "invalid", message: "bad location" } });
+    const l = saveLocation(name, frame);
+    return send(res, 200, { location: locationCards().find((c) => c.id === l.id), locations: locationCards() });
+  }
   if (path === "/functions/v1/app-actions" && req.method === "POST") {
     const { action, payload = {} } = JSON.parse((await readBody(req)).toString() || "{}");
+    if (action === "script_request") {
+      if (typeof payload.brief !== "string" || payload.brief.trim().length < 3) return send(res, 400, { error: { code: "invalid", message: "brief" } });
+      const j = startJob("script", { brief: payload.brief.trim() });
+      return send(res, 200, { job: { id: j.id, kind: j.kind, state: j.state }, scripts: scriptsView() });
+    }
+    if (action === "script_revise") {
+      if (!scripts.some((x) => x.id === payload.id)) return send(res, 404, { error: { code: "not_found", message: "no such script" } });
+      const j = startJob("revise", { script_id: payload.id, instruction: String(payload.instruction ?? "") });
+      return send(res, 200, { job: { id: j.id, kind: j.kind, state: j.state }, scripts: scriptsView() });
+    }
+    if (action === "topics_request") {
+      const j = ensureTopics();
+      return send(res, 200, { job: j ? { id: j.id, kind: j.kind, state: j.state } : null, today: todayView() });
+    }
+    if (action === "telegram_send") {
+      const n = sendScripts(Array.isArray(payload.ids) ? payload.ids : []);
+      return n ? send(res, 200, { sent: n }) : send(res, 409, { error: { code: "nothing_to_send", message: "nothing" } });
+    }
     if (action === "nutrition_save") {
       const { coaching, ...patch } = payload;
       const r = saveNutrition(patch, coaching);
@@ -240,7 +426,18 @@ http.createServer(async (req, res) => {
   if (path === "/dev/transcript") { transcriptNext = url.searchParams.get("text") ?? ""; return send(res, 200, { transcript: transcriptNext }); }
   if (path === "/dev/voice-left") { voiceLeft = Number(url.searchParams.get("s") ?? 360); return send(res, 200, { voiceLeft }); }
   if (path === "/dev/turns") return send(res, 200, turns);
-  if (path === "/dev/reset") { turns.length = 0; ttsQueue.clear(); voiceLeft = 360; profile.walkie_mode = false; transcriptNext = "что у меня в руках"; rationPreset("empty"); return send(res, 200, { ok: true }); }
+  if (path === "/dev/telegram") return send(res, 200, tgSent);
+  if (path === "/dev/job-events") return send(res, 200, jobEvents);
+  if (path === "/dev/content") {
+    topics = []; scripts = []; jobs = [];
+    if (url.searchParams.get("preset") === "today") {
+      const j = { id: ++cseq, kind: "topics", payload: { day: today() }, state: "queued", result: null, error: null, created_at: new Date().toISOString() };
+      jobs.push(j);
+      await runJob(j); // at once, without the background timer
+    }
+    return send(res, 200, todayView());
+  }
+  if (path === "/dev/reset") { turns.length = 0; messages.length = 0; ttsQueue.clear(); topics = []; scripts = []; jobs = []; locations = []; photos.clear(); tgSent.length = 0; jobEvents.length = 0; voiceLeft = 360; profile.walkie_mode = false; transcriptNext = "что у меня в руках"; rationPreset("empty"); return send(res, 200, { ok: true }); }
 
   if (path === "/functions/v1/tts" && req.method === "POST") {
     const { id, warm } = JSON.parse((await readBody(req)).toString() || "{}");
@@ -254,13 +451,16 @@ http.createServer(async (req, res) => {
   }
 
   if (path === "/functions/v1/voice-turn" && req.method === "POST" && (req.headers["content-type"] ?? "").includes("application/json")) {
-    await readBody(req); // {event: "session_start"}: the warm-up, a no-op done
-    res.writeHead(200, { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
-    sse(res, "done", { message_id: null, timings: {}, voice_seconds_left: Math.round(voiceLeft) });
-    return res.end();
+    const body = JSON.parse((await readBody(req)).toString() || "{}");
+    return turnEvent(res, typeof body.event === "object" && body.event ? body.event : { event: body.event });
   }
   if (path === "/functions/v1/voice-turn" && req.method === "POST") {
     const parts = multipart(await readBody(req), req.headers["content-type"]);
+    if (parts.event) {
+      let ev;
+      try { ev = JSON.parse(parts.event.data.toString("utf8")); } catch { ev = { event: parts.event.data.toString("utf8") }; }
+      return turnEvent(res, ev);
+    }
     const audio = parts.audio?.data ?? null;
     const frame = parts.frame?.data ?? null;
     const hasFrame = !!frame && frame[0] === 0xff && frame[1] === 0xd8 && frame[2] === 0xff;
@@ -274,6 +474,16 @@ http.createServer(async (req, res) => {
       if (voiceLeft <= 0) { sse(res, "error", { code: "limit_voice" }); return res.end(); }
       voiceLeft = Math.max(0, voiceLeft - seconds);
       text = transcriptNext;
+      if (parts.mode?.data.toString() === "shoot") {
+        // F-43: only the commands; no model, nothing spoken, nothing stored
+        const cmd = SH.matchCommand(text);
+        turns.push({ via: "voice", mode: "shoot", seconds, audioBytes: audio.length, frameBytes: 0, text, command: cmd });
+        if (cmd) sse(res, "command", { name: cmd });
+        const sid = Number(parts.script_id?.data.toString());
+        if (cmd === "shot" && sid) { const x = scripts.find((y) => y.id === sid); if (x) x.status = "shot"; }
+        sse(res, "done", { message_id: null, timings: {}, voice_seconds_left: Math.round(voiceLeft) });
+        return res.end();
+      }
       sse(res, "transcript", { text });
     }
     turns.push({ via: audio ? "voice" : "text", seconds, audioBytes: audio?.length ?? 0, frameBytes: hasFrame ? frame.length : 0, text });
@@ -298,13 +508,43 @@ http.createServer(async (req, res) => {
       addFood("Плов", 650);
       sse(res, "scene", { scene: "ration", data: { ration: rationView() } });
       reply = "Записала плов, около шестисот пятидесяти калорий.";
+    } else if (/напиши (ещё|еще|новый)/i.test(text)) {
+      preface = "Пишу.";
+      sse(res, "say", { id: audio ? (() => { const id = randomUUID(); ttsQueue.set(id, preface); return id; })() : null, seq: 0, text: preface });
+      startJob("script", { brief: text });
+      sse(res, "scene", { scene: "scripts", data: { scripts: scriptsView() } });
+      reply = "Пишу сценарий, будет примерно через полминуты.";
+    } else if (/телеграм/i.test(text)) {
+      const n = sendScripts([]);
+      if (n) sse(res, "toast", { key: "telegram_sent", params: { n } });
+      reply = n ? "Отправила в Телеграм." : "Отправлять пока нечего.";
+    } else if (/начать съёмку|начинаем съёмку/i.test(text)) {
+      const x = scripts.filter((y) => y.day === today() && y.status !== "shot").sort((a, b) => a.id - b.id)[0];
+      if (x) { sse(res, "scene", { scene: "shoot", data: { script: full(x) } }); reply = "Суфлёр открыт, я молчу."; }
+      else reply = "Сценария для съёмки нет: сначала открой темы на сегодня.";
+    } else if (/подбери место|подобрать место/i.test(text)) {
+      if (locations.length) { sse(res, "scene", { scene: "locations", data: { locations: locationCards(locations.slice(0, 3).map((l) => ({ id: l.id, reason: "светло и тихо" }))) } }); reply = "Вот места, которые подойдут."; }
+      else reply = "Мест пока нет: включи камеру и скажи «запомни это место».";
+    } else if (/запомни это место/i.test(text)) {
+      if (hasFrame) { saveLocation("кухня у окна", frame); sse(res, "toast", { key: "location_saved", params: { name: "кухня у окна" } }); reply = "Запомнила это место."; }
+      else reply = "Включи камеру, тогда запомню.";
+    } else if (/что у нас на сегодня|темы на сегодня/i.test(text)) {
+      preface = "Открываю.";
+      sse(res, "say", { id: audio ? (() => { const id = randomUUID(); ttsQueue.set(id, preface); return id; })() : null, seq: 0, text: preface });
+      const started = ensureTopics();
+      sse(res, "scene", { scene: "today", data: { today: todayView() } });
+      reply = started ? "Пишу три темы на сегодня, это около полуминуты." : "Вот три темы на сегодня, к каждой есть сценарий.";
+    } else if (/покажи сценари/i.test(text)) {
+      sse(res, "scene", { scene: "scripts", data: { scripts: scriptsView() } });
+      reply = "Открыла сценарии.";
     } else if (/в руках|что это/i.test(text)) {
       if (hasFrame) { sse(res, "tag", { label: "пачка чипсов" }); reply = "Пачка чипсов. Хрустим после съёмки."; }
       else reply = "Включи камеру, и я посмотрю.";
     } else {
       const rule = RULES.find(([re]) => re.test(text));
       reply = rule ? rule[2] : "Я на связи. Скажи, что показать: рацион, темы на сегодня или сценарии.";
-      if (rule) sse(res, "scene", { scene: rule[1], data: rule[1] === "ration" ? { ration: rationView() } : {} });
+      const data = rule?.[1] === "ration" ? { ration: rationView() } : rule?.[1] === "today" ? { today: todayView() } : rule?.[1] === "scripts" ? { scripts: scriptsView() } : {};
+      if (rule) sse(res, "scene", { scene: rule[1], data });
     }
     let spoken = 0;
     const offset = preface ? 1 : 0;

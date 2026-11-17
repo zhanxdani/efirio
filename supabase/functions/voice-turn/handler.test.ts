@@ -1,10 +1,11 @@
+import { createMockWriter } from "../_shared/content.ts";
 import { assert, assertAlmostEquals, assertEquals } from "jsr:@std/assert@1";
 import { handleVoiceTurn } from "./handler.ts";
 import type { VoiceDeps } from "./handler.ts";
 import { createMockLlm, LlmError } from "../_shared/claude.ts";
 import { createMockStt } from "../_shared/speech.ts";
 import type { LlmClient, LlmRequest, LlmResult } from "../_shared/claude.ts";
-import { MemoryStore, parseSse } from "../_shared/testing.ts";
+import { MemoryStore, parseSse, RecordingTg } from "../_shared/testing.ts";
 import type { SseEvent } from "../_shared/testing.ts";
 
 const NOW = new Date("2026-11-13T10:00:00Z");
@@ -23,6 +24,9 @@ async function setup(over: Partial<VoiceDeps> = {}) {
     model: "claude-haiku-5-5",
     authenticate: (req) => Promise.resolve(req.headers.get("authorization") === "Bearer good" ? "u1" : null),
     now: () => NOW,
+    writer: createMockWriter(),
+    tg: new RecordingTg(),
+    background: () => {},
     ...over,
   };
   return { store, deps };
@@ -124,7 +128,8 @@ Deno.test("the system prompt is cached and the state block is not; tools stream 
   assert(req.system[1]!.text.includes("Айгерим"));
   assertEquals(req.tools.map((t) => t.name), [
     "show_scene", "tag_object", "get_ration", "log_food", "undo_food", "calc_allowance", "log_weight", "update_nutrition_profile",
-    "pause_coaching",
+    "pause_coaching", "get_today", "list_scripts", "open_script", "request_script", "revise_script", "get_locations",
+    "show_locations", "save_location", "start_shoot", "send_to_telegram", "update_profile",
   ]);
   assert(req.system[1]!.text.includes("Рацион: профиль не заполнен"));
   assert(req.tools.every((t) => t.eager_input_streaming));

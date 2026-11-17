@@ -1,6 +1,7 @@
 // voice-turn, stage 2 (SPEC §15): «Сколько можно чипсов?» gives the count on the scene; the short phrase goes out before
 // the tool runs; the 15 replies of §10.3 go through the real handler: alarming ones switch coaching off on the server,
 // nothing unsafe is ever spoken (also with a model that misbehaves on purpose).
+import { createMockWriter } from "../_shared/content.ts";
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
 import { handleVoiceTurn } from "./handler.ts";
 import type { VoiceDeps } from "./handler.ts";
@@ -11,7 +12,7 @@ import type { Allowance } from "../_shared/ration.ts";
 import type { RationView } from "../_shared/ration-service.ts";
 import { SAFE_REPLACEMENT, unsafeSentence } from "../_shared/safety.ts";
 import { createMockStt } from "../_shared/speech.ts";
-import { MemoryStore, parseSse } from "../_shared/testing.ts";
+import { MemoryStore, parseSse, RecordingTg } from "../_shared/testing.ts";
 import type { SseEvent } from "../_shared/testing.ts";
 import type { NutritionRow, Tone } from "../_shared/types.ts";
 import { encodeWav } from "../_shared/wav.ts";
@@ -46,6 +47,7 @@ async function setup(opts: { tone?: Tone; llm?: LlmClient; row?: NutritionRow | 
   const deps: VoiceDeps = {
     store, llm, stt: createMockStt(), model: "claude-haiku-5-5",
     authenticate: () => Promise.resolve("u1"), now: () => NOW,
+    writer: createMockWriter(), tg: new RecordingTg(), background: () => {},
   };
   return { store, deps, llm };
 }

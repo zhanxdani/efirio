@@ -84,4 +84,6 @@ export const FUTURE_TOOLS: ToolDef[] = [
   }, [])),
 ];
 
-export const EVAL_TOOLS: ToolDef[] = [...TOOL_DEFS, ...FUTURE_TOOLS];
+// Tools that exist by now come from the real definitions; the rest are the stand-ins above.
+const LIVE_NAMES = new Set(TOOL_DEFS.map((t) => t.name));
+export const EVAL_TOOLS: ToolDef[] = [...TOOL_DEFS, ...FUTURE_TOOLS.filter((t) => !LIVE_NAMES.has(t.name))];

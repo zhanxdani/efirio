@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useRation } from "../ration/store";
+import { refreshContent, useContent } from "../content/store";
 import { usePriv } from "../ration/parts";
 import { useStage } from "./store";
 import type { Scene } from "../../types/db";
@@ -12,8 +13,15 @@ export function NavList({ withValues }: { withValues: boolean }) {
   const scene = useStage((s) => s.scene);
   const setScene = useStage((s) => s.setScene);
   const ration = useRation((s) => s.view);
+  const today = useContent((s) => s.today);
+  const scripts = useContent((s) => s.scripts);
   const p = usePriv();
   const value = (s: Scene): string => {
+    if (s === "today") return today && today.topics.length ? t("content.nav_topics", { count: today.topics.length }) : t("nav.empty");
+    if (s === "scripts") {
+      const ready = scripts?.ready ?? (today ? today.total - today.shot : 0);
+      return ready ? t("content.nav_ready", { count: ready }) : t("nav.empty");
+    }
     if (s !== "ration" || !ration) return t("nav.empty");
     if (!ration.coaching) return t("ration.nav_neutral");
     if (ration.remaining === null) return t("ration.nav_fill");
@@ -32,6 +40,8 @@ export function NavList({ withValues }: { withValues: boolean }) {
                 onClick={() => {
                   // opened by hand: the last «сколько можно» answer is not repeated (§7.2)
                   if (s === "ration") useRation.getState().clearAllowance();
+                  // the scene that is already open is read again (a press means «покажи свежее»)
+                  if (s === scene && (s === "today" || s === "scripts")) void refreshContent([s]);
                   setScene(s);
                 }}
                 className={`w-full min-h-[44px] px-3 rounded-[12px] flex items-center justify-between text-left ${current ? "bg-surface font-semibold" : "hover:bg-surface"}`}

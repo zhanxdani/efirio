@@ -15,7 +15,12 @@ export interface Profile {
   accent: Accent;
   niche: string | null;
   blog_tone: string | null;
+  ig_username: string | null;
   timezone: string;
+  /** "HH:MM" or "HH:MM:SS", the blogger's local time of the morning digest (F-50). */
+  digest_time: string;
+  /** The local day the digest was last sent (server-only, migration 0010). */
+  digest_sent_on: string | null;
   notifications: boolean;
   is_owner: boolean;
   status: "active" | "blocked";
@@ -171,4 +176,92 @@ export interface NewFood {
 export interface WeightRow {
   day: string;
   kg: number;
+}
+
+// --- content (SPEC §8 topics, scripts, locations, jobs) --------------------------------------------
+
+export type TopicColor = "a" | "b" | "c";
+
+export interface TopicRow {
+  id: number;
+  day: string;
+  title: string;
+  why: string;
+  color: TopicColor;
+  source: "research" | "niche";
+  created_at: string;
+}
+
+export interface NewTopic {
+  day: string;
+  title: string;
+  why: string;
+  color: TopicColor;
+  source: "research" | "niche";
+}
+
+export interface Beat {
+  label: string;
+  text: string;
+}
+
+/** What a writer produces (F-35): title, hook, 3–6 beats, call to action, duration. */
+export interface ScriptBody {
+  title: string;
+  hook: string;
+  beats: Beat[];
+  cta: string;
+  duration_sec: number;
+}
+
+export type ScriptStatus = "writing" | "ready" | "sent" | "shot" | "archived" | "failed";
+
+export interface ScriptRow extends ScriptBody {
+  id: number;
+  topic_id: number | null;
+  day: string | null;
+  revision: number;
+  /** Up to 5 earlier versions (F-37), newest first. */
+  history: ScriptBody[];
+  status: ScriptStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NewScript extends ScriptBody {
+  topic_id: number | null;
+  day: string | null;
+}
+
+export type JobKind = "script" | "revise" | "topics";
+export type JobState = "queued" | "running" | "done" | "failed";
+
+export interface JobRow {
+  id: number;
+  user_id: string;
+  kind: JobKind;
+  payload: Record<string, unknown>;
+  state: JobState;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LocationRow {
+  id: number;
+  name: string;
+  note: string | null;
+  photo_path: string | null;
+  created_at: string;
+}
+
+/** A blogger the morning digest may go to (F-50). */
+export interface DigestCandidate {
+  id: string;
+  telegram_id: number;
+  timezone: string;
+  digest_time: string;
+  digest_sent_on: string | null;
+  niche: string | null;
 }

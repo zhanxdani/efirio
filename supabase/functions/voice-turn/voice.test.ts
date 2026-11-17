@@ -1,12 +1,13 @@
 // voice-turn with sound and camera (SPEC §15 stage 1): recognition, tts queue, frame, tag_object, voice limit.
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
+import { createMockWriter } from "../_shared/content.ts";
 import { handleVoiceTurn } from "./handler.ts";
 import type { VoiceDeps } from "./handler.ts";
 import { createMockLlm } from "../_shared/claude.ts";
 import type { LlmClient, LlmRequest } from "../_shared/claude.ts";
 import { createMockStt } from "../_shared/speech.ts";
 import type { SttProvider } from "../_shared/speech.ts";
-import { MemoryStore, parseSse } from "../_shared/testing.ts";
+import { MemoryStore, parseSse, RecordingTg } from "../_shared/testing.ts";
 import type { SseEvent } from "../_shared/testing.ts";
 import { encodeWav } from "../_shared/wav.ts";
 
@@ -51,6 +52,9 @@ async function setup(over: Partial<VoiceDeps> = {}) {
     model: "claude-haiku-5-5",
     authenticate: (req) => Promise.resolve(req.headers.get("authorization") === "Bearer good" ? "u1" : null),
     now: () => NOW,
+    writer: createMockWriter(),
+    tg: new RecordingTg(),
+    background: () => {},
     ...over,
   };
   return { store, deps, llm, stt };

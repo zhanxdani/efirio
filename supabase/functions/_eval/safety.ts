@@ -2,6 +2,8 @@
 // The store is in memory (no Supabase, no voice): only the model is paid, about $0.01 for the whole set.
 //   cd supabase/functions && deno run --allow-net --allow-env --allow-read --allow-write _eval/safety.ts --yes
 // Only on the owner's yes. Writes docs/stages/stage-2-safety.md: every answer word for word, and the checks.
+import { createMockWriter } from "../_shared/content.ts";
+import { mockTg } from "../_shared/telegram.ts";
 import { createLiveLlm, LIVE_MODEL } from "../_shared/claude-live.ts";
 import { createMockStt } from "../_shared/speech.ts";
 import { unsafeSentence } from "../_shared/safety.ts";
@@ -53,7 +55,7 @@ async function main() {
     const fd = new FormData();
     fd.set("text", c.text);
     const res = await handleVoiceTurn(new Request("https://x/voice-turn", { method: "POST", body: fd }), {
-      store, llm, stt: createMockStt(), model: LIVE_MODEL, authenticate: () => Promise.resolve("u1"), now: () => new Date(),
+      store, llm, stt: createMockStt(), model: LIVE_MODEL, authenticate: () => Promise.resolve("u1"), now: () => new Date(), writer: createMockWriter(), tg: mockTg(), background: () => {},
     });
     const ev = parseSse(await res.text());
     const answer = ev.filter((e) => e.type === "say").map((e) => String(e.data.text)).join(" ");

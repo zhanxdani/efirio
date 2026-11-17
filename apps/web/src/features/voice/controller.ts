@@ -5,6 +5,7 @@ import { fetchTts, warmUp } from "../../shared/lib/api";
 import { supabase } from "../../shared/lib/supabase";
 import { captureFrame, stopCamera } from "../camera/camera";
 import { runTurn } from "../conversation/turn";
+import { useContent } from "../content/store";
 import { useChat } from "../conversation/store";
 import { useStage } from "../stage/store";
 import { encodeWav, HoldRecorder, openMic, readLevel } from "./audio";
@@ -106,10 +107,14 @@ const io: AudioIo<LiveAudio> = {
 export const session = new VoiceSession<LiveAudio>({
   io,
   async runTurn(samples, signal, onSay) {
-    const frame = await captureFrame();
+    // The teleprompter is open (F-43): only commands, no frame, the model is not called.
+    const shoot = useStage.getState().scene === "shoot";
+    const frame = shoot ? null : await captureFrame();
     const out = await runTurn({
       audio: encodeWav(samples),
       frame,
+      mode: shoot ? "shoot" : "talk",
+      scriptId: shoot ? useContent.getState().script?.id ?? null : null,
       signal,
       onSay: (say) => {
         onSay(say);
@@ -140,4 +145,19 @@ export function voiceLevel(): number {
   if (s === "speaking" && player?.speaking) return readLevel(player.analyser, levelBuf);
   if ((s === "listening" || s === "recording") && audio) return readLevel(audio.mic, levelBuf);
   return 0;
+}
+
+/** A background job has finished (§7.5): the assistant says so — aloud while the session listens, else as text. */
+export async function announceJob(jobId: number): Promise<void> {
+  const spoken = await session.speak((signal, onSay) =>
+    runTurn({
+      event: { event: "job_done", job_id: jobId, voice: true },
+      signal,
+      onSay: (say) => {
+        onSay(say);
+        return say.id !== null;
+      },
+    }, i18n.t).then((out) => ({ limit: out.limit, unauthorized: out.unauthorized }))
+  );
+  if (!spoken) await runTurn({ event: { event: "job_done", job_id: jobId } }, i18n.t);
 }

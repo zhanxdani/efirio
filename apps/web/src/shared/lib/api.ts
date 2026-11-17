@@ -48,6 +48,7 @@ export const authExchange = (token: string) => postJson<{ session: Session }>("a
 
 export type TurnEvent =
   | { type: "transcript"; data: { text: string } }
+  | { type: "command"; data: { name: "next" | "back" | "stop" | "shot" } }
   | { type: "scene"; data: { scene: string; data: Record<string, unknown> } }
   | { type: "say"; data: { id: string | null; seq: number; text: string } }
   | { type: "status"; data: { text: string } }
@@ -62,6 +63,11 @@ export interface TurnInput {
   audio?: Blob;
   /** The current camera frame (JPEG), only while the camera is on (F-24). */
   frame?: Blob | null;
+  /** A turn without a phrase (§9.3): job_done when a background script is ready (§7.5). */
+  event?: { event: string; job_id?: number; voice?: boolean };
+  /** mode=shoot (F-43): only the teleprompter commands; script_id is marked shot on «снято». */
+  mode?: "talk" | "shoot";
+  scriptId?: number | null;
   scene: string | null;
   token: string;
   signal?: AbortSignal;
@@ -69,7 +75,7 @@ export interface TurnInput {
 
 function toTurnEvent(ev: SseEvent): TurnEvent | null {
   switch (ev.type) {
-    case "transcript": case "scene": case "say": case "status": case "toast": case "tag": case "error": case "done":
+    case "transcript": case "command": case "scene": case "say": case "status": case "toast": case "tag": case "error": case "done":
       return ev as TurnEvent;
     default:
       return null;
@@ -79,9 +85,14 @@ function toTurnEvent(ev: SseEvent): TurnEvent | null {
 /** One turn, typed or spoken: the answer arrives as events (SPEC §9.3). */
 export async function* voiceTurn(input: TurnInput): AsyncGenerator<TurnEvent> {
   const form = new FormData();
-  if (input.audio) form.set("audio", input.audio, "turn.wav");
+  if (input.event) form.set("event", JSON.stringify(input.event));
+  else if (input.audio) form.set("audio", input.audio, "turn.wav");
   else form.set("text", input.text ?? "");
   if (input.frame) form.set("frame", input.frame, "frame.jpg");
+  if (input.mode === "shoot") {
+    form.set("mode", "shoot");
+    if (input.scriptId) form.set("script_id", String(input.scriptId));
+  }
   if (input.scene) form.set("scene", input.scene);
   let res: Response;
   try {
@@ -143,6 +154,23 @@ export async function appAction<T>(action: string, payload: Record<string, unkno
       headers: { ...functionHeaders(token), "Content-Type": "application/json" },
       body: JSON.stringify({ action, payload }),
     });
+  } catch {
+    throw new ApiError("network", "network error", 0);
+  }
+  const body = (await res.json().catch(() => null)) as (T & { error?: { code?: string; message?: string } }) | null;
+  if (!res.ok || !body) throw new ApiError(body?.error?.code ?? "unknown", body?.error?.message ?? res.statusText, res.status);
+  return body;
+}
+
+/** location_save (F-40): the frame goes as multipart, the only non-JSON action. */
+export async function saveLocationAction<T>(name: string, frame: Blob, token: string): Promise<T> {
+  const form = new FormData();
+  form.set("action", "location_save");
+  form.set("name", name);
+  form.set("frame", frame, "frame.jpg");
+  let res: Response;
+  try {
+    res = await fetch(functionsUrl("app-actions"), { method: "POST", headers: functionHeaders(token), body: form });
   } catch {
     throw new ApiError("network", "network error", 0);
   }

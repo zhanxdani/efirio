@@ -6,6 +6,7 @@ import { Button } from "../../../shared/ui/Button";
 import { isAccent } from "../../../types/db";
 import { readStoredAccent } from "../../../shared/lib/accent";
 import { NutritionForm } from "../../ration/forms";
+import { ContentProfileForm } from "../../settings/ContentProfileForm";
 import { saveNutrition, useRation } from "../../ration/store";
 
 export function SettingsScene() {
@@ -31,6 +32,10 @@ export function SettingsScene() {
         <h2 className="font-semibold mb-1">{t("settings.accent")}</h2>
         <p className="t-small text-s-ink-3 mb-3">{t("settings.accent_hint")}</p>
         <AccentPicker value={current} onChange={(a) => setAccent.mutate(a)} />
+      </div>
+      <div>
+        <h2 className="font-semibold mb-3">{t("settings.content")}</h2>
+        <ContentProfileForm />
       </div>
       <div>
         <h2 className="font-semibold mb-1">{t("settings.voice")}</h2>

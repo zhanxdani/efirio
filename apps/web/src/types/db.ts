@@ -24,6 +24,10 @@ export interface Profile {
   timezone: string;
   voice_key: string;
   walkie_mode: boolean;
+  niche: string | null;
+  blog_tone: string | null;
+  ig_username: string | null;
+  digest_time: string;
 }
 
 export interface MessageRow {
@@ -102,4 +106,90 @@ export function readRationScene(data: unknown): { ration: RationView; allowance:
     ? (a as unknown as Allowance)
     : null;
   return { ration: data.ration as unknown as RationView, allowance };
+}
+
+// --- content (SPEC §4.7, §4.8): the same shapes the server sends with its scenes ------------------
+
+export type TopicColor = "a" | "b" | "c";
+export type ScriptStatus = "writing" | "ready" | "sent" | "shot" | "archived" | "failed";
+
+export interface ScriptCard {
+  id: number;
+  title: string;
+  status: ScriptStatus;
+  duration_sec: number;
+  topic_id: number | null;
+}
+
+export interface TopicView {
+  id: number;
+  title: string;
+  why: string;
+  color: TopicColor;
+  source: "research" | "niche";
+  script: ScriptCard | null;
+}
+
+export interface TodayView {
+  day: string;
+  topics: TopicView[];
+  extra: ScriptCard[];
+  writing: number;
+  /** Pending background jobs, watched until done (§7.5). */
+  jobs?: JobLite[];
+  shot: number;
+  total: number;
+}
+
+export interface ScriptsView {
+  scripts: ScriptCard[];
+  ready: number;
+  writing: number;
+  jobs?: JobLite[];
+}
+
+export interface Beat {
+  label: string;
+  text: string;
+}
+
+export interface ScriptFull {
+  id: number;
+  title: string;
+  hook: string;
+  beats: Beat[];
+  cta: string;
+  duration_sec: number;
+  status: ScriptStatus;
+}
+
+export interface LocationCard {
+  id: number;
+  name: string;
+  note: string | null;
+  photo_url: string | null;
+  reason?: string;
+}
+
+export interface JobLite {
+  id: number;
+  kind: "script" | "revise" | "topics";
+  state: "queued" | "running" | "done" | "failed";
+}
+
+/** Scene data from voice-turn, checked by shape (the server is trusted, but not blindly). */
+export function readContentScene(scene: Scene, data: unknown):
+  | { today: TodayView }
+  | { scripts: ScriptsView }
+  | { script: ScriptFull }
+  | { locations: LocationCard[] }
+  | null {
+  if (!isObj(data)) return null;
+  if (scene === "today" && isObj(data.today) && Array.isArray(data.today.topics)) return { today: data.today as unknown as TodayView };
+  if (scene === "scripts" && isObj(data.scripts) && Array.isArray(data.scripts.scripts)) return { scripts: data.scripts as unknown as ScriptsView };
+  if ((scene === "script" || scene === "shoot") && isObj(data.script) && Array.isArray(data.script.beats)) {
+    return { script: data.script as unknown as ScriptFull };
+  }
+  if (scene === "locations" && Array.isArray(data.locations)) return { locations: data.locations as LocationCard[] };
+  return null;
 }

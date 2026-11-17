@@ -200,7 +200,19 @@ export class VoiceSession<A> {
     await this.send(samples);
   }
 
-  private async send(samples: Float32Array): Promise<void> {
+  private send(samples: Float32Array): Promise<void> {
+    return this.turnWith((signal, onSay) => this.deps.runTurn(samples, signal, onSay));
+  }
+
+  /** Something to say without a phrase from the blogger (a background job is ready, §7.5). Only while listening,
+   *  so it never talks over the blogger or over itself; false when it did not run (the caller shows it as text). */
+  async speak(run: (signal: AbortSignal, onSay: (s: Say) => void) => Promise<TurnResult>): Promise<boolean> {
+    if (this.status !== "listening" || this.walkie || !this.audio) return false;
+    await this.turnWith(run);
+    return true;
+  }
+
+  private async turnWith(run: (signal: AbortSignal, onSay: (s: Say) => void) => Promise<TurnResult>): Promise<void> {
     if (!this.audio) return;
     this.clearIdle();
     this.set("thinking");
@@ -215,7 +227,7 @@ export class VoiceSession<A> {
     this.player = player;
     let result: TurnResult = { limit: false, unauthorized: false };
     try {
-      result = await this.deps.runTurn(samples, ctrl.signal, (s) => player.enqueue(s));
+      result = await run(ctrl.signal, (s) => player.enqueue(s));
     } catch {
       // the turn already reported it in the chat
     }

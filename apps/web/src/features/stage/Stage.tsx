@@ -5,6 +5,7 @@ import { toggleCamera } from "../camera/useCameraToggle";
 import { useCamera } from "../camera/camera";
 import { useChat } from "../conversation/store";
 import { session, useVoice, voiceLevel } from "../voice/controller";
+import { stepsOf, useContent } from "../content/store";
 import type { VoiceStatus } from "../voice/session";
 import { SceneView } from "./scenes/SceneView";
 import { StageHeader, StoryBar } from "./StageHeader";
@@ -12,7 +13,7 @@ import { useStage } from "./store";
 import { VoiceWave, type WaveState } from "./VoiceWave";
 
 /** The 9:16 scene card: story bar, header, scene, subtitles and the wave (SPEC §11.1, §11.7). */
-export function Stage({ assistantName, variant }: { assistantName: string; variant: "card" | "full" }) {
+export function Stage({ assistantName, userName = "", variant }: { assistantName: string; userName?: string; variant: "card" | "full" }) {
   const { t } = useTranslation();
   const subtitle = useChat((s) => s.subtitle);
   const busy = useChat((s) => s.busy);
@@ -23,7 +24,12 @@ export function Stage({ assistantName, variant }: { assistantName: string; varia
   const walkie = useVoice((s) => s.walkie);
   const cameraOn = useCamera((s) => s.on);
 
-  const wave = waveState(status, !!pause, busy);
+  const scene = useStage((s) => s.scene);
+  const today = useContent((s) => s.today);
+  const script = useContent((s) => s.script);
+  const step = useContent((s) => s.step);
+  const shooting = scene === "shoot" && !!script;
+  const wave = waveState(status, !!pause, busy, shooting);
   const phone = variant === "full";
 
   return (
@@ -31,10 +37,12 @@ export function Stage({ assistantName, variant }: { assistantName: string; varia
       data-testid="stage"
       className={`on-stage relative bg-stage text-s-ink flex flex-col overflow-hidden ${phone ? "h-full w-full" : "stage-card"} ${inFrame ? "in-frame" : ""}`}
     >
-      <StoryBar />
+      {shooting
+        ? <StoryBar total={stepsOf(script!).length} done={step} current={step} />
+        : <StoryBar total={today?.total || 3} done={today?.shot ?? 0} />}
       <StageHeader name={assistantName || t("stage.assistant_fallback")} showMenu={phone} />
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">
-        <SceneView />
+        <SceneView userName={userName} />
       </div>
 
       <button
@@ -87,8 +95,10 @@ export function Stage({ assistantName, variant }: { assistantName: string; varia
 }
 
 /** Wave state from the voice session (F-20); a break («Перерыв») shows `limit`; a typed turn shows `thinking`. */
-export function waveState(status: VoiceStatus, onBreak: boolean, busy: boolean): WaveState {
+export function waveState(status: VoiceStatus, onBreak: boolean, busy: boolean, shooting = false): WaveState {
   if (onBreak || status === "limit") return "limit";
+  // F-43: while the teleprompter is open the assistant is silent; the wave says so.
+  if (shooting && (status === "listening" || status === "recording" || status === "thinking")) return "shoot";
   switch (status) {
     case "listening":
     case "recording":

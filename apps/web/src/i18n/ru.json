@@ -141,7 +141,16 @@
     "voice": "Голос",
     "walkie": "Режим «рация»",
     "walkie_hint": "Говоришь, пока держишь волну или пробел. Для шумных мест.",
-    "ration": "Рацион"
+    "ration": "Рацион",
+    "content": "Блог",
+    "niche": "Ниша",
+    "niche_hint": "например, еда и лайфстайл",
+    "blog_tone": "Тон блога",
+    "blog_tone_hint": "например, с юмором, по-дружески",
+    "instagram": "Свой Instagram",
+    "instagram_bad": "Только латиница, цифры, точка и подчёркивание.",
+    "digest_time": "Утренний дайджест в Telegram",
+    "save": "Сохранить"
   },
   "accent": {
     "lime": "лайм",
@@ -162,7 +171,10 @@
   "toast": {
     "close": "Закрыть",
     "voice_unavailable": "Голос недоступен, отвечаю текстом.",
-    "stt_failed": "Не расслышала. Скажи ещё раз."
+    "stt_failed": "Не расслышала. Скажи ещё раз.",
+    "telegram_sent": "Отправила в Telegram: {{n}}.",
+    "location_saved": "Запомнила место «{{name}}».",
+    "profile_saved": "Сохранила."
   },
   "date": {
     "weekday_long": "{{weekday}}, {{day}}"
@@ -262,5 +274,66 @@
       "coaching": "Подсчёт нормы",
       "coaching_hint": "Норма, остаток и «сколько можно». Выключается сам, если ты упомянешь здоровье, беременность или возраст до 18."
     }
+  },
+  "content": {
+    "greeting": "Привет, {{name}}",
+    "lead_niche": "Три темы на сегодня по твоей нише, к каждой есть сценарий.",
+    "lead_research": "Темы по разбору конкурентов, к каждой есть сценарий.",
+    "topics_writing": "Пишу темы на сегодня, это около полуминуты.",
+    "prepare": "Подготовить темы",
+    "prepare_failed": "Не получилось начать. Попробуй ещё раз.",
+    "script_line": "сценарий · ≈ {{sec}} с · {{status}}",
+    "script_meta": "≈ {{sec}} с · шагов: {{n}} · {{status}}",
+    "start_shoot": "Начать съёмку",
+    "shoot_this": "Снимать этот",
+    "tap_to_read": "Нажми на сценарий, чтобы прочитать его целиком.",
+    "to_telegram": "Отправить в Telegram",
+    "to_telegram_short": "В Telegram",
+    "telegram_failed": "Не получилось отправить в Telegram.",
+    "all_scripts": "Все сценарии",
+    "revise_placeholder": "Что поправить, например «хук жёстче»",
+    "revise": "Поправить",
+    "revising": "Переписываю, это около полуминуты.",
+    "revise_failed": "Не получилось начать правку.",
+    "step": "Шаг {{n}} из {{total}} · {{label}}",
+    "timer": "Время шага",
+    "back": "Назад",
+    "next": "Дальше",
+    "shot": "Снято",
+    "shot_done": "Снято. Отличный дубль.",
+    "shoot_note": "Во время съёмки Эфи молчит. Скажи «дальше», «назад», «снято» или «стоп», либо жми стрелки.",
+    "pick_place": "Подобрать место для съёмки?",
+    "yes": "Да",
+    "no": "Не надо",
+    "place_chosen": "Снимаем: {{name}}",
+    "place_name": "Название места",
+    "remember_place": "Запомнить",
+    "place_hint": "Чтобы сохранить место, включи камеру.",
+    "location_failed": "Не получилось сохранить место.",
+    "sec": "{{sec}} с",
+    "status": {
+      "writing": "пишется",
+      "ready": "готов",
+      "sent": "отправлен",
+      "shot": "снят",
+      "archived": "в архиве",
+      "failed": "не получился"
+    },
+    "writing_one": "пишу {{count}} сценарий…",
+    "writing_few": "пишу {{count}} сценария…",
+    "writing_many": "пишу {{count}} сценариев…",
+    "writing_other": "пишу {{count}} сценария…",
+    "ready_one": "{{count}} сценарий готов",
+    "ready_few": "{{count}} сценария готовы",
+    "ready_many": "{{count}} сценариев готовы",
+    "ready_other": "{{count}} сценария готовы",
+    "nav_topics_one": "{{count}} тема",
+    "nav_topics_few": "{{count}} темы",
+    "nav_topics_many": "{{count}} тем",
+    "nav_topics_other": "{{count}} темы",
+    "nav_ready_one": "{{count}} готов",
+    "nav_ready_few": "{{count}} готовы",
+    "nav_ready_many": "{{count}} готовы",
+    "nav_ready_other": "{{count}} готовы"
   }
 }

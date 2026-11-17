@@ -5,6 +5,8 @@ import { useProfile } from "../features/auth/useProfile";
 import { ConversationPanel } from "../features/conversation/ConversationPanel";
 import { useHistory } from "../features/conversation/useHistory";
 import { useRationSync } from "../features/ration/useRationSync";
+import { useContentSync } from "../features/content/useContentSync";
+import { useContent } from "../features/content/store";
 import { useChat } from "../features/conversation/store";
 import { MenuSheet } from "../features/stage/MenuSheet";
 import { PlanPanel } from "../features/stage/PlanPanel";
@@ -29,11 +31,18 @@ export function AppShell() {
   const setChatOpen = useStage((s) => s.setChatOpen);
   useHistory();
   useRationSync();
+  useContentSync();
 
   // Keys (SPEC §11.2): Space starts, interrupts, or (walkie-talkie) records while held; Esc pauses.
   useEffect(() => {
     const own = (e: KeyboardEvent) => !isTyping(e.target) && !(e.target instanceof HTMLButtonElement && e.code === "Space");
     const down = (e: KeyboardEvent) => {
+      // Teleprompter by arrows (F-42).
+      if ((e.code === "ArrowRight" || e.code === "ArrowLeft") && useStage.getState().scene === "shoot" && !isTyping(e.target)) {
+        e.preventDefault();
+        useContent.getState().goStep(e.code === "ArrowRight" ? 1 : -1);
+        return;
+      }
       if (e.code === "Escape") {
         if (session.active) void session.pause();
         return;
@@ -75,6 +84,7 @@ export function AppShell() {
   }, [status]);
 
   const name = profile.data?.assistant_name ?? "";
+  const userName = profile.data?.display_name ?? profile.data?.first_name ?? "";
   const timezone = profile.data?.timezone ?? "Asia/Bishkek";
 
   if (desktop) {
@@ -82,7 +92,7 @@ export function AppShell() {
       <div className="h-full grid grid-cols-[272px_1fr_340px] bg-page">
         <PlanPanel timezone={timezone} />
         <main className="stage-col min-w-0 min-h-0 flex items-center justify-center">
-          <Stage assistantName={name} variant="card" />
+          <Stage assistantName={name} userName={userName} variant="card" />
         </main>
         <aside className="bg-panel border-l border-line min-h-0" aria-label={t("chat.title")}>
           <ConversationPanel />
@@ -94,7 +104,7 @@ export function AppShell() {
   return (
     <div className="h-dvh bg-stage flex justify-center">
       <main className="h-full w-full max-w-[520px]">
-        <Stage assistantName={name} variant="full" />
+        <Stage assistantName={name} userName={userName} variant="full" />
       </main>
       <MenuSheet />
       <Sheet open={chatOpen} onClose={() => setChatOpen(false)} title={t("chat.title")}>

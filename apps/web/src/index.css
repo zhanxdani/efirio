@@ -200,3 +200,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .unit-play, .unit-play.yes, .allow-result { animation: none; }
 }
+
+/* teleprompter (SPEC §11.7 `prompter`) */
+.prompter { font-weight: 600; font-size: 32px; line-height: 42px; letter-spacing: -0.01em; }
+@media (max-width: 1023px) { .prompter { font-size: 28px; line-height: 37px; } }

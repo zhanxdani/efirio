@@ -19,11 +19,13 @@ import type {
   WeightRow,
 } from "./types.ts";
 
-export interface Store {
+import type { ContentStore } from "./content-store.ts";
+
+export interface Store extends ContentStore {
   getProfileByTelegramId(telegramId: number): Promise<Profile | null>;
   getProfileById(id: string): Promise<Profile | null>;
   createProfile(p: NewProfile): Promise<Profile>;
-  patchProfile(id: string, patch: Partial<Pick<Profile, "notifications" | "bot_blocked" | "is_owner" | "first_name" | "tg_username">> & { last_seen_at?: string }): Promise<void>;
+  patchProfile(id: string, patch: ProfilePatch): Promise<void>;
 
   redeemInvite(code: string): Promise<InviteResult>;
   refundInvite(code: string): Promise<void>;
@@ -67,6 +69,11 @@ export interface Store {
   /** Weights from `sinceDay` on, oldest first. */
   weightSince(userId: string, sinceDay: string): Promise<WeightRow[]>;
 }
+
+/** Profile fields the server may change (the content ones come from update_profile, §7.3). */
+export type ProfilePatch =
+  & Partial<Pick<Profile, "notifications" | "bot_blocked" | "is_owner" | "first_name" | "tg_username" | "display_name" | "assistant_name" | "niche" | "blog_tone" | "digest_time">>
+  & { last_seen_at?: string };
 
 /** Auth users and sessions (SPEC §9.2): service address tg_<id>@users.invalid and a derived password. */
 export interface AuthService {

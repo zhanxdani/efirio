@@ -6,11 +6,12 @@ import { MemoryChip } from "../ration/MemoryChip";
 import { useVoice } from "../voice/controller";
 import { useStage } from "./store";
 
-export function StoryBar({ total = 3, done = 0 }: { total?: number; done?: number }) {
+/** Like stories (§11.4): usually the day's scripts, white when shot; in `shoot` the steps, the current one accent. */
+export function StoryBar({ total = 3, done = 0, current = null }: { total?: number; done?: number; current?: number | null }) {
   return (
-    <div className="flex gap-1.5 px-4 pt-3" aria-hidden="true">
-      {Array.from({ length: total }, (_, i) => (
-        <i key={i} className={`h-[3px] flex-1 rounded-full ${i < done ? "bg-s-ink" : "bg-stage-3"}`} />
+    <div className="flex gap-1.5 px-4 pt-3" aria-hidden="true" data-testid="story-bar">
+      {Array.from({ length: Math.max(1, total) }, (_, i) => (
+        <i key={i} className={`h-[3px] flex-1 rounded-full ${i === current ? "bg-accent" : i < done ? "bg-s-ink" : "bg-stage-3"}`} />
       ))}
     </div>
   );

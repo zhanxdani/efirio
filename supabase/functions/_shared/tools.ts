@@ -1,6 +1,10 @@
-// Model tools (SPEC §7.3). Stage 0: show_scene; stage 1: tag_object; stage 2: the ration tools (ration-tools.ts).
+// Model tools (SPEC §7.3). Stage 0: show_scene; stage 1: tag_object; stage 2: the ration tools (ration-tools.ts);
+// stage 3: the content tools (content-tools.ts).
 // Every tool executes on the server, input is validated against its schema before running (eager input streaming
 // may deliver truncated or invalid JSON).
+import { locationCards, scriptsView, todayView } from "./content-service.ts";
+import type { ContentCtx } from "./content-service.ts";
+import { CONTENT_TOOL_DEFS, CONTENT_TOOLS, runContentTool } from "./content-tools.ts";
 import { loadView } from "./ration-service.ts";
 import { RATION_TOOL_DEFS, RATION_TOOLS, runRationTool } from "./ration-tools.ts";
 import type { RationToolCtx } from "./ration-tools.ts";
@@ -50,7 +54,10 @@ export const BASE_TOOL_DEFS: ToolDef[] = [
   },
 ];
 
-export const TOOL_DEFS: ToolDef[] = [...BASE_TOOL_DEFS, ...RATION_TOOL_DEFS];
+export const TOOL_DEFS: ToolDef[] = [...BASE_TOOL_DEFS, ...RATION_TOOL_DEFS, ...CONTENT_TOOL_DEFS];
+
+/** What a tool may touch: the ration (stage 2) and, in a conversation turn, the content (stage 3). */
+export type ToolCtx = RationToolCtx & { content?: ContentCtx };
 
 export const TAG_MAX = 40;
 
@@ -124,14 +131,22 @@ export function runTool(name: string, input: unknown, state: ToolState): ToolOut
   return { result: `Неизвестный инструмент ${name}`, isError: true, events: [] };
 }
 
-/** Runs any tool of the conversation model. The ration tools and show_scene(ration) read the store. */
-export async function executeTool(name: string, input: unknown, state: ToolState, ctx: RationToolCtx): Promise<ToolOutcome> {
+/** Runs any tool of the conversation model. The ration and content tools and show_scene read the store. */
+export async function executeTool(name: string, input: unknown, state: ToolState, ctx: ToolCtx): Promise<ToolOutcome> {
   if (RATION_TOOLS.has(name)) return await runRationTool(name, input, state, ctx);
+  if (CONTENT_TOOLS.has(name)) {
+    if (!ctx.content) return { result: `Инструмент ${name} здесь недоступен.`, isError: true, events: [] };
+    return await runContentTool(name, input, state, ctx.content);
+  }
   const out = runTool(name, input, state);
-  // The ration scene opens with its data, so it is never shown empty when there is something to show.
-  if (name === "show_scene" && !out.isError && state.sceneShown === "ration") {
-    const view = await loadView(ctx);
-    for (const ev of out.events) if (ev.type === "scene") ev.data.data = { ration: view };
+  // Scenes open with their data, so they are never shown empty when there is something to show.
+  if (name === "show_scene" && !out.isError) {
+    let data: Record<string, unknown> | null = null;
+    if (state.sceneShown === "ration") data = { ration: await loadView(ctx) };
+    else if (ctx.content && state.sceneShown === "today") data = { today: await todayView(ctx.content) };
+    else if (ctx.content && state.sceneShown === "scripts") data = { scripts: await scriptsView(ctx.content) };
+    else if (ctx.content && state.sceneShown === "locations") data = { locations: await locationCards(ctx.content) };
+    if (data) for (const ev of out.events) if (ev.type === "scene") ev.data.data = data;
   }
   return out;
 }

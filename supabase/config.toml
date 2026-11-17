@@ -34,3 +34,7 @@ verify_jwt = false
 # Manual actions that need server logic (SPEC §9.5): stage 2 — ration. The user JWT is verified inside.
 [functions.app-actions]
 verify_jwt = false
+
+# Called by pg_cron (jobs_tick_call, migration 0010); checked by the x-cron-secret header inside.
+[functions.jobs-tick]
+verify_jwt = false

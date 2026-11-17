@@ -1,7 +1,16 @@
 // In-memory Store and AuthService for deno tests and SERVICES_MODE=mock runs. Mirrors the SQL semantics:
 // redeem_invite, the compare-and-set on login_requests, the fixed-window rate limit.
 import type { AuthService, Store } from "./store.ts";
+import type { ScriptPatch } from "./content-store.ts";
 import type {
+  DigestCandidate,
+  JobKind,
+  JobRow,
+  LocationRow,
+  NewScript,
+  NewTopic,
+  ScriptRow,
+  TopicRow,
   FoodRow,
   InviteResult,
   LoginRequest,
@@ -23,6 +32,8 @@ import type {
 export const DEFAULT_PRICES = {
   "claude-haiku-5-5": { in: 0.10, out: 0.50, cache_read: 0.01, cache_write: 0.125 },
   "claude-opus-5-5": { in: 4, out: 20, cache_read: 0.2, cache_write: 5, batch_factor: 0.5 },
+  "claude-opus-5": { in: 5, out: 25, cache_read: 0.5, cache_write: 6.25, batch_factor: 0.5 },
+  "claude-opus-4-8": { in: 5, out: 25, cache_read: 0.5, cache_write: 6.25, batch_factor: 0.5 },
   stt_per_min: 0.0034,
   tts_per_1k_chars: 0.04,
   apify_per_1k_results: 2.6,
@@ -61,6 +72,11 @@ export class MemoryStore implements Store {
   nutrition = new Map<string, NutritionRow>();
   food: (FoodRow & { user_id: string; day: string; deleted_at: string | null })[] = [];
   weights: (WeightRow & { user_id: string })[] = [];
+  topics: (TopicRow & { user_id: string })[] = [];
+  scripts: (ScriptRow & { user_id: string })[] = [];
+  jobs: JobRow[] = [];
+  locations: (LocationRow & { user_id: string })[] = [];
+  photos = new Map<string, Uint8Array>();
   settings: Settings = structuredClone(DEFAULT_SETTINGS);
   rate = new Map<string, number>();
   now = () => new Date();
@@ -85,7 +101,10 @@ export class MemoryStore implements Store {
       accent: "lime",
       niche: null,
       blog_tone: null,
+      ig_username: null,
       timezone: "Asia/Bishkek",
+      digest_time: "09:00:00",
+      digest_sent_on: null,
       notifications: true,
       is_owner: p.is_owner,
       status: "active",
@@ -251,6 +270,117 @@ export class MemoryStore implements Store {
       this.weights.filter((w) => w.user_id === userId && w.day >= sinceDay).sort((a, b) => a.day.localeCompare(b.day))
         .map(({ day, kg }) => ({ day, kg })),
     );
+  }
+
+  // --- content -------------------------------------------------------------------------------
+  private cseq = 1000;
+  private stamp() {
+    return this.now().toISOString();
+  }
+  topicsForDay(userId: string, day: string) {
+    return Promise.resolve(this.topics.filter((t) => t.user_id === userId && t.day === day)
+      .sort((a, b) => a.color.localeCompare(b.color)).map(({ user_id: _u, ...t }) => t));
+  }
+  insertTopics(userId: string, rows: NewTopic[]) {
+    const out = rows.map((r) => ({ ...r, id: ++this.cseq, created_at: this.stamp() }));
+    this.topics.push(...out.map((t) => ({ ...t, user_id: userId })));
+    return Promise.resolve(out);
+  }
+  listScripts(userId: string, opts: { day?: string; limit: number; includeArchived?: boolean }) {
+    return Promise.resolve(this.scripts.filter((s) =>
+      s.user_id === userId && (!opts.day || s.day === opts.day) && (opts.includeArchived || s.status !== "archived")
+    ).sort((a, b) => b.id - a.id).slice(0, opts.limit).map(({ user_id: _u, ...s }) => structuredClone(s)));
+  }
+  getScript(userId: string, id: number) {
+    const s = this.scripts.find((x) => x.user_id === userId && x.id === id);
+    if (!s) return Promise.resolve(null);
+    const { user_id: _u, ...row } = s;
+    return Promise.resolve(structuredClone(row));
+  }
+  insertScript(userId: string, row: NewScript) {
+    const s: ScriptRow & { user_id: string } = {
+      ...structuredClone(row), id: ++this.cseq, user_id: userId, revision: 1, history: [], status: "ready",
+      created_at: this.stamp(), updated_at: this.stamp(),
+    };
+    this.scripts.push(s);
+    const { user_id: _u, ...out } = s;
+    return Promise.resolve(structuredClone(out));
+  }
+  updateScript(userId: string, id: number, patch: ScriptPatch) {
+    const s = this.scripts.find((x) => x.user_id === userId && x.id === id);
+    if (!s) return Promise.resolve(null);
+    Object.assign(s, structuredClone(patch), { updated_at: this.stamp() });
+    const { user_id: _u, ...out } = s;
+    return Promise.resolve(structuredClone(out));
+  }
+  createJob(userId: string, kind: JobKind, payload: Record<string, unknown>) {
+    const j: JobRow = {
+      id: ++this.cseq, user_id: userId, kind, payload: structuredClone(payload), state: "queued", result: null, error: null,
+      created_at: this.stamp(), updated_at: this.stamp(),
+    };
+    this.jobs.push(j);
+    return Promise.resolve(structuredClone(j));
+  }
+  getJob(id: number, userId?: string) {
+    const j = this.jobs.find((x) => x.id === id && (!userId || x.user_id === userId));
+    return Promise.resolve(j ? structuredClone(j) : null);
+  }
+  claimJob(id: number, staleBefore: string) {
+    const j = this.jobs.find((x) => x.id === id);
+    if (!j || !(j.state === "queued" || (j.state === "running" && j.updated_at < staleBefore))) return Promise.resolve(false);
+    j.state = "running";
+    j.updated_at = this.stamp();
+    return Promise.resolve(true);
+  }
+  finishJob(id: number, state: "done" | "failed", result: Record<string, unknown> | null, error: string | null) {
+    const j = this.jobs.find((x) => x.id === id);
+    if (j) Object.assign(j, { state, result, error, updated_at: this.stamp() });
+    return Promise.resolve();
+  }
+  countJobsSince(userId: string, sinceIso: string, kinds: JobKind[]) {
+    return Promise.resolve(this.jobs.filter((j) => j.user_id === userId && j.created_at >= sinceIso && kinds.includes(j.kind)).length);
+  }
+  pendingJobs(userId: string) {
+    return Promise.resolve(this.jobs.filter((j) => j.user_id === userId && (j.state === "queued" || j.state === "running")).map((j) => structuredClone(j)));
+  }
+  stuckJobs(queuedBefore: string, runningBefore: string, limit: number) {
+    return Promise.resolve(this.jobs.filter((j) =>
+      (j.state === "queued" && j.updated_at < queuedBefore) || (j.state === "running" && j.updated_at < runningBefore)
+    ).slice(0, limit).map((j) => structuredClone(j)));
+  }
+  listLocations(userId: string) {
+    return Promise.resolve(this.locations.filter((l) => l.user_id === userId).map(({ user_id: _u, ...l }) => ({ ...l })));
+  }
+  addLocation(userId: string, name: string, note: string | null) {
+    if (this.locations.filter((l) => l.user_id === userId).length >= 10) {
+      return Promise.reject(new Error("limit reached: locations allows at most 10 rows per user"));
+    }
+    const l = { id: ++this.cseq, user_id: userId, name, note, photo_path: null, created_at: this.stamp() };
+    this.locations.push(l);
+    const { user_id: _u, ...out } = l;
+    return Promise.resolve(out);
+  }
+  setLocationPhoto(userId: string, id: number, path: string) {
+    const l = this.locations.find((x) => x.user_id === userId && x.id === id);
+    if (l) l.photo_path = path;
+    return Promise.resolve();
+  }
+  putLocationPhoto(path: string, jpeg: Uint8Array) {
+    this.photos.set(path, jpeg);
+    return Promise.resolve();
+  }
+  signLocationPhotos(paths: string[]) {
+    return Promise.resolve(Object.fromEntries(paths.filter((p) => this.photos.has(p)).map((p) => [p, `https://signed.test/${p}`])));
+  }
+  digestCandidates(): Promise<DigestCandidate[]> {
+    return Promise.resolve(this.profiles.filter((p) => p.status === "active" && p.notifications && !p.bot_blocked).map((p) => ({
+      id: p.id, telegram_id: p.telegram_id, timezone: p.timezone, digest_time: p.digest_time, digest_sent_on: p.digest_sent_on, niche: p.niche,
+    })));
+  }
+  markDigestSent(userId: string, day: string) {
+    const p = this.profiles.find((x) => x.id === userId);
+    if (p) p.digest_sent_on = day;
+    return Promise.resolve();
   }
 }
 

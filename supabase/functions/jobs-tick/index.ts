@@ -1,0 +1,33 @@
+// Called by pg_cron through jobs_tick_call() (migration 0010) with the x-cron-secret header; verify_jwt = false.
+import { fail } from "../_shared/cors.ts";
+import { adminClient } from "../_shared/db.ts";
+import { envOpt } from "../_shared/env.ts";
+import { runInBackground, runtimeTg, runtimeWriter } from "../_shared/runtime.ts";
+import { supabaseStore } from "../_shared/store-supabase.ts";
+import { handleTick } from "./handler.ts";
+
+const writer = runtimeWriter();
+const tg = runtimeTg();
+
+Deno.serve(async (req) => {
+  try {
+    const db = adminClient();
+    return await handleTick(req, {
+      store: supabaseStore(db),
+      writer,
+      tg,
+      cronSecret: envOpt("CRON_SECRET") ?? "",
+      appUrl: envOpt("APP_URL") ?? "",
+      now: () => new Date(),
+      background: runInBackground,
+      cleanup: async () => {
+        const now = new Date().toISOString();
+        await db.from("tts_queue").delete().lt("expires_at", now);
+        await db.from("login_requests").delete().lt("expires_at", new Date(Date.now() - 24 * 3600_000).toISOString());
+      },
+    });
+  } catch (e) {
+    console.error("jobs-tick", e);
+    return fail("server_error", "tick failed", 500);
+  }
+});

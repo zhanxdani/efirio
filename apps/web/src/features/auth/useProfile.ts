@@ -5,7 +5,7 @@ import { supabase } from "../../shared/lib/supabase";
 import { type Accent, isAccent, type Profile } from "../../types/db";
 import { useAuth } from "./AuthProvider";
 
-const COLUMNS = "id, display_name, first_name, assistant_name, accent, tone, timezone, voice_key, walkie_mode";
+const COLUMNS = "id, display_name, first_name, assistant_name, accent, tone, timezone, voice_key, walkie_mode, niche, blog_tone, ig_username, digest_time";
 
 export function useProfile() {
   const { userId } = useAuth();

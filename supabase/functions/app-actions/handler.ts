@@ -1,7 +1,8 @@
 // POST {action, payload} -> JSON (SPEC §9.5): manual actions that need server logic.
 // Stage 2: the ration ones (nutrition_save recomputes the norm, food_add, weight_add).
 // Stage 3: script_request, script_revise, topics_request (background jobs: limits and usage live in startJob),
-// telegram_send, location_save (multipart: the frame). onboarding_save, research_run and account_delete come later.
+// telegram_send, location_save (multipart: the frame). Stage 4: research_run (the first run or a manual one).
+// onboarding_save and account_delete come later.
 import { fail, json, preflight } from "../_shared/cors.ts";
 import type { ScriptWriter } from "../_shared/content.ts";
 import {
@@ -30,7 +31,9 @@ import {
   validateWeight,
 } from "../_shared/ration-service.ts";
 import type { NutritionPatch, RationCtx } from "../_shared/ration-service.ts";
+import { researchView, startRun } from "../_shared/research-service.ts";
 import type { Store } from "../_shared/store.ts";
+import type { ResearchServices } from "../voice-turn/handler.ts";
 
 export interface ActionDeps {
   store: Store;
@@ -39,10 +42,12 @@ export interface ActionDeps {
   writer: ScriptWriter;
   tg: Tg;
   background: (p: Promise<unknown>) => void;
+  /** Competitor research (stage 4); without it research_run answers not_available. */
+  research?: ResearchServices;
 }
 
 /** §9.5 actions of later stages: known, but not available yet. */
-const LATER = new Set(["onboarding_save", "research_run", "account_delete"]);
+const LATER = new Set(["onboarding_save", "account_delete"]);
 const MAX_BODY = 8_000;
 /** location_save carries a JPEG frame (≤ 150 KB, F-24) in multipart. */
 const MAX_MULTIPART = 200_000;
@@ -172,6 +177,23 @@ export async function handleAppActions(req: Request, deps: ActionDeps): Promise<
       const r = await sendScripts(content, ids as number[]);
       if (!r.ok) return fail(r.code, "nothing was sent", r.code === "telegram_failed" ? 502 : 409);
       return json({ sent: r.sent });
+    }
+
+    case "research_run": {
+      if (Object.keys(payload).length) return fail("invalid", "no fields expected");
+      if (!deps.research) return fail("not_available", "research is not configured", 501);
+      const rdeps = { ...deps.research, store: deps.store, writer: deps.writer, tg: deps.tg, now: deps.now, background: deps.background };
+      const first = !(await deps.store.latestRun(userId));
+      const r = await startRun(rdeps, userId, first ? "first" : "manual");
+      if (!r.ok) {
+        if (r.code === "no_competitors") return fail("no_competitors", "add a competitor first", 409);
+        if (r.code === "running") return fail("running", "a run is already going", 409);
+        return fail(r.code, "paid calls are stopped", 429);
+      }
+      return json({
+        run: { id: r.run.id, kind: r.run.kind, state: r.run.state },
+        research: await researchView(deps.store, userId, profile.timezone, deps.now()),
+      });
     }
   }
   if (LATER.has(body.action)) return fail("not_available", `${body.action} arrives in a later stage`, 501);

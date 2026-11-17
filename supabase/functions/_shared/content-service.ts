@@ -95,12 +95,15 @@ export async function todayView(ctx: ContentCtx): Promise<TodayView> {
     ctx.store.listScripts(ctx.userId, { day: d, limit: SCRIPTS_LIST }),
     ctx.store.pendingJobs(ctx.userId),
   ]);
+  // A research run of the day replaces the topics by niche (F-34): their scripts stay, as extra ones.
+  const shown = topics.some((t) => t.source === "research") ? topics.filter((t) => t.source === "research") : topics;
+  const shownIds = new Set(shown.map((t) => t.id));
   const byTopic = new Map(scripts.filter((s) => s.topic_id !== null).map((s) => [s.topic_id!, s]));
-  const rows = topics.map((t) => ({
+  const rows = shown.map((t) => ({
     id: t.id, title: t.title, why: t.why, color: t.color, source: t.source,
     script: byTopic.has(t.id) ? card(byTopic.get(t.id)!) : null,
   }));
-  const extra = scripts.filter((s) => s.topic_id === null).map(card);
+  const extra = scripts.filter((s) => s.topic_id === null || !shownIds.has(s.topic_id)).map(card);
   const all = [...rows.map((r) => r.script).filter((s): s is ScriptCard => s !== null), ...extra];
   return {
     day: d, topics: rows, extra, writing: pending.length, jobs: pending.map(lite),

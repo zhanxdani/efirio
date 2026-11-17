@@ -3,6 +3,13 @@
 import type { AuthService, Store } from "./store.ts";
 import type { ScriptPatch } from "./content-store.ts";
 import type {
+  CompetitorRow,
+  CompetitorStatus,
+  NewVideo,
+  ResearchKind,
+  ResearchRun,
+  RunPatch,
+  VideoRow,
   DigestCandidate,
   JobKind,
   JobRow,
@@ -77,6 +84,9 @@ export class MemoryStore implements Store {
   jobs: JobRow[] = [];
   locations: (LocationRow & { user_id: string })[] = [];
   photos = new Map<string, Uint8Array>();
+  competitors: (CompetitorRow & { user_id: string })[] = [];
+  videos: VideoRow[] = [];
+  runs: ResearchRun[] = [];
   settings: Settings = structuredClone(DEFAULT_SETTINGS);
   rate = new Map<string, number>();
   now = () => new Date();
@@ -180,6 +190,7 @@ export class MemoryStore implements Store {
     let s = 0;
     for (const u of this.usage) {
       if (u.user_id !== userId || !u.created_at.startsWith(day)) continue;
+      if (u.units.research) continue; // competitor transcripts are not the blogger's voice (migration 0011)
       if (u.kind === "stt") s += u.units.seconds ?? 0;
       if (u.kind === "tts") s += (u.units.chars ?? 0) / 15;
     }
@@ -381,6 +392,100 @@ export class MemoryStore implements Store {
     const p = this.profiles.find((x) => x.id === userId);
     if (p) p.digest_sent_on = day;
     return Promise.resolve();
+  }
+
+  // --- research --------------------------------------------------------------------------------
+  listCompetitors(userId: string) {
+    return Promise.resolve(this.competitors.filter((c) => c.user_id === userId).map(({ user_id: _u, ...c }) => ({ ...c })));
+  }
+  addCompetitor(userId: string, username: string) {
+    const own = this.competitors.filter((c) => c.user_id === userId);
+    if (!/^[a-z0-9._]{1,30}$/.test(username)) return Promise.reject(new Error("check constraint: username"));
+    if (own.length >= 10) return Promise.reject(new Error("limit reached: competitors allows at most 10 rows per user"));
+    if (own.some((c) => c.username === username)) return Promise.reject(new Error("duplicate key value violates unique constraint"));
+    const c = { id: ++this.cseq, user_id: userId, username, status: "active" as CompetitorStatus, last_collected_at: null };
+    this.competitors.push(c);
+    const { user_id: _u, ...out } = c;
+    return Promise.resolve(out);
+  }
+  removeCompetitor(userId: string, username: string) {
+    const i = this.competitors.findIndex((c) => c.user_id === userId && c.username === username);
+    if (i >= 0) this.competitors.splice(i, 1);
+    return Promise.resolve(i >= 0);
+  }
+  setCompetitorStatus(userId: string, username: string, status: CompetitorStatus, collectedAt?: string) {
+    const c = this.competitors.find((x) => x.user_id === userId && x.username === username);
+    if (c) Object.assign(c, { status }, collectedAt ? { last_collected_at: collectedAt } : {});
+    return Promise.resolve();
+  }
+  upsertVideos(rows: NewVideo[]) {
+    const out: VideoRow[] = [];
+    const newIds: number[] = [];
+    for (const r of rows) {
+      const v = this.videos.find((x) => x.platform === r.platform && x.external_id === r.external_id);
+      if (v) {
+        Object.assign(v, { views: r.views, likes: r.likes, comments: r.comments, caption: r.caption });
+        out.push({ ...v });
+      } else {
+        const nv: VideoRow = { ...r, id: ++this.cseq, transcript: null, transcribed_at: null };
+        this.videos.push(nv);
+        out.push({ ...nv });
+        newIds.push(nv.id);
+      }
+    }
+    return Promise.resolve({ rows: out, newIds });
+  }
+  videosOf(usernames: string[], sinceIso: string | null) {
+    return Promise.resolve(this.videos.filter((v) => usernames.includes(v.username) && (!sinceIso || (v.posted_at ?? "") >= sinceIso))
+      .sort((a, b) => (a.posted_at ?? "").localeCompare(b.posted_at ?? "")).map((v) => ({ ...v })));
+  }
+  getVideos(ids: number[]) {
+    return Promise.resolve(this.videos.filter((v) => ids.includes(v.id)).map((v) => ({ ...v })));
+  }
+  setTranscript(videoId: number, text: string, _lang: string | null) {
+    const v = this.videos.find((x) => x.id === videoId);
+    if (v) Object.assign(v, { transcript: text, transcribed_at: this.stamp() });
+    return Promise.resolve();
+  }
+  createRun(userId: string, kind: ResearchKind) {
+    const r: ResearchRun = {
+      id: ++this.cseq, user_id: userId, kind, state: "queued", apify_run_id: null, batch_id: null, video_ids: [], stats: null,
+      error: null, started_at: this.stamp(), updated_at: this.stamp(), finished_at: null,
+    };
+    this.runs.push(r);
+    return Promise.resolve(structuredClone(r));
+  }
+  getRun(id: number, userId?: string) {
+    const r = this.runs.find((x) => x.id === id && (!userId || x.user_id === userId));
+    return Promise.resolve(r ? structuredClone(r) : null);
+  }
+  latestRun(userId: string) {
+    const r = this.runs.filter((x) => x.user_id === userId).sort((a, b) => b.id - a.id)[0];
+    return Promise.resolve(r ? structuredClone(r) : null);
+  }
+  openRuns(limit: number, staleBefore: string) {
+    return Promise.resolve(this.runs.filter((r) => !["done", "failed"].includes(r.state) && r.updated_at < staleBefore)
+      .sort((a, b) => a.updated_at.localeCompare(b.updated_at)).slice(0, limit).map((r) => structuredClone(r)));
+  }
+  /** Each claim bumps updated_at by at least a millisecond, as the trigger's now() would between requests. */
+  claimRun(id: number, state: ResearchRun["state"], updatedAt: string) {
+    const r = this.runs.find((x) => x.id === id);
+    if (!r || r.state !== state || r.updated_at !== updatedAt) return Promise.resolve(false);
+    r.updated_at = new Date(Math.max(this.now().getTime(), Date.parse(updatedAt) + 1)).toISOString();
+    return Promise.resolve(true);
+  }
+  advanceRun(id: number, from: ResearchRun["state"], patch: RunPatch) {
+    const r = this.runs.find((x) => x.id === id);
+    if (!r || r.state !== from) return Promise.resolve(false);
+    Object.assign(r, structuredClone(patch), { updated_at: this.stamp() });
+    return Promise.resolve(true);
+  }
+  runsSince(userId: string, sinceIso: string) {
+    return Promise.resolve(this.runs.filter((r) => r.user_id === userId && r.started_at >= sinceIso).map((r) => structuredClone(r)));
+  }
+  researchCandidates() {
+    const ids = new Set(this.competitors.filter((c) => c.status === "active").map((c) => c.user_id));
+    return Promise.resolve(this.profiles.filter((p) => p.status === "active" && ids.has(p.id)).map((p) => ({ id: p.id, timezone: p.timezone })));
   }
 }
 

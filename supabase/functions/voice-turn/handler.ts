@@ -8,6 +8,7 @@ import type { ScriptWriter } from "../_shared/content.ts";
 import { contentLine, jobDoneLine, scriptsView, todayView } from "../_shared/content-service.ts";
 import type { ContentCtx } from "../_shared/content-service.ts";
 import { matchCommand } from "../_shared/shoot.ts";
+import type { Analyzer, Collector, UrlTranscriber } from "../_shared/research.ts";
 import type { Tg } from "../_shared/telegram.ts";
 import type { AssistantBlock, LlmClient, LlmMessage, ToolUseBlock, UserBlock } from "../_shared/claude.ts";
 import { LlmError } from "../_shared/claude.ts";
@@ -58,6 +59,15 @@ export interface VoiceDeps {
   tg: Tg;
   /** Work that continues after the response (EdgeRuntime.waitUntil); tests collect it. */
   background: (p: Promise<unknown>) => void;
+  /** Competitor research (stage 4); without it the research tools answer «недоступен». */
+  research?: ResearchServices;
+}
+
+export interface ResearchServices {
+  collector: Collector;
+  transcriber: UrlTranscriber;
+  analyzer: Analyzer;
+  ownerIds: number[];
 }
 
 export interface TurnEvent {
@@ -378,7 +388,17 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
         messages.push({ role: "assistant", content: result.content as AssistantBlock[] });
         const results: UserBlock[] = [];
         for (const use of toolUses) {
-          const out = await executeTool(use.name, use.input, toolState, { ...rationCtx, source: frame ? "camera" : "voice", content: contentCtx });
+          const out = await executeTool(use.name, use.input, toolState, {
+            ...rationCtx,
+            source: frame ? "camera" : "voice",
+            content: contentCtx,
+            research: deps.research
+              ? {
+                profile,
+                deps: { ...deps.research, store: deps.store, writer: deps.writer, tg: deps.tg, now: deps.now, background: deps.background },
+              }
+              : undefined,
+          });
           toolLog.push({ name: use.name, ok: !out.isError });
           for (const ev of out.events) send(ev.type, ev.data);
           results.push({ type: "tool_result", tool_use_id: use.id, content: out.result, is_error: out.isError });

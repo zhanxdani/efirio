@@ -5,6 +5,10 @@ import { createLiveWriter } from "./content-live.ts";
 import { envOpt, servicesMode } from "./env.ts";
 import { liveTg, mockTg } from "./telegram.ts";
 import type { Tg } from "./telegram.ts";
+import { parseOwnerIds } from "./auth.ts";
+import { createMockAnalyzer, createMockCollector, createMockTranscriber } from "./research.ts";
+import type { Analyzer, Collector, UrlTranscriber } from "./research.ts";
+import { createLiveAnalyzer, createLiveCollector, createLiveTranscriber } from "./research-live.ts";
 
 interface EdgeRuntimeLike {
   waitUntil(p: Promise<unknown>): void;
@@ -25,4 +29,13 @@ export function runtimeWriter(): ScriptWriter {
 export function runtimeTg(): Tg {
   if (servicesMode() === "mock") return mockTg(console.log);
   return liveTg(envOpt("BOT_TOKEN"));
+}
+
+/** Research services (stage 4): fixtures in mock mode, Apify + Scribe + Opus Batches live. */
+export function runtimeResearch(): { collector: Collector; transcriber: UrlTranscriber; analyzer: Analyzer; ownerIds: number[] } {
+  const ownerIds = [...parseOwnerIds(envOpt("OWNER_TELEGRAM_IDS"))];
+  if (servicesMode() === "mock") {
+    return { collector: createMockCollector(), transcriber: createMockTranscriber(), analyzer: createMockAnalyzer(), ownerIds };
+  }
+  return { collector: createLiveCollector(), transcriber: createLiveTranscriber(), analyzer: createLiveAnalyzer(), ownerIds };
 }

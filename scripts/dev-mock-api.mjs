@@ -21,6 +21,8 @@ const R = await import(new URL("../supabase/functions/_shared/ration.ts", import
 // Stage 3: the same mock writer and teleprompter commands as the Deno functions (content.ts and shoot.ts).
 const W = await import(new URL("../supabase/functions/_shared/content.ts", import.meta.url).href);
 const SH = await import(new URL("../supabase/functions/_shared/shoot.ts", import.meta.url).href);
+// Stage 4: the same fixtures as SERVICES_MODE=mock (research.ts): three test accounts, a missing and a closed one.
+const RS = await import(new URL("../supabase/functions/_shared/research.ts", import.meta.url).href);
 
 const PORT = Number(process.env.PORT ?? 54321);
 let CAP0 = process.env.MOCK_CAP0 === "1";
@@ -156,7 +158,9 @@ const full = (x) => ({ id: x.id, title: x.title, hook: x.hook, beats: x.beats, c
 const pending = () => jobs.filter((j) => j.state === "queued" || j.state === "running");
 function todayView() {
   const d = today();
-  const ts = topics.filter((t) => t.day === d).sort((a, b) => a.color.localeCompare(b.color));
+  const all0 = topics.filter((t) => t.day === d).sort((a, b) => a.color.localeCompare(b.color));
+  // as on the server: the research topics of the day win over the niche ones
+  const ts = all0.filter((t) => t.source === "research").length >= 3 ? all0.filter((t) => t.source === "research") : all0.filter((t) => t.source !== "research");
   const ss = scripts.filter((x) => x.day === d && x.status !== "archived");
   const rows = ts.map((t) => ({ id: t.id, title: t.title, why: t.why, color: t.color, source: t.source, script: ss.find((x) => x.topic_id === t.id) ? card(ss.find((x) => x.topic_id === t.id)) : null }));
   const extra = ss.filter((x) => x.topic_id === null).map(card);
@@ -234,6 +238,91 @@ function saveLocation(name, frame) {
   locations.push(l);
   return l;
 }
+// --- research (stage 4) ------------------------------------------------------------------------------------
+//   POST /dev/research?preset=done|empty     -> three competitors and a finished first run at once, or nothing
+const RUN_MS = Number(process.env.MOCK_RUN_MS ?? 700);
+let competitors = [];
+let videos = [];
+let runs = [];
+const collector = RS.createMockCollector();
+const analyzer = RS.createMockAnalyzer();
+const OPEN_RUN = ["queued", "collecting", "transcribing", "analyzing"];
+const latestRun = () => runs.at(-1) ?? null;
+
+async function finishRun(run) {
+  const usernames = competitors.filter((c) => c.status === "active").map((c) => c.username);
+  const { runId } = await collector.start({ usernames, perAccount: RS.perAccount(usernames.length, RS.FIRST_TOTAL), newerThan: new Date(Date.now() - RS.FIRST_DAYS * 86_400_000).toISOString() });
+  const res = await collector.result(runId, usernames);
+  for (const c of competitors) {
+    if (res.missing.includes(c.username)) c.status = "not_found";
+    else if (res.private.includes(c.username)) c.status = "private";
+    else if (usernames.includes(c.username)) c.last_collected_at = new Date().toISOString();
+  }
+  for (const r of res.reels) {
+    if (videos.some((v) => v.external_id === r.external_id)) continue;
+    const { video_url: _media, ...row } = r;
+    videos.push({ ...row, id: ++cseq, platform: "instagram", transcript: null });
+  }
+  videos.sort((a, b) => (a.posted_at ?? "").localeCompare(b.posted_at ?? ""));
+  const mine = videos.filter((v) => usernames.includes(v.username));
+  const strong = RS.strongReels(mine);
+  const chosen = mine.filter((v) => strong.has(v.id)).sort((a, b) => b.views - a.views).slice(0, RS.STRONG_FIRST);
+  if (!chosen.length) return Object.assign(run, { state: "done", finished_at: new Date().toISOString() });
+  for (const step of ["transcribing", "analyzing"]) {
+    run.state = step;
+    await sleep(RUN_MS);
+  }
+  const { batchId } = await analyzer.submit({ profile: wprofile(), day: today(), strong: chosen.map((v) => ({ ...v, transcript: null })), total: mine.length, accounts: usernames });
+  const r = await analyzer.result(batchId, chosen.map((v) => v.id));
+  r.value.topics.forEach((t, i) => {
+    const topic = { id: ++cseq, day: today(), title: t.title, why: t.why, color: ["a", "b", "c"][i], source: "research", evidence_video_ids: t.evidence };
+    topics.push(topic);
+    addScript(t.script, topic.id);
+  });
+  Object.assign(run, { state: "done", finished_at: new Date().toISOString() });
+}
+
+function startRun(wait = true) {
+  if (!competitors.some((c) => c.status === "active")) return { error: "no_competitors" };
+  if (OPEN_RUN.includes(latestRun()?.state)) return { error: "running" };
+  const run = { id: ++cseq, kind: runs.length ? "manual" : "first", state: "collecting", started_at: new Date().toISOString(), finished_at: null, error: null };
+  runs.push(run);
+  const go = async () => {
+    if (wait) await sleep(RUN_MS);
+    await finishRun(run);
+  };
+  return { run, done: go() };
+}
+
+function researchView() {
+  const names = competitors.map((c) => c.username);
+  const mine = videos.filter((v) => names.includes(v.username));
+  const strong = RS.strongReels(mine);
+  const research = topics.filter((t) => t.day === today() && t.source === "research").sort((a, b) => a.color.localeCompare(b.color));
+  const topicOf = new Map();
+  for (const t of research) for (const id of t.evidence_video_ids ?? []) if (!topicOf.has(id)) topicOf.set(id, t.color);
+  const bars = mine.slice(-70).map((v) => ({ id: v.id, username: v.username, views: v.views ?? 0, likes: v.likes, comments: v.comments, posted_at: v.posted_at, url: v.url, caption: v.caption, strong: strong.has(v.id), topic: topicOf.get(v.id) ?? null }));
+  const run = latestRun();
+  return {
+    competitors: competitors.map((c) => ({ username: c.username, status: c.status })),
+    run: run ? { state: run.state, kind: run.kind, started_at: run.started_at, finished_at: run.finished_at, error: run.error } : null,
+    count: bars.length,
+    strong: bars.filter((b) => b.strong).length,
+    bars,
+    topics: research.map((t) => ({ id: t.id, title: t.title, why: t.why, color: t.color, evidence: t.evidence_video_ids ?? [] })),
+  };
+}
+
+function addCompetitor(raw) {
+  const m = String(raw ?? "").trim().toLowerCase().match(/^@?([a-z0-9._]{1,30})$/);
+  if (!m) return { status: 400, body: { code: "23514", message: "new row violates check constraint \"competitors_username_check\"" } };
+  if (competitors.some((c) => c.username === m[1])) return { status: 409, body: { code: "23505", message: "duplicate key value" } };
+  if (competitors.length >= 10) return { status: 400, body: { code: "23514", message: "limit reached: competitors allows at most 10 rows per user" } };
+  const c = { id: ++cseq, platform: "instagram", username: m[1], status: "active", last_collected_at: null, created_at: new Date().toISOString() };
+  competitors.push(c);
+  return { status: 201, body: c };
+}
+
 /** PostgREST filters the client sends: col=eq.v, col=neq.v, col=in.(a,b). */
 function where(url, rows) {
   let out = rows;
@@ -324,6 +413,23 @@ http.createServer(async (req, res) => {
     return send(res, 200, single ? rows[0] ?? null : rows);
   }
   if (path === "/rest/v1/jobs") return send(res, 200, where(url, withUser(jobs)));
+  if (path === "/rest/v1/competitors" && req.method === "POST") {
+    const row = JSON.parse((await readBody(req)).toString() || "{}");
+    const r = addCompetitor(Array.isArray(row) ? row[0]?.username : row.username);
+    return send(res, r.status, r.status === 201 ? undefined : r.body);
+  }
+  if (path === "/rest/v1/competitors" && req.method === "DELETE") {
+    const gone = new Set(where(url, withUser(competitors)).map((c) => c.id));
+    competitors = competitors.filter((c) => !gone.has(c.id));
+    return send(res, 204);
+  }
+  if (path === "/rest/v1/competitors") return send(res, 200, where(url, withUser(competitors)));
+  if (path === "/rest/v1/research_runs") {
+    const rows = withUser(runs).slice().reverse();
+    const limit = Number(url.searchParams.get("limit") ?? 0);
+    return send(res, 200, limit ? rows.slice(0, limit) : rows);
+  }
+  if (path === "/rest/v1/videos") return send(res, 200, where(url, videos));
   if (path === "/rest/v1/locations") return send(res, 200, where(url, withUser(locations)));
   if (path === "/storage/v1/object/sign/locations" && req.method === "POST") {
     const { paths = [] } = JSON.parse((await readBody(req)).toString() || "{}");
@@ -384,6 +490,12 @@ http.createServer(async (req, res) => {
       const n = sendScripts(Array.isArray(payload.ids) ? payload.ids : []);
       return n ? send(res, 200, { sent: n }) : send(res, 409, { error: { code: "nothing_to_send", message: "nothing" } });
     }
+    if (action === "research_run") {
+      if (Object.keys(payload).length) return send(res, 400, { error: { code: "invalid", message: "no fields expected" } });
+      const r = startRun();
+      if (r.error) return send(res, 409, { error: { code: r.error, message: r.error } });
+      return send(res, 200, { run: { id: r.run.id, kind: r.run.kind, state: r.run.state }, research: researchView() });
+    }
     if (action === "nutrition_save") {
       const { coaching, ...patch } = payload;
       const r = saveNutrition(patch, coaching);
@@ -437,7 +549,15 @@ http.createServer(async (req, res) => {
     }
     return send(res, 200, todayView());
   }
-  if (path === "/dev/reset") { turns.length = 0; messages.length = 0; ttsQueue.clear(); topics = []; scripts = []; jobs = []; locations = []; photos.clear(); tgSent.length = 0; jobEvents.length = 0; voiceLeft = 360; profile.walkie_mode = false; transcriptNext = "что у меня в руках"; rationPreset("empty"); return send(res, 200, { ok: true }); }
+  if (path === "/dev/research") {
+    competitors = []; videos = []; runs = []; topics = topics.filter((t) => t.source !== "research");
+    if (url.searchParams.get("preset") === "done") {
+      for (const a of RS.MOCK_ACCOUNTS) addCompetitor(a);
+      await startRun(false).done;
+    }
+    return send(res, 200, researchView());
+  }
+  if (path === "/dev/reset") { competitors = []; videos = []; runs = []; turns.length = 0; messages.length = 0; ttsQueue.clear(); topics = []; scripts = []; jobs = []; locations = []; photos.clear(); tgSent.length = 0; jobEvents.length = 0; voiceLeft = 360; profile.walkie_mode = false; transcriptNext = "что у меня в руках"; rationPreset("empty"); return send(res, 200, { ok: true }); }
 
   if (path === "/functions/v1/tts" && req.method === "POST") {
     const { id, warm } = JSON.parse((await readBody(req)).toString() || "{}");
@@ -528,6 +648,19 @@ http.createServer(async (req, res) => {
     } else if (/запомни это место/i.test(text)) {
       if (hasFrame) { saveLocation("кухня у окна", frame); sse(res, "toast", { key: "location_saved", params: { name: "кухня у окна" } }); reply = "Запомнила это место."; }
       else reply = "Включи камеру, тогда запомню.";
+    } else if (/добавь\s+(?:конкурента\s+)?@?[a-z0-9._]+/i.test(text)) {
+      const name = text.match(/@?([a-z0-9._]{1,30})\s*$/i)?.[1] ?? "";
+      const r = addCompetitor(name);
+      sse(res, "scene", { scene: "research", data: { research: researchView() } });
+      reply = r.status === 201 ? `Добавила @${name.toLowerCase()}. Запустить первый разбор?` : r.status === 409 ? "Этот аккаунт уже в списке." : "Не получилось добавить: проверь имя.";
+    } else if (/запусти разбор|разбери конкурентов/i.test(text)) {
+      const r = startRun();
+      sse(res, "scene", { scene: "research", data: { research: researchView() } });
+      reply = r.error === "no_competitors" ? "Сначала добавь хотя бы одного конкурента." : r.error === "running" ? "Разбор уже идёт." : "Разбор пошёл, это займёт несколько минут.";
+    } else if (/залетает|что у конкурентов/i.test(text)) {
+      const v = researchView();
+      sse(res, "scene", { scene: "research", data: { research: v } });
+      reply = v.topics.length ? `Разобрала ${v.count} роликов. Залетают три темы, сценарии готовы.` : "Разбора пока нет: добавь конкурентов и запусти разбор.";
     } else if (/что у нас на сегодня|темы на сегодня/i.test(text)) {
       preface = "Открываю.";
       sse(res, "say", { id: audio ? (() => { const id = randomUUID(); ttsQueue.set(id, preface); return id; })() : null, seq: 0, text: preface });
@@ -543,7 +676,7 @@ http.createServer(async (req, res) => {
     } else {
       const rule = RULES.find(([re]) => re.test(text));
       reply = rule ? rule[2] : "Я на связи. Скажи, что показать: рацион, темы на сегодня или сценарии.";
-      const data = rule?.[1] === "ration" ? { ration: rationView() } : rule?.[1] === "today" ? { today: todayView() } : rule?.[1] === "scripts" ? { scripts: scriptsView() } : {};
+      const data = rule?.[1] === "ration" ? { ration: rationView() } : rule?.[1] === "today" ? { today: todayView() } : rule?.[1] === "scripts" ? { scripts: scriptsView() } : rule?.[1] === "research" ? { research: researchView() } : {};
       if (rule) sse(res, "scene", { scene: rule[1], data });
     }
     let spoken = 0;

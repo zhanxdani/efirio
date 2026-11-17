@@ -7,6 +7,7 @@ import { isAccent } from "../../../types/db";
 import { readStoredAccent } from "../../../shared/lib/accent";
 import { NutritionForm } from "../../ration/forms";
 import { ContentProfileForm } from "../../settings/ContentProfileForm";
+import { CompetitorsForm } from "../../research/ResearchScene";
 import { saveNutrition, useRation } from "../../ration/store";
 
 export function SettingsScene() {
@@ -36,6 +37,10 @@ export function SettingsScene() {
       <div>
         <h2 className="font-semibold mb-3">{t("settings.content")}</h2>
         <ContentProfileForm />
+      </div>
+      <div>
+        <h2 className="font-semibold mb-3">{t("settings.competitors")}</h2>
+        <CompetitorsForm />
       </div>
       <div>
         <h2 className="font-semibold mb-1">{t("settings.voice")}</h2>

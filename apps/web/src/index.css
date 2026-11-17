@@ -204,3 +204,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* teleprompter (SPEC §11.7 `prompter`) */
 .prompter { font-weight: 600; font-size: 32px; line-height: 42px; letter-spacing: -0.01em; }
 @media (max-width: 1023px) { .prompter { font-size: 28px; line-height: 37px; } }
+
+/* research (SPEC F-49, §11.4): the bars grow from the axis, the topics appear one by one after the counter */
+@keyframes bar-in { from { transform: scaleY(0); } }
+.chart-play i { animation: bar-in 450ms ease-out calc(var(--k) * 11ms) both; }
+.topic-in { animation: scene-in-fade 300ms ease-out calc(1350ms + var(--i) * 350ms) both; }
+@media (prefers-reduced-motion: reduce) {
+  .chart-play i, .topic-in { animation: none; }
+}

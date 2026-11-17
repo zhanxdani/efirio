@@ -2,11 +2,12 @@
 import { fail } from "../_shared/cors.ts";
 import { adminClient, userIdFromRequest } from "../_shared/db.ts";
 import { supabaseStore } from "../_shared/store-supabase.ts";
-import { runInBackground, runtimeTg, runtimeWriter } from "../_shared/runtime.ts";
+import { runInBackground, runtimeResearch, runtimeTg, runtimeWriter } from "../_shared/runtime.ts";
 import { handleAppActions } from "./handler.ts";
 
 const writer = runtimeWriter();
 const tg = runtimeTg();
+const research = runtimeResearch();
 
 Deno.serve(async (req) => {
   try {
@@ -17,6 +18,7 @@ Deno.serve(async (req) => {
       writer,
       tg,
       background: runInBackground,
+      research,
     });
   } catch (e) {
     console.error("app-actions", e);

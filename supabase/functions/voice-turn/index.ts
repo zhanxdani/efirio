@@ -7,7 +7,7 @@ import { servicesMode } from "../_shared/env.ts";
 import { createMockStt } from "../_shared/speech.ts";
 import { lazyLiveStt } from "../_shared/speech-live.ts";
 import { supabaseStore } from "../_shared/store-supabase.ts";
-import { runInBackground, runtimeTg, runtimeWriter } from "../_shared/runtime.ts";
+import { runInBackground, runtimeResearch, runtimeTg, runtimeWriter } from "../_shared/runtime.ts";
 import { handleVoiceTurn } from "./handler.ts";
 
 const mock = servicesMode() === "mock";
@@ -15,6 +15,7 @@ const llm = mock ? createMockLlm() : createLiveLlm();
 const stt = mock ? createMockStt() : lazyLiveStt();
 const writer = runtimeWriter();
 const tg = runtimeTg();
+const research = runtimeResearch();
 
 Deno.serve(async (req) => {
   try {
@@ -28,6 +29,7 @@ Deno.serve(async (req) => {
       writer,
       tg,
       background: runInBackground,
+      research,
     });
   } catch (e) {
     console.error("voice-turn", e);

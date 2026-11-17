@@ -45,7 +45,7 @@ Deno.test("401 without a JWT, 403 for blocked users, 405 for GET, unknown and la
   assertEquals((await call(deps, "food_add", {}, "Bearer bad")).status, 401);
   assertEquals((await handleAppActions(new Request("https://x/", { method: "GET" }), deps)).status, 405);
   assertEquals((await call(deps, "rm_rf", {})).status, 400);
-  const later = await call(deps, "research_run", {});
+  const later = await call(deps, "account_delete", {});
   assertEquals([later.status, (await body(later)).error?.code], [501, "not_available"]);
   store.profiles[0]!.status = "blocked";
   assertEquals((await call(deps, "food_add", { name: "x", kcal: 1 })).status, 403);

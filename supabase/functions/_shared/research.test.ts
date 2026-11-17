@@ -1,0 +1,208 @@
+// Stage 4 acceptance (SPEC §15) on fixtures: the first run over 3 test accounts reaches done with three topics
+// and evidence reels; the nightly run takes only new reels; a collector failure gives topics by niche and a
+// message to the owner; the cost of a run is recorded and matches the §10.5 estimate within 30 %.
+import { assert, assertEquals, assertAlmostEquals } from "jsr:@std/assert@1";
+import { createMockWriter } from "./content.ts";
+import {
+  createMockAnalyzer,
+  createMockCollector,
+  createMockTranscriber,
+  firstSeconds,
+  median,
+  MOCK_ACCOUNTS,
+  MOCK_FAILING,
+  MOCK_MISSING,
+  MOCK_PRIVATE,
+  parseApifyItems,
+  perAccount,
+  strongReels,
+} from "./research.ts";
+import { normalizeUsername, researchView, startRun, stepRun } from "./research-service.ts";
+import type { ResearchDeps } from "./research-service.ts";
+import { MemoryStore, RecordingTg } from "./testing.ts";
+
+const NOW = new Date("2026-11-17T21:30:00Z"); // 03:30 in Bishkek
+
+async function setup(accounts: string[] = MOCK_ACCOUNTS) {
+  let now = NOW;
+  const store = new MemoryStore();
+  store.now = () => now;
+  const p = await store.createProfile({
+    id: "u1", telegram_id: 777, tg_username: "aigerim", first_name: "Айгерим", display_name: "Айгерим",
+    is_owner: false, invited_by: null, invite_code: null, locale: "ru",
+  });
+  p.niche = "еда";
+  for (const a of accounts) await store.addCompetitor("u1", a);
+  const tg = new RecordingTg();
+  const background: Promise<unknown>[] = [];
+  const deps: ResearchDeps = {
+    store, collector: createMockCollector(() => now), transcriber: createMockTranscriber(), analyzer: createMockAnalyzer(),
+    writer: createMockWriter(), tg, ownerIds: [1], now: () => now, background: (pr) => void background.push(pr),
+  };
+  const settle = async () => {
+    while (background.length) await background.shift();
+  };
+  /** Steps a run until it ends (each step is one jobs-tick call). */
+  const finish = async (runId: number) => {
+    await settle();
+    for (let i = 0; i < 20; i++) {
+      const r = await store.getRun(runId);
+      if (!r || r.state === "done" || r.state === "failed") return r;
+      await stepRun(deps, runId);
+      await settle();
+    }
+    throw new Error("run did not finish");
+  };
+  return { store, deps, tg, settle, finish, setNow: (iso: string) => (now = new Date(iso)) };
+}
+
+Deno.test("the strong-reel rule (§10.6): at least twice the median of the account, five reels needed", () => {
+  assertEquals(median([1, 3, 2]), 2);
+  assertEquals(median([1, 2, 3, 4]), 2.5);
+  const v = (id: number, username: string, views: number) => ({ id, username, views });
+  const rows = [v(1, "a", 10), v(2, "a", 10), v(3, "a", 10), v(4, "a", 20), v(5, "a", 21), v(6, "b", 100), v(7, "b", 900)];
+  assertEquals([...strongReels(rows)], [4, 5]); // b has only two reels: no median yet
+  assertEquals(perAccount(3, 70), 23);
+});
+
+Deno.test("usernames are normalized and checked (F-44)", () => {
+  assertEquals(normalizeUsername("@Aidana.Vlog"), "aidana.vlog");
+  assertEquals(normalizeUsername("https://www.instagram.com/dana_kz/"), "dana_kz");
+  assertEquals(normalizeUsername("не аккаунт"), null);
+  assertEquals(normalizeUsername("a".repeat(31)), null);
+});
+
+Deno.test("the first run over 3 test accounts reaches done with three topics and evidence reels (§15)", async () => {
+  const { store, deps, finish } = await setup();
+  const r = await startRun(deps, "u1", "first");
+  assert(r.ok);
+  const run = await finish(r.run.id);
+  assertEquals(run!.state, "done");
+  assertEquals(run!.stats!.collected, 30); // 10 per account, the fixture
+  assertEquals(run!.stats!.strong, 6); // two strong reels per account
+  assertEquals(run!.stats!.transcribed, 6);
+  const topics = store.topics.filter((t) => t.source === "research");
+  assertEquals(topics.length, 3);
+  assertEquals(topics.map((t) => t.color), ["a", "b", "c"]);
+  const strongIds = new Set(run!.stats!.analysis_ids);
+  for (const t of topics) {
+    assert((t.evidence_video_ids ?? []).length > 0, t.title);
+    assert(t.evidence_video_ids!.every((id) => strongIds.has(id)), "evidence only from the strong reels");
+  }
+  assertEquals(store.scripts.filter((s) => topics.some((t) => t.id === s.topic_id)).length, 3);
+  assert(store.competitors.every((c) => c.last_collected_at !== null));
+  assert(store.videos.filter((v) => v.transcript).length === 6);
+});
+
+Deno.test("the cost of a run is recorded (apify, transcripts, the batch) and matches the §10.5 estimate within 30 %", async () => {
+  const { store, deps, finish } = await setup();
+  const r = await startRun(deps, "u1", "first");
+  assert(r.ok);
+  await finish(r.run.id);
+  const by = (k: string) => store.usage.filter((u) => u.kind === k);
+  assertEquals(by("apify")[0]!.units.results, 30);
+  assertEquals(by("stt").length, 6);
+  assert(by("stt").every((u) => u.units.research === 1)); // not the blogger's voice (migration 0011)
+  assertEquals(by("llm_research").length, 1);
+  assertEquals(by("llm_research")[0]!.units.batch, 1);
+  const recorded = store.usage.reduce((s, u) => s + u.cost_usd, 0);
+  // §10.5: Apify 2.6 $/1000 results; Scribe 0.0034 $/min; Opus 5.5 4/20 $ per 1M tokens, Batches half price.
+  const estimate = (30 / 1000) * 2.6 + (6 * 30 / 60) * 0.0034 + ((12_000 * 4 + 5_000 * 20) / 1e6) * 0.5;
+  assertAlmostEquals(recorded, estimate, estimate * 0.3);
+  assert(await store.voiceSecondsToday("u1") === 0, "transcripts do not use up the voice limit");
+});
+
+Deno.test("the nightly run takes only new reels (§15)", async () => {
+  const { store, deps, finish, setNow } = await setup();
+  const first = await startRun(deps, "u1", "first");
+  assert(first.ok);
+  await finish(first.run.id);
+  const before = store.videos.length;
+
+  setNow("2026-11-18T21:30:00Z"); // the next night
+  const night = await startRun(deps, "u1", "nightly");
+  assert(night.ok);
+  const run = await finish(night.run.id);
+  assertEquals(run!.state, "done");
+  assertEquals(run!.stats!.new, 6); // two new per account
+  assertEquals(store.videos.length, before + 6);
+  const fresh = new Set(store.videos.slice(before).map((v) => v.id));
+  assert(run!.video_ids.every((id) => fresh.has(id)), "only new reels in this run");
+  assert(store.usage.filter((u) => u.kind === "apify").at(-1)!.units.results === 6);
+});
+
+Deno.test("a collector failure: the run fails, topics by niche («без разбора») and a message to the owner (F-51, §15)", async () => {
+  const { store, deps, tg, finish } = await setup([...MOCK_ACCOUNTS, MOCK_FAILING]);
+  const r = await startRun(deps, "u1", "first");
+  assert(r.ok);
+  const run = await finish(r.run.id);
+  assertEquals(run!.state, "failed");
+  assert(run!.error!.includes("сборщик"));
+  assertEquals(store.topics.map((t) => t.source), ["niche", "niche", "niche"]);
+  assertEquals(tg.sent.length, 1);
+  assertEquals(tg.sent[0]!.chatId, 1);
+  assert(tg.sent[0]!.text.startsWith("Разбор конкурентов не удался (@aigerim)"));
+  assert(!store.usage.some((u) => u.kind === "llm_research"));
+});
+
+Deno.test("missing and closed accounts are marked; the others are collected", async () => {
+  const { store, deps, finish } = await setup([MOCK_ACCOUNTS[0]!, MOCK_MISSING, MOCK_PRIVATE]);
+  const r = await startRun(deps, "u1", "first");
+  assert(r.ok);
+  await finish(r.run.id);
+  const status = Object.fromEntries(store.competitors.map((c) => [c.username, c.status]));
+  assertEquals(status, { [MOCK_ACCOUNTS[0]!]: "active", [MOCK_MISSING]: "not_found", [MOCK_PRIVATE]: "private" });
+  const view = await researchView(store, "u1", "Asia/Bishkek", NOW);
+  assertEquals(view.competitors.filter((c) => c.status !== "active").length, 2);
+});
+
+Deno.test("no run without competitors, only one at a time, none at the cap", async () => {
+  let s = await setup([]);
+  assertEquals((await startRun(s.deps, "u1", "first")) as unknown, { ok: false, code: "no_competitors" });
+  s = await setup();
+  const r = await startRun(s.deps, "u1", "first");
+  assert(r.ok);
+  assertEquals(await startRun(s.deps, "u1", "manual"), { ok: false, code: "running" });
+  s = await setup();
+  s.store.settings.monthly_cap_usd = 0;
+  assertEquals((await startRun(s.deps, "u1", "first")) as unknown, { ok: false, code: "cap_reached" });
+});
+
+Deno.test("the research scene: bars by date, strong ones coloured by the topic they prove (F-49)", async () => {
+  const { store, deps, finish } = await setup();
+  const r = await startRun(deps, "u1", "first");
+  assert(r.ok);
+  await finish(r.run.id);
+  const v = await researchView(store, "u1", "Asia/Bishkek", NOW);
+  assertEquals(v.count, 30);
+  assertEquals(v.strong, 6);
+  assertEquals(v.topics.length, 3);
+  const dates = v.bars.map((b) => b.posted_at ?? "");
+  assertEquals(dates, [...dates].sort());
+  assert(v.bars.filter((b) => b.topic !== null).every((b) => b.strong));
+  assert(v.bars.every((b) => !("video_url" in b))); // no media, no previews (F-49)
+});
+
+Deno.test("Apify items: reels by the owner, error items mark missing and closed accounts, plays before views", () => {
+  const asked = ["aidana.vlog", "nobody_here_404", "closed_account"];
+  const r = parseApifyItems([
+    { shortCode: "C1", ownerUsername: "Aidana.Vlog", url: "https://www.instagram.com/reel/C1/", caption: "утро", timestamp: "2026-11-10T08:00:00.000Z", videoDuration: 31.4, videoPlayCount: 5000, videoViewCount: 10, likesCount: 300, commentsCount: 12, videoUrl: "https://cdn/v.mp4", audioUrl: "https://cdn/a.m4a" },
+    { shortCode: "C1", ownerUsername: "aidana.vlog" }, // a duplicate
+    { shortCode: "C2", ownerUsername: "someone_else" }, // not asked for
+    { inputUrl: "https://www.instagram.com/nobody_here_404/", error: "not_found", errorDescription: "Page not found" },
+    { inputUrl: "closed_account", error: "no_items", errorDescription: "Empty or private data for provided input" },
+  ], asked);
+  assertEquals(r.reels.length, 1);
+  assertEquals(r.reels[0], {
+    external_id: "C1", username: "aidana.vlog", url: "https://www.instagram.com/reel/C1/", caption: "утро",
+    posted_at: "2026-11-10T08:00:00.000Z", duration_sec: 31, views: 5000, likes: 300, comments: 12, video_url: "https://cdn/a.m4a",
+  });
+  assertEquals(r.missing, ["nobody_here_404"]);
+  assertEquals(r.private, ["closed_account"]);
+});
+
+Deno.test("Scribe by URL: only the words of the first 90 seconds are kept (F-47)", () => {
+  const words = [{ text: "Привет", start: 0 }, { text: " ", start: 0.5, type: "spacing" }, { text: "мир", start: 89 }, { text: " конец", start: 95 }];
+  assertEquals(firstSeconds("Привет мир конец", words, 90), "Привет мир");
+  assertEquals(firstSeconds(" весь текст ", undefined, 90), "весь текст");
+});

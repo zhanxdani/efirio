@@ -3,10 +3,15 @@
 // 2. The morning digest by niche (F-50, stage 3): at digest_time, topics of the day are prepared first (a
 //    `topics` job), the digest goes out on the next tick once they exist; once a day.
 // 3. Cleanup: expired tts_queue and login_requests (§9.6.5).
-// TODO(spec): the nightly research run (03:00) and the cap notifications (§9.6.2, §9.6.4) arrive in stages 4–5.
+// 4. Research (stage 4, §9.6.2): one step for every unfinished run; at 03:00–05:00 local a nightly run for each
+//    blogger with active competitors (once a day). The digest waits for today's run and then speaks about it.
+// TODO(spec): the cap notifications (§9.6.4) arrive in stage 5.
 import { fail, json } from "../_shared/cors.ts";
 import type { ScriptWriter } from "../_shared/content.ts";
-import { digestText, QUEUED_STALE_MS, runJob, RUNNING_STALE_MS, startJob } from "../_shared/content-service.ts";
+import { digestText, localMidnightIso, QUEUED_STALE_MS, runJob, RUNNING_STALE_MS, startJob } from "../_shared/content-service.ts";
+import { startRun, stepRun } from "../_shared/research-service.ts";
+import type { ResearchDeps } from "../_shared/research-service.ts";
+import type { Analyzer, Collector, UrlTranscriber } from "../_shared/research.ts";
 import type { ContentCtx } from "../_shared/content-service.ts";
 import { localDay } from "../_shared/ration.ts";
 import type { Store } from "../_shared/store.ts";
@@ -15,6 +20,14 @@ import { TelegramError } from "../_shared/telegram.ts";
 import { timingSafeEqual } from "../_shared/auth.ts";
 
 export const STUCK_PER_TICK = 5;
+export const RUNS_PER_TICK = 10;
+/** A run touched less than this ago has a step in progress (each step claims its run first). */
+const RUN_STALE_MS = 45_000;
+/** How long the digest waits for a night's run that has not ended (a batch can take up to 24 h). */
+const RESEARCH_WAIT_MIN = 60;
+/** The nightly run starts between 03:00 and 05:00 in the blogger's timezone (§9.6.3). */
+export const NIGHT_FROM = "03:00";
+export const NIGHT_TO = "05:00";
 /** The digest goes out within this window after digest_time; later that day it is skipped (no «Доброе утро» at night). */
 export const DIGEST_WINDOW_MIN = 120;
 
@@ -30,6 +43,14 @@ export interface TickDeps {
   background: (p: Promise<unknown>) => void;
   /** Housekeeping the Store does not cover (SQL deletes); optional in tests. */
   cleanup?: () => Promise<void>;
+  /** Competitor research (stage 4). */
+  research?: { collector: Collector; transcriber: UrlTranscriber; analyzer: Analyzer; ownerIds: number[] };
+}
+
+/** «Доброе утро. Ночью разобрала N роликов…» (§13 `digest`). */
+export function digestResearchText(n: number, topics: { title: string }[]): string {
+  const [t1, t2, t3] = topics.map((t) => t.title);
+  return `Доброе утро. Ночью разобрала ${n} роликов. Залетают три темы: ${t1}; ${t2}; ${t3}. Сценарии готовы.`;
 }
 
 /** HH:MM of `now` in the timezone. */
@@ -43,7 +64,25 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
   if (!deps.cronSecret || !timingSafeEqual(secret, deps.cronSecret)) return fail("unauthorized", "bad cron secret", 401);
 
   const now = deps.now();
-  const report = { rerun: 0, digests: 0, topics_started: 0 };
+  const report = { rerun: 0, digests: 0, topics_started: 0, research_steps: 0, research_started: 0 };
+  const rdeps: ResearchDeps | null = deps.research
+    ? { ...deps.research, store: deps.store, writer: deps.writer, tg: deps.tg, now: deps.now, background: deps.background }
+    : null;
+
+  // 4. research: advance every open run by one step, start tonight's runs
+  if (rdeps) {
+    for (const run of await deps.store.openRuns(RUNS_PER_TICK, new Date(now.getTime() - RUN_STALE_MS).toISOString())) {
+      deps.background(stepRun(rdeps, run.id));
+      report.research_steps++;
+    }
+    for (const c of await deps.store.researchCandidates()) {
+      const local = localTime(now, c.timezone);
+      if (local < NIGHT_FROM || local >= NIGHT_TO) continue;
+      if ((await deps.store.runsSince(c.id, localMidnightIso(now, c.timezone))).length) continue;
+      const r = await startRun(rdeps, c.id, "nightly");
+      if (r.ok) report.research_started++;
+    }
+  }
 
   // 1. stuck jobs
   const stuck = await deps.store.stuckJobs(
@@ -67,10 +106,19 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
       await deps.store.markDigestSent(c.id, today); // too late for a morning digest: skip today, no retries
       continue;
     }
-    const topics = await deps.store.topicsForDay(c.id, today);
+    // Today's research run is still going: wait for it up to an hour, then the digest goes by niche (F-51) and
+    // the research topics show up in the app when the run ends.
+    const runs = await deps.store.runsSince(c.id, localMidnightIso(now, c.timezone));
+    const open = runs.some((r) => !["done", "failed"].includes(r.state));
+    if (open && minutes(local) - minutes(at) < RESEARCH_WAIT_MIN) continue;
+    const all = await deps.store.topicsForDay(c.id, today);
+    const research = all.filter((t) => t.source === "research");
+    const topics = research.length >= 3 ? research : all;
     if (topics.length >= 3) {
+      const done = runs.filter((r) => r.state === "done" && !r.stats?.fallback).at(-1);
+      const text = research.length >= 3 ? digestResearchText(done?.stats?.collected ?? done?.video_ids.length ?? 0, research) : digestText(topics);
       try {
-        await deps.tg.sendMessage(c.telegram_id, digestText(topics), {
+        await deps.tg.sendMessage(c.telegram_id, text, {
           inline_keyboard: [[{ text: "Открыть", url: deps.appUrl }]],
         });
       } catch (e) {

@@ -3,7 +3,8 @@
 import type { TFunction } from "i18next";
 import { ApiError, voiceTurn } from "../../shared/lib/api";
 import { supabase } from "../../shared/lib/supabase";
-import { isScene, readContentScene, readRationScene } from "../../types/db";
+import { isScene, readContentScene, readRationScene, readResearchScene } from "../../types/db";
+import { useResearch } from "../research/store";
 import { markShot, useContent } from "../content/store";
 import { useRation } from "../ration/store";
 import { startCamera, useCamera } from "../camera/camera";
@@ -76,6 +77,10 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
             if (ev.data.scene === "ration") {
               const r = readRationScene(ev.data.data);
               if (r) useRation.getState().set(r.ration, r.allowance);
+            }
+            if (ev.data.scene === "research") {
+              const r = readResearchScene(ev.data.data);
+              if (r) useResearch.getState().set(r);
             }
             const content = readContentScene(ev.data.scene, ev.data.data);
             if (content) {

@@ -20,8 +20,9 @@ import type {
 } from "./types.ts";
 
 import type { ContentStore } from "./content-store.ts";
+import type { ResearchStore } from "./research-store.ts";
 
-export interface Store extends ContentStore {
+export interface Store extends ContentStore, ResearchStore {
   getProfileByTelegramId(telegramId: number): Promise<Profile | null>;
   getProfileById(id: string): Promise<Profile | null>;
   createProfile(p: NewProfile): Promise<Profile>;

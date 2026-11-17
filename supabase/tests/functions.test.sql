@@ -60,6 +60,11 @@ insert into messages (user_id, role, text, via) values ('00000000-0000-0000-0000
 set local role service_role;
 select is(voice_seconds_today('00000000-0000-0000-0000-00000000000a'), 60::numeric, 'voice_seconds_today: 40 s of speech + 300 chars / 15 = 60');
 select is(voice_seconds_today('00000000-0000-0000-0000-00000000000b'), 500::numeric, 'voice_seconds_today is per user');
+-- migration 0011: transcribing competitors' reels does not use up the blogger's voice limit
+reset role;
+insert into usage_events (user_id, kind, units, cost_usd) values ('00000000-0000-0000-0000-00000000000a', 'stt', '{"seconds": 90, "research": 1}', 0);
+set local role service_role;
+select is(voice_seconds_today('00000000-0000-0000-0000-00000000000a'), 60::numeric, 'research transcripts are not voice seconds');
 select is(text_messages_today('00000000-0000-0000-0000-00000000000a'), 2, 'text_messages_today counts only today''s typed user messages of A');
 select is((select (value ->> 'stt_per_min')::numeric from app_settings where key = 'prices'), 0.0034, 'STT price is the Scribe v3 one');
 select is(text_messages_today('00000000-0000-0000-0000-00000000000b'), 0, 'text_messages_today is per user');

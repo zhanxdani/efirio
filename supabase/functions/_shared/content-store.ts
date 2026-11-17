@@ -70,13 +70,13 @@ function must<T>(res: { data: T | null; error: { message: string } | null }, wha
 export function supabaseContentStore(db: SupabaseClient): ContentStore {
   return {
     async topicsForDay(userId, day) {
-      const res = await db.from("topics").select("id, day, title, why, color, source, created_at")
+      const res = await db.from("topics").select("id, day, title, why, color, source, evidence_video_ids, created_at")
         .eq("user_id", userId).eq("day", day).order("color");
       return must(res, "topicsForDay") as TopicRow[];
     },
     async insertTopics(userId, rows) {
       const res = await db.from("topics").insert(rows.map((r) => ({ ...r, user_id: userId })))
-        .select("id, day, title, why, color, source, created_at");
+        .select("id, day, title, why, color, source, evidence_video_ids, created_at");
       return must(res, "insertTopics") as TopicRow[];
     },
 

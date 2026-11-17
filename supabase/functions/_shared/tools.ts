@@ -6,6 +6,9 @@ import { locationCards, scriptsView, todayView } from "./content-service.ts";
 import type { ContentCtx } from "./content-service.ts";
 import { CONTENT_TOOL_DEFS, CONTENT_TOOLS, runContentTool } from "./content-tools.ts";
 import { loadView } from "./ration-service.ts";
+import { researchView } from "./research-service.ts";
+import { RESEARCH_TOOL_DEFS, RESEARCH_TOOLS, runResearchTool } from "./research-tools.ts";
+import type { ResearchToolCtx } from "./research-tools.ts";
 import { RATION_TOOL_DEFS, RATION_TOOLS, runRationTool } from "./ration-tools.ts";
 import type { RationToolCtx } from "./ration-tools.ts";
 import type { Risk } from "./safety.ts";
@@ -54,10 +57,10 @@ export const BASE_TOOL_DEFS: ToolDef[] = [
   },
 ];
 
-export const TOOL_DEFS: ToolDef[] = [...BASE_TOOL_DEFS, ...RATION_TOOL_DEFS, ...CONTENT_TOOL_DEFS];
+export const TOOL_DEFS: ToolDef[] = [...BASE_TOOL_DEFS, ...RATION_TOOL_DEFS, ...CONTENT_TOOL_DEFS, ...RESEARCH_TOOL_DEFS];
 
 /** What a tool may touch: the ration (stage 2) and, in a conversation turn, the content (stage 3). */
-export type ToolCtx = RationToolCtx & { content?: ContentCtx };
+export type ToolCtx = RationToolCtx & { content?: ContentCtx; research?: ResearchToolCtx };
 
 export const TAG_MAX = 40;
 
@@ -134,6 +137,10 @@ export function runTool(name: string, input: unknown, state: ToolState): ToolOut
 /** Runs any tool of the conversation model. The ration and content tools and show_scene read the store. */
 export async function executeTool(name: string, input: unknown, state: ToolState, ctx: ToolCtx): Promise<ToolOutcome> {
   if (RATION_TOOLS.has(name)) return await runRationTool(name, input, state, ctx);
+  if (RESEARCH_TOOLS.has(name)) {
+    if (!ctx.research) return { result: `Инструмент ${name} здесь недоступен.`, isError: true, events: [] };
+    return await runResearchTool(name, input, state, ctx.research);
+  }
   if (CONTENT_TOOLS.has(name)) {
     if (!ctx.content) return { result: `Инструмент ${name} здесь недоступен.`, isError: true, events: [] };
     return await runContentTool(name, input, state, ctx.content);
@@ -146,6 +153,10 @@ export async function executeTool(name: string, input: unknown, state: ToolState
     else if (ctx.content && state.sceneShown === "today") data = { today: await todayView(ctx.content) };
     else if (ctx.content && state.sceneShown === "scripts") data = { scripts: await scriptsView(ctx.content) };
     else if (ctx.content && state.sceneShown === "locations") data = { locations: await locationCards(ctx.content) };
+    else if (ctx.research && state.sceneShown === "research") {
+      const p = ctx.research.profile;
+      data = { research: await researchView(ctx.research.deps.store, p.id, p.timezone, ctx.research.deps.now()) };
+    }
     if (data) for (const ev of out.events) if (ev.type === "scene") ev.data.data = data;
   }
   return out;

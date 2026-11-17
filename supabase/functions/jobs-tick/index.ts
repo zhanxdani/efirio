@@ -4,6 +4,7 @@ import { adminClient } from "../_shared/db.ts";
 import { envOpt } from "../_shared/env.ts";
 import { runInBackground, runtimeTg, runtimeWriter } from "../_shared/runtime.ts";
 import { supabaseStore } from "../_shared/store-supabase.ts";
+import { runtimeResearch } from "../_shared/runtime.ts";
 import { handleTick } from "./handler.ts";
 
 const writer = runtimeWriter();
@@ -20,10 +21,13 @@ Deno.serve(async (req) => {
       appUrl: envOpt("APP_URL") ?? "",
       now: () => new Date(),
       background: runInBackground,
+      research: runtimeResearch(),
       cleanup: async () => {
         const now = new Date().toISOString();
         await db.from("tts_queue").delete().lt("expires_at", now);
         await db.from("login_requests").delete().lt("expires_at", new Date(Date.now() - 24 * 3600_000).toISOString());
+        // §10.7: competitors' reels are kept 90 days (numbers and captions only, no media).
+        await db.from("videos").delete().lt("collected_at", new Date(Date.now() - 90 * 86_400_000).toISOString());
       },
     });
   } catch (e) {

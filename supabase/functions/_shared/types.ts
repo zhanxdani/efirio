@@ -189,6 +189,7 @@ export interface TopicRow {
   why: string;
   color: TopicColor;
   source: "research" | "niche";
+  evidence_video_ids?: number[];
   created_at: string;
 }
 
@@ -198,6 +199,8 @@ export interface NewTopic {
   why: string;
   color: TopicColor;
   source: "research" | "niche";
+  /** The reels that show the pattern (F-48), research topics only. */
+  evidence_video_ids?: number[];
 }
 
 export interface Beat {
@@ -265,3 +268,69 @@ export interface DigestCandidate {
   digest_sent_on: string | null;
   niche: string | null;
 }
+
+// --- research (SPEC §8 competitors, videos, research_runs) -----------------------------------------
+
+export type CompetitorStatus = "active" | "not_found" | "private" | "paused";
+
+export interface CompetitorRow {
+  id: number;
+  username: string;
+  status: CompetitorStatus;
+  last_collected_at: string | null;
+}
+
+/** Public metadata of a competitor's reel (shared by everyone, §8 videos). No preview is ever stored (F-49). */
+export interface NewVideo {
+  platform: "instagram";
+  external_id: string;
+  username: string;
+  url: string;
+  caption: string | null;
+  posted_at: string | null;
+  duration_sec: number | null;
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+}
+
+export interface VideoRow extends NewVideo {
+  id: number;
+  transcript: string | null;
+  transcribed_at: string | null;
+}
+
+export type ResearchKind = "first" | "nightly" | "manual";
+export type ResearchState = "queued" | "collecting" | "transcribing" | "analyzing" | "done" | "failed";
+
+export interface ResearchStats {
+  usernames?: string[];
+  collected?: number;
+  new?: number;
+  strong?: number;
+  transcribed?: number;
+  /** Strong reels still to transcribe this run: id and the media URL from the collector (short-lived). */
+  pending?: { video_id: number; url: string }[];
+  /** Strong reels that go to the analysis. */
+  analysis_ids?: number[];
+  missing?: string[];
+  private?: string[];
+  fallback?: boolean;
+}
+
+export interface ResearchRun {
+  id: number;
+  user_id: string;
+  kind: ResearchKind;
+  state: ResearchState;
+  apify_run_id: string | null;
+  batch_id: string | null;
+  video_ids: number[];
+  stats: ResearchStats | null;
+  error: string | null;
+  started_at: string;
+  updated_at: string;
+  finished_at: string | null;
+}
+
+export type RunPatch = Partial<Pick<ResearchRun, "state" | "apify_run_id" | "batch_id" | "video_ids" | "stats" | "error" | "finished_at">>;

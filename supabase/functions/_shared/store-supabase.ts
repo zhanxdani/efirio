@@ -3,6 +3,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import type { Store } from "./store.ts";
 import { supabaseContentStore } from "./content-store.ts";
+import { supabaseResearchStore } from "./research-store.ts";
 import type {
   FoodRow,
   InviteResult,
@@ -37,6 +38,7 @@ function must<T>(res: { data: T | null; error: { message: string } | null }, wha
 export function supabaseStore(db: SupabaseClient): Store {
   return {
     ...supabaseContentStore(db),
+    ...supabaseResearchStore(db),
     async getProfileByTelegramId(telegramId) {
       const res = await db.from("profiles").select(PROFILE_COLUMNS).eq("telegram_id", telegramId).maybeSingle();
       return must(res, "getProfileByTelegramId") as Profile | null;

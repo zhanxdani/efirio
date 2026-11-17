@@ -193,3 +193,53 @@ export function readContentScene(scene: Scene, data: unknown):
   if (scene === "locations" && Array.isArray(data.locations)) return { locations: data.locations as LocationCard[] };
   return null;
 }
+
+// --- research (SPEC §4.9, F-44, F-49): the shapes of the `research` scene ---------------------------------
+
+export type RunState = "queued" | "collecting" | "transcribing" | "analyzing" | "done" | "failed";
+export type CompetitorStatus = "active" | "not_found" | "private" | "paused";
+
+export interface CompetitorLite {
+  username: string;
+  status: CompetitorStatus;
+}
+
+/** One reel of a competitor: numbers, caption and the link to the original; no media (F-49). */
+export interface ResearchBar {
+  id: number;
+  username: string;
+  views: number;
+  likes: number | null;
+  comments: number | null;
+  posted_at: string | null;
+  url: string;
+  caption: string | null;
+  strong: boolean;
+  /** The topic this reel proves (its colour group), or null. */
+  topic: TopicColor | null;
+}
+
+export interface ResearchTopic {
+  id: number;
+  title: string;
+  why: string;
+  color: TopicColor;
+  evidence: number[];
+}
+
+export interface ResearchView {
+  competitors: CompetitorLite[];
+  run: { state: RunState; kind: "first" | "nightly" | "manual"; started_at: string; finished_at: string | null; error: string | null } | null;
+  count: number;
+  strong: number;
+  bars: ResearchBar[];
+  topics: ResearchTopic[];
+}
+
+/** Narrows the `data` of a `scene: research` event. */
+export function readResearchScene(data: unknown): ResearchView | null {
+  if (!isObj(data) || !isObj(data.research)) return null;
+  const r = data.research;
+  if (!Array.isArray(r.competitors) || !Array.isArray(r.bars) || !Array.isArray(r.topics) || typeof r.count !== "number") return null;
+  return r as unknown as ResearchView;
+}

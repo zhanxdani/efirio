@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useRation } from "../ration/store";
 import { refreshContent, useContent } from "../content/store";
 import { usePriv } from "../ration/parts";
+import { useResearch } from "../research/store";
 import { useStage } from "./store";
 import type { Scene } from "../../types/db";
 
@@ -15,6 +16,7 @@ export function NavList({ withValues }: { withValues: boolean }) {
   const ration = useRation((s) => s.view);
   const today = useContent((s) => s.today);
   const scripts = useContent((s) => s.scripts);
+  const research = useResearch((s) => s.view);
   const p = usePriv();
   const value = (s: Scene): string => {
     if (s === "today") return today && today.topics.length ? t("content.nav_topics", { count: today.topics.length }) : t("nav.empty");
@@ -22,6 +24,7 @@ export function NavList({ withValues }: { withValues: boolean }) {
       const ready = scripts?.ready ?? (today ? today.total - today.shot : 0);
       return ready ? t("content.nav_ready", { count: ready }) : t("nav.empty");
     }
+    if (s === "research") return research && research.count ? t("research.nav", { count: research.count }) : t("nav.empty");
     if (s !== "ration" || !ration) return t("nav.empty");
     if (!ration.coaching) return t("ration.nav_neutral");
     if (ration.remaining === null) return t("ration.nav_fill");

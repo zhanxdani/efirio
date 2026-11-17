@@ -42,8 +42,8 @@ export class LlmError extends Error {}
 
 export interface MockRule {
   match: RegExp;
-  /** Tool the mock calls first, then it answers with `reply` once it sees the tool result. */
-  tool?: { name: string; input: unknown };
+  /** Tool the mock calls first, then it answers with `reply` once it sees the tool result. `input` may read the turn. */
+  tool?: { name: string; input: unknown | ((text: string) => unknown) };
   /** Said before the tool call, in the same model round (the short phrase of SPEC N-1 / stage 2). */
   preface?: string;
   reply: string;
@@ -83,6 +83,20 @@ export const DEFAULT_MOCK_SCRIPT: MockRule[] = [
   { match: /начать съёмку|начинаем съёмку|начнём снимать/i, tool: { name: "start_shoot", input: {} }, reply: "Суфлёр открыт, я молчу." },
   { match: /подбери место|подобрать место/i, preface: "Смотрю места.", tool: { name: "get_locations", input: {} }, reply: "Мест пока нет: включи камеру и скажи «запомни это место»." },
   { match: /запомни это место/i, preface: "Запоминаю.", tool: { name: "save_location", input: { name: "кухня у окна" } }, reply: "Запомнила это место." },
+  // research (stage 4)
+  {
+    match: /добавь\s+(?:конкурента\s+)?@?[a-z0-9._]+/i,
+    preface: "Добавляю.",
+    tool: { name: "add_competitor", input: (t: string) => ({ username: t.match(/@?([a-z0-9._]{1,30})\s*$/i)?.[1] ?? "" }) },
+    reply: "Добавила. Запустить первый разбор?",
+  },
+  {
+    match: /убери конкурента\s+@?[a-z0-9._]+/i,
+    tool: { name: "remove_competitor", input: (t: string) => ({ username: t.match(/@?([a-z0-9._]{1,30})\s*$/i)?.[1] ?? "" }) },
+    reply: "Убрала.",
+  },
+  { match: /запусти разбор|разбери конкурентов/i, preface: "Запускаю.", tool: { name: "run_research", input: {} }, reply: "Разбор пошёл, это займёт несколько минут." },
+  { match: /залетает|что у конкурентов/i, tool: { name: "get_research", input: {} }, reply: "Вот что залетает у конкурентов." },
   { match: /что у нас на сегодня|темы на сегодня|план на сегодня/i, preface: "Открываю.", tool: { name: "get_today", input: {} }, reply: "Вот три темы на сегодня, к каждой есть сценарий." },
   { match: /покажи сценари|мои сценари/i, tool: { name: "list_scripts", input: {} }, reply: "Открыла сценарии." },
   { match: /моя ниша|ниша —|ниша:/i, tool: { name: "update_profile", input: { niche: "еда и лайфстайл" } }, reply: "Запомнила нишу." },
@@ -138,7 +152,8 @@ export function createMockLlm(script: MockRule[] = DEFAULT_MOCK_SCRIPT): LlmClie
       if (rule && rule.reply === "" && !rule.tool) return Promise.reject(new LlmError("mock failure"));
 
       if (rule?.tool && !hasToolResultLast(req.messages)) {
-        const block: ToolUseBlock = { type: "tool_use", id: `mock_tool_${++toolSeq}`, name: rule.tool.name, input: rule.tool.input };
+        const input = typeof rule.tool.input === "function" ? (rule.tool.input as (t: string) => unknown)(text) : rule.tool.input;
+        const block: ToolUseBlock = { type: "tool_use", id: `mock_tool_${++toolSeq}`, name: rule.tool.name, input };
         if (rule.preface) {
           onText(rule.preface);
           return Promise.resolve({ content: [{ type: "text", text: rule.preface }, block], stopReason: "tool_use", usage });

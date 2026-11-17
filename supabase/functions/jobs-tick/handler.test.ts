@@ -1,10 +1,12 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { createMockWriter } from "../_shared/content.ts";
+import { createMockAnalyzer, createMockCollector, createMockTranscriber, MOCK_ACCOUNTS } from "../_shared/research.ts";
+import type { Analyzer } from "../_shared/research.ts";
 import { MemoryStore, RecordingTg } from "../_shared/testing.ts";
 import { handleTick, localTime } from "./handler.ts";
 import type { TickDeps } from "./handler.ts";
 
-async function setup(nowIso: string) {
+async function setup(nowIso: string, opts: { research?: boolean; analyzer?: Analyzer } = {}) {
   let now = new Date(nowIso);
   const store = new MemoryStore();
   store.now = () => now;
@@ -18,7 +20,11 @@ async function setup(nowIso: string) {
   const deps: TickDeps = {
     store, writer: createMockWriter(), tg, cronSecret: "s3cret", appUrl: "https://lefiria.vercel.app",
     now: () => now, background: (pr) => void background.push(pr),
+    research: opts.research
+      ? { collector: createMockCollector(() => now), transcriber: createMockTranscriber(), analyzer: opts.analyzer ?? createMockAnalyzer(), ownerIds: [1] }
+      : undefined,
   };
+  if (opts.research) for (const a of MOCK_ACCOUNTS) await store.addCompetitor("u1", a);
   const tick = async () => {
     const res = await handleTick(new Request("https://x/", { method: "POST", headers: { "x-cron-secret": "s3cret" } }), deps);
     while (background.length) await background.shift();
@@ -106,4 +112,63 @@ Deno.test("inside the window (09:00–11:00) the digest is still prepared", asyn
   const r = await (await tick()).json();
   assertEquals(r.topics_started, 1);
   assertEquals(store.jobs.length, 1);
+});
+
+Deno.test("the nightly run starts at 03:00 local, once a night, and steps one state per tick (§9.6.3)", async () => {
+  const { store, tick, setNow } = await setup("2026-11-16T20:50:00Z", { research: true }); // 02:50 in Bishkek
+  assertEquals((await (await tick()).json()).research_started, 0);
+
+  setNow("2026-11-16T21:00:00Z"); // 03:00: the run starts and its first step goes right away
+  assertEquals((await (await tick()).json()).research_started, 1);
+  assertEquals(store.runs.length, 1);
+  assertEquals(store.runs[0]!.kind, "nightly");
+  assertEquals(store.runs[0]!.state, "collecting");
+
+  setNow("2026-11-16T21:00:20Z"); // 20 s later: the run was just touched, no second step and no second run
+  const r = await (await tick()).json();
+  assertEquals([r.research_steps, r.research_started], [0, 0]);
+
+  for (let m = 1; m <= 6 && store.runs[0]!.state !== "done"; m++) {
+    setNow(new Date(Date.parse("2026-11-16T21:00:00Z") + m * 60_000).toISOString());
+    await tick();
+  }
+  assertEquals(store.runs[0]!.state, "done");
+  assertEquals(store.runs.length, 1);
+  assertEquals(store.usage.filter((u) => u.kind === "apify").length, 1, "Apify started once");
+});
+
+Deno.test("the morning digest tells about the night: «Ночью разобрала N роликов. Залетают три темы…» (§13)", async () => {
+  const { store, tg, tick, setNow } = await setup("2026-11-16T21:00:00Z", { research: true });
+  for (let m = 0; m <= 6; m++) {
+    setNow(new Date(Date.parse("2026-11-16T21:00:00Z") + m * 60_000).toISOString());
+    await tick();
+  }
+  assertEquals(store.runs[0]!.state, "done");
+  setNow("2026-11-17T03:01:00Z"); // 09:01: research topics are there, so no niche job, the digest goes at once
+  const r = await (await tick()).json();
+  assertEquals([r.topics_started, r.digests], [0, 1]);
+  assertEquals(store.jobs.length, 0);
+  assertEquals(tg.sent[0]!.text,
+    "Доброе утро. Ночью разобрала 30 роликов. Залетают три темы: Утро за 30 секунд; Один шаг вместо десяти; Результат в начале. Сценарии готовы.");
+});
+
+Deno.test("the digest waits up to an hour for the night's analysis, then goes by niche (F-51)", async () => {
+  const slow: Analyzer = { ...createMockAnalyzer(), poll: () => Promise.resolve("in_progress") };
+  const { store, tg, tick, setNow } = await setup("2026-11-16T21:00:00Z", { research: true, analyzer: slow });
+  for (let m = 0; m <= 6; m++) {
+    setNow(new Date(Date.parse("2026-11-16T21:00:00Z") + m * 60_000).toISOString());
+    await tick();
+  }
+  assertEquals(store.runs[0]!.state, "analyzing");
+  setNow("2026-11-17T03:01:00Z"); // 09:01: the batch has not ended yet
+  await tick();
+  assertEquals(tg.sent.length, 0);
+  assertEquals(store.jobs.length, 0);
+
+  setNow("2026-11-17T04:00:00Z"); // 10:00: an hour later the niche topics are prepared, the digest follows
+  assertEquals((await (await tick()).json()).topics_started, 1);
+  setNow("2026-11-17T04:01:00Z");
+  await tick();
+  assertEquals(tg.sent.length, 1);
+  assert(tg.sent[0]!.text.startsWith("Доброе утро. Три темы на сегодня: "));
 });

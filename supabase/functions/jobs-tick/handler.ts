@@ -15,6 +15,10 @@ import { TelegramError } from "../_shared/telegram.ts";
 import { timingSafeEqual } from "../_shared/auth.ts";
 
 export const STUCK_PER_TICK = 5;
+/** The digest goes out within this window after digest_time; later that day it is skipped (no «Доброе утро» at night). */
+export const DIGEST_WINDOW_MIN = 120;
+
+const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
 export interface TickDeps {
   store: Store;
@@ -56,7 +60,13 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
   for (const c of await deps.store.digestCandidates()) {
     const today = localDay(now, c.timezone);
     if (c.digest_sent_on === today) continue;
-    if (localTime(now, c.timezone) < c.digest_time.slice(0, 5)) continue;
+    const local = localTime(now, c.timezone);
+    const at = c.digest_time.slice(0, 5);
+    if (local < at) continue;
+    if (minutes(local) - minutes(at) > DIGEST_WINDOW_MIN) {
+      await deps.store.markDigestSent(c.id, today); // too late for a morning digest: skip today, no retries
+      continue;
+    }
     const topics = await deps.store.topicsForDay(c.id, today);
     if (topics.length >= 3) {
       try {

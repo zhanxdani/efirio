@@ -30,7 +30,7 @@ export const PHRASES = [
 
 const pct = (xs: number[], p: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(p * xs.length))] ?? 0;
 
-function need(name: string): string {
+export function need(name: string): string {
   const v = Deno.env.get(name);
   if (!v) throw new Error(`env ${name} is not set`);
   return v;
@@ -113,7 +113,7 @@ async function turn(base: string, anon: string, token: string, audio: Uint8Array
 
 /** F-3 device login: auth-start, the owner picks the code in the bot, auth-poll (at most 9 polls a minute: the
  *  auth-* functions allow 10 per minute per IP). */
-async function deviceLogin(base: string, anon: string): Promise<string> {
+export async function deviceLogin(base: string, anon: string): Promise<string> {
   const post = (fn: string, body: unknown) =>
     fetch(`${base}/functions/v1/${fn}`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const start = await post("auth-start", {});

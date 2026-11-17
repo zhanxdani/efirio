@@ -93,3 +93,17 @@ Deno.test("localTime is HH:MM in the blogger's timezone", () => {
   assertEquals(localTime(new Date("2026-11-17T03:05:00Z"), "Asia/Bishkek"), "09:05");
   assertEquals(localTime(new Date("2026-11-17T03:05:00Z"), "Asia/Almaty"), "08:05");
 });
+
+Deno.test("too late for a morning digest (over two hours after digest_time): skipped today, no Opus call, nothing sent", async () => {
+  const { store, tg, tick } = await setup("2026-11-17T15:17:00Z"); // 21:17 in Bishkek, digest at 09:00
+  await tick();
+  assertEquals([store.jobs.length, tg.sent.length], [0, 0]);
+  assertEquals(store.profiles[0]!.digest_sent_on, "2026-11-17");
+});
+
+Deno.test("inside the window (09:00–11:00) the digest is still prepared", async () => {
+  const { store, tick } = await setup("2026-11-17T04:59:00Z"); // 10:59 local
+  const r = await (await tick()).json();
+  assertEquals(r.topics_started, 1);
+  assertEquals(store.jobs.length, 1);
+});

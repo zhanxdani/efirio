@@ -10,7 +10,7 @@ const firstPhrase = t.dyn.PH[0].split(' ');
   <div class="reacts" aria-hidden="true"></div>
   <div class="wrap two">
     <div>
-      <p class="tag seq" style="--d:.1s"><i></i><span>{t.hero.tag}</span></p>
+      <p class="tag seq" style="--d:.1s"><span class="t-orb" aria-hidden="true"><i></i><i></i><i></i></span><span>{t.hero.tag}</span></p>
       <h1 aria-label={t.hero.h1.join(' ')}>
         {lines.map((words, li) => (
           <Fragment>

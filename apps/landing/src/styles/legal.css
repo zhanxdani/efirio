@@ -1,0 +1,32 @@
+/* Страницы /privacy/ и /terms/: те же шрифты и наклейка «efir», что на лендинге, но без неба и анимаций */
+:root{--ink:#1C1530;--ink-2:#3E3557;--fx:#FF3D8B;--on-fx:#1C1530;--disp:"Unbounded",system-ui,sans-serif;--text:"Golos Text",system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100svh;font-family:var(--text);color:var(--ink);background:linear-gradient(180deg,#FFD3E4 0,#FFE9F1 260px,#FFF7EE 640px);-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--fx);outline-offset:3px;border-radius:8px}
+.lg-top{max-width:780px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 20px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.logo{display:inline-flex;align-items:center;min-height:40px;font:800 20px/1 var(--disp);letter-spacing:-.02em;text-decoration:none;white-space:nowrap}
+.efir{display:inline-block;margin:0 .12em 0 .08em;padding:.12em .2em .16em;border-radius:.32em;background:var(--fx);color:var(--on-fx);box-shadow:0 0 0 2px #fff,0 3px 0 2px color-mix(in srgb,var(--fx) 50%,#1C1530);transform:rotate(-4deg)}
+.lg-back{display:inline-flex;align-items:center;gap:4px;height:38px;padding:0 15px 0 9px;border-radius:19px;background:#1C1530;color:#fff;font-weight:600;font-size:14px;text-decoration:none;box-shadow:0 4px 0 #000;transition:transform .12s,box-shadow .12s}
+.lg-back:active{transform:translateY(3px);box-shadow:0 1px 0 #000}
+.lg-back svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.lg-doc{max-width:780px;margin:0 auto;padding:8px 16px 24px}
+.lg-card{background:#fff;border-radius:28px;padding:26px 20px 30px;box-shadow:0 24px 60px -34px rgba(28,21,48,.5)}
+.lg-date{display:inline-block;padding:5px 11px;border-radius:12px;background:#FFE3EE;font-size:12px;font-weight:600;color:#6A4A62}
+/* «конфиденциальности» — длинное слово: на телефоне заголовок мельче, а перенос внутри слова страхует самые узкие экраны */
+.lg-card h1{font:700 clamp(21px,5.6vw,38px)/1.15 var(--disp);letter-spacing:-.02em;margin:14px 0 16px;overflow-wrap:break-word;hyphens:auto}
+.lg-card h2{font:700 18px/1.3 var(--disp);margin:30px 0 10px}
+.lg-card p,.lg-card li{font-size:16px;line-height:1.6;color:var(--ink-2)}
+.lg-card p+p{margin-top:10px}
+.lg-card ul{margin-top:8px;padding-left:22px}
+.lg-card li+li{margin-top:6px}
+.lg-card li::marker{color:var(--fx)}
+.lg-card strong{color:var(--ink)}
+.lg-card a{text-decoration:underline;text-decoration-color:rgba(255,61,139,.5);text-underline-offset:3px}
+.lg-card code{font:600 14px ui-monospace,monospace;background:#F3EEF8;padding:2px 6px;border-radius:6px}
+.lg-foot{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;max-width:780px;margin:0 auto;padding:6px 20px calc(30px + env(safe-area-inset-bottom));font-size:13px;font-weight:600}
+.lg-foot a{text-decoration:underline;text-decoration-color:rgba(28,21,48,.3);text-underline-offset:3px;padding:4px 0}
+@media (min-width:700px){
+  .lg-card{padding:40px 48px 44px}
+  .lg-top{padding-top:22px}
+}

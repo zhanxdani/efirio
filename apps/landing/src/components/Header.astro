@@ -8,8 +8,8 @@ const cur = LANGS.find((l) => l.lang === t.lang) ?? LANGS[0];
 <header id="hdr">
   <nav class="bars" id="bars" aria-label={t.nav.time}></nav>
   <div class="hrow">
-    <a class="logo" href="#hero">Lefiria</a>
-    <span class="clock"><i class="ic" aria-hidden="true"></i><span id="clockt">06:50</span></span>
+    <a class="logo" href="#hero" aria-label="Lefiria">L<span class="efir">efir</span>ia</a>
+    <button class="clock" id="clockBtn" aria-label={t.nav.island} aria-controls="island"><i class="ic" aria-hidden="true"></i><span id="clockt">06:50</span><span class="c-dot" aria-hidden="true"></span></button>
     <div class="lang" id="lang">
       <button id="langBtn" aria-haspopup="true" aria-expanded="false" aria-label={t.nav.lang}>{cur.code}</button>
       <div class="lang-menu">
@@ -19,3 +19,8 @@ const cur = LANGS.find((l) => l.lang === t.lang) ?? LANGS[0];
     <a class="top-cta b3d" href="#pilot">{t.nav.cta}</a>
   </div>
 </header>
+<!-- «островок»: нажатие на время раскрывает фразу от Эфи -->
+<div class="island" id="island" role="status" aria-live="polite">
+  <div class="is-orb" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <div class="is-text"><b>Эфи, <span id="isTime">06:50</span></b><p id="isMsg"></p></div>
+</div>

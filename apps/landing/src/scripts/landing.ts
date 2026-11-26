@@ -181,6 +181,42 @@ export function start(): void {
     try { fly.beginElement(); } catch { /* SMIL недоступен */ }
   });
 
+  /* ---------- «островок» из часов: фраза от Эфи ---------- */
+  const island = q('#island'), clockBtn = q('#clockBtn'), isMsg = q('#isMsg'), isTime = q('#isTime'), clockT = q('#clockt');
+  let isK = Math.floor(Math.random() * T.ISLAND.length), isOpen = false, isTimer = 0;
+  if (!store.get('lf-island')) clockBtn.classList.add('hint');
+  const placeAt = (r: DOMRect): void => {
+    island.style.left = `${r.left}px`; island.style.top = `${r.top}px`;
+    island.style.width = `${r.width}px`; island.style.height = `${r.height}px`; island.style.borderRadius = `${r.height / 2}px`;
+  };
+  const closeIsland = (): void => {
+    if (!isOpen) return;
+    isOpen = false; island.classList.remove('open');
+    placeAt(clockBtn.getBoundingClientRect());
+    setTimeout(() => { if (!isOpen) island.classList.remove('show'); }, 480);
+  };
+  const nextPhrase = (): string => T.ISLAND[isK++ % T.ISLAND.length];
+  const openIsland = (): void => {
+    const r = clockBtn.getBoundingClientRect();
+    isMsg.textContent = nextPhrase(); isTime.textContent = clockT.textContent ?? '';
+    if (!isOpen) { island.classList.remove('open'); placeAt(r); island.classList.add('show'); void island.offsetWidth; }
+    const w = Math.min(innerWidth - 24, 390);
+    island.style.left = `${(innerWidth - w) / 2}px`; island.style.top = `${r.top}px`;
+    island.style.width = `${w}px`; island.style.height = '108px'; island.style.borderRadius = '30px';
+    island.classList.add('open'); isOpen = true;
+    clockBtn.classList.remove('hint'); store.set('lf-island', '1');
+    clearTimeout(isTimer); isTimer = window.setTimeout(closeIsland, 6500);
+  };
+  clockBtn.addEventListener('click', (e) => { e.stopPropagation(); if (isOpen) closeIsland(); else openIsland(); });
+  island.addEventListener('click', (e) => {
+    e.stopPropagation();
+    isMsg.classList.add('out');
+    setTimeout(() => { isMsg.textContent = nextPhrase(); isMsg.classList.remove('out'); }, 200);
+    clearTimeout(isTimer); isTimer = window.setTimeout(closeIsland, 6500);
+  });
+  document.addEventListener('click', closeIsland);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') closeIsland(); });
+
   /* ---------- секции и небо ---------- */
   const SEC: Sec[] = qa('main>section').map((el) => ({
     el, id: el.id, h: Number(el.dataset.h), top: hex(el.dataset.top ?? '#FFFFFF'), bot: hex(el.dataset.bot ?? '#FFFFFF'),
@@ -449,6 +485,22 @@ export function start(): void {
     gsap.ticker.add((time) => l.raf(time * 1000));
     gsap.ticker.lagSmoothing(0);
   }
+
+  /* ---------- «О нас»: окно из подвала; страница под ним не прокручивается ---------- */
+  const about = q<HTMLDialogElement>('#about');
+  const openAbout = (): void => {
+    if (about.open) return;
+    about.showModal(); about.scrollTop = 0;
+    root.classList.add('modal'); lenis?.stop();
+  };
+  about.addEventListener('close', () => { root.classList.remove('modal'); lenis?.start(); });
+  q('#aboutBtn').addEventListener('click', (e) => { e.stopPropagation(); openAbout(); });
+  q('#aboutX').addEventListener('click', () => about.close());
+  /* нажатие мимо окна (по затемнению) закрывает его */
+  about.addEventListener('click', (e) => { if (e.target === about) about.close(); });
+  /* ссылка …/#about открывает окно и при загрузке, и на уже открытой странице */
+  if (location.hash === '#about') openAbout();
+  addEventListener('hashchange', () => { if (location.hash === '#about') openAbout(); });
   SEC.forEach((o) => io.observe(o.el));
   SEC.forEach((o) => {
     const r = o.el.getBoundingClientRect(), vis = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);

@@ -60,6 +60,34 @@ header{position:fixed;z-index:10;top:0;left:0;right:0;padding:calc(6px + env(saf
 .hrow{display:flex;align-items:center;gap:8px}
 .logo{display:inline-flex;align-items:center;min-height:40px;font:800 18px "Unbounded",system-ui,sans-serif;letter-spacing:-.02em;line-height:1;color:var(--ink);white-space:nowrap}
 .clock{margin:0 auto;display:inline-flex;gap:8px;align-items:center;font:700 15px var(--num);font-variant-numeric:tabular-nums;padding:7px 13px 7px 9px;border-radius:18px;background:#fff;color:#1C1530;box-shadow:var(--glow)}
+/* часы — кнопка «островка»: ребро снизу, как у «В пилот», и мягкое свечение цвета Эфи (анимируется только прозрачность) */
+.clock{cursor:pointer;position:relative;--edge:color-mix(in srgb,var(--fx) 55%,#1C1530);box-shadow:0 4px 0 var(--edge),0 10px 22px -10px rgba(var(--fx-rgb),.9);transition:transform .12s,box-shadow .12s}
+.clock::before{content:"";position:absolute;inset:-15px -20px;z-index:-1;border-radius:40px;background:radial-gradient(closest-side,#fff 45%,rgba(var(--fx-rgb),.9) 70%,rgba(var(--fx-rgb),0));filter:blur(4px);opacity:0;animation:glowPulse 2.6s ease-in-out infinite;pointer-events:none}
+.clock:hover::before{animation:none;opacity:.85}
+/* точка-уведомление: «у Эфи для тебя сообщение» */
+.c-dot{position:absolute;right:-4px;top:-4px;width:12px;height:12px;border-radius:50%;background:color-mix(in srgb,var(--fx) 80%,#1C1530);box-shadow:0 0 0 2px #fff}
+.c-dot::after{content:"";position:absolute;inset:0;border-radius:50%;background:inherit;animation:dotPing 2.6s ease-out infinite}
+.clock:active{transform:translateY(3px);box-shadow:0 1px 0 var(--edge),0 4px 10px -6px rgba(var(--fx-rgb),.9)}
+/* пока посетитель ни разу не нажал на время — мягкий пульс-подсказка */
+.clock.hint::after{content:"";position:absolute;inset:-4px;border-radius:22px;border:2px solid var(--fx);opacity:0;animation:hintRing 2.2s ease-out 1.5s 3}
+.logo{transition:transform .2s var(--spring)}
+/* «efir» — наклейка-маркер цвета Эфи: текст в паре с цветом (--on-fx), белая обводка и ребро отделяют её от любого неба, днём и ночью */
+.efir{display:inline-block;background:var(--fx);color:var(--on-fx);transition:background-color .3s,color .3s,transform .35s var(--spring)}
+.logo .efir{margin:0 .12em 0 .08em;padding:.12em .2em .16em;border-radius:.32em;box-shadow:0 0 0 2px #fff,0 3px 0 2px color-mix(in srgb,var(--fx) 50%,#1C1530);transform:rotate(-4deg)}
+.logo:hover .efir,.logo:focus-visible .efir{transform:rotate(3deg) scale(1.08)}
+.logo:active{transform:scale(.94)}
+/* «островок» как на iPhone: растёт из часов в шапке */
+.island{position:fixed;z-index:12;left:0;top:0;width:0;height:0;display:flex;align-items:center;gap:12px;padding:0 16px 0 12px;overflow:hidden;border-radius:20px;background:#0B0A0E;color:#fff;opacity:0;pointer-events:none;box-shadow:0 18px 40px -14px rgba(0,0,0,.55);transition:left .55s var(--spring),top .55s var(--spring),width .55s var(--spring),height .55s var(--spring),border-radius .55s var(--spring),opacity .18s}
+.island.show{opacity:1;pointer-events:auto;cursor:pointer}
+.island .is-orb,.island .is-text{opacity:0;transition:opacity .2s}
+.island.open .is-orb,.island.open .is-text{opacity:1;transition-delay:.22s}
+.is-orb{flex:none;width:46px;height:46px;border-radius:50%;display:flex;gap:3px;align-items:center;justify-content:center;background:radial-gradient(circle,#16131C 0 56%,transparent 58%),conic-gradient(var(--fx2),var(--fx),#7C52FF,#3366FF,var(--fx2))}
+.is-orb i{width:3px;height:18px;border-radius:2px;background:#fff;transform:scaleY(.3);animation:eq .8s ease-in-out infinite}
+.is-orb i:nth-child(2){animation-duration:.6s;animation-delay:-.2s}.is-orb i:nth-child(3){animation-duration:.9s;animation-delay:-.4s}.is-orb i:nth-child(4){animation-duration:.7s;animation-delay:-.1s}
+.is-text{min-width:0}
+.is-text b{display:block;font:700 12px var(--num);color:var(--fx2);font-variant-numeric:tabular-nums}
+.is-text p{font-size:14px;line-height:1.38;margin-top:4px;transition:opacity .2s}
+.is-text p.out{opacity:0}
 .clock .ic{width:18px;height:18px;border-radius:50%;background:#FFC94D;box-shadow:0 0 0 3px rgba(255,201,77,.32);transition:background .6s,box-shadow .6s}
 header.night .clock .ic{background:#EDE8FF;box-shadow:inset -5px -2px 0 #B9ACF3}
 .lang{position:relative}
@@ -81,14 +109,19 @@ section{position:relative;min-height:100svh;padding:132px 20px 76px;display:flex
 .wrap{position:relative;width:100%;max-width:1080px;margin:0 auto;display:grid;gap:32px}
 section:not(.in) *{animation-play-state:paused!important}
 .side.stack{display:grid;gap:12px}
-h1{font:800 clamp(52px,16vw,112px)/.92 var(--disp);letter-spacing:-.035em;margin-top:18px}
+h1{font:800 clamp(46px,14.5vw,112px)/.92 var(--disp);letter-spacing:-.035em;margin-top:20px}
 h2{font:700 clamp(26px,7vw,44px)/1.1 var(--disp);letter-spacing:-.015em;margin-top:14px}
 .lead{font-size:18px;line-height:1.5;color:var(--ink-2);margin-top:14px;max-width:36ch}
-.tag{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:16px;background:rgba(255,255,255,.72);color:#1C1530;font-size:14px;font-weight:600}
-.tag i{width:8px;height:8px;border-radius:50%;background:var(--fx);animation:blink 1.4s infinite}
+/* «ассистент блогера» — наклейка в духе логотипа: маленький шар Эфи вместо мигающей точки и блик, который пробегает по ней */
+.tag{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:10px;padding:6px 16px 6px 6px;border-radius:21px;background:#1C1530;color:#fff;font:700 14px/1.2 var(--disp);letter-spacing:.005em;rotate:-3deg;box-shadow:0 0 0 2px #fff,0 4px 0 2px color-mix(in srgb,var(--fx) 45%,#1C1530)}
+.tag::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.3) 50%,transparent 70%);transform:translateX(-130%);animation:shine 5s ease-in-out 2.2s infinite;pointer-events:none}
+.t-orb{position:relative;flex:none;width:28px;height:28px;border-radius:50%;display:flex;gap:2px;align-items:center;justify-content:center;background:#2A2140}
+.t-orb::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--fx2),var(--fx),#7C52FF,#3366FF,var(--fx2));-webkit-mask:radial-gradient(circle,transparent 54%,#000 58%);mask:radial-gradient(circle,transparent 54%,#000 58%);animation:spin 3.2s linear infinite}
+.t-orb i{width:2.5px;height:12px;border-radius:2px;background:#fff;transform:scaleY(.35);animation:eq .8s ease-in-out infinite}
+.t-orb i:nth-child(2){animation-duration:.6s;animation-delay:-.2s}.t-orb i:nth-child(3){animation-duration:.9s;animation-delay:-.45s}
 .w{display:inline-block;white-space:nowrap}
 .js .ch{display:inline-block;opacity:0;transform:translateY(.5em) rotate(8deg);animation:rise .9s var(--spring) forwards;animation-delay:calc(var(--i)*55ms + .1s)}
-.cue{display:flex;align-items:center;gap:12px;margin-top:30px;font-size:15px;color:var(--ink-2)}
+.cue{display:flex;align-items:center;gap:12px;margin-top:26px;font-size:15px;color:var(--ink-2)}
 .cue i{width:2px;height:44px;background:var(--ink);position:relative;overflow:hidden;opacity:.5}
 .cue i::after{content:"";position:absolute;left:0;right:0;height:14px;background:var(--fx);animation:drop 1.6s ease-in infinite}
 .lift{position:relative;z-index:3}
@@ -360,8 +393,64 @@ h2{font:700 clamp(26px,7vw,44px)/1.1 var(--disp);letter-spacing:-.015em;margin-t
 .btn::after{content:"";position:absolute;top:0;bottom:0;left:0;width:40%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.6),transparent);transform:translateX(-120%);animation:shine 3s 1.4s ease-in-out infinite}
 .small{font-size:14px;color:var(--ink-2);margin-top:12px}
 footer{position:relative;padding:20px 20px calc(30px + env(safe-area-inset-bottom));text-align:center;color:var(--ink-2)}
-.bigmark{display:block;width:100%;font:800 clamp(52px,19vw,220px)/1 "Unbounded",system-ui,sans-serif;letter-spacing:-.045em;color:var(--ink);overflow:hidden;padding:.08em 0;white-space:nowrap}
+.bigmark{display:block;width:100%;font:800 clamp(52px,17vw,200px)/1 "Unbounded",system-ui,sans-serif;letter-spacing:-.045em;color:var(--ink);overflow:hidden;padding:.16em 0 .2em;white-space:nowrap}
+.bigmark .efir{margin:0 .07em 0 .05em;padding:.02em .07em .06em;border-radius:.16em;letter-spacing:-.03em;box-shadow:0 0 0 .035em #fff,0 .06em 0 .035em color-mix(in srgb,var(--fx) 50%,#1C1530);transform:rotate(-2.5deg)}
+.credit{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:14px 18px;max-width:640px;margin:18px auto 6px;padding:14px 16px 18px;border-radius:24px;background:rgba(255,255,255,.72);color:#1C1530;text-align:left}
+/* автор — кнопка: открывает окно «О нас» */
+.cr-open{display:flex;align-items:center;gap:14px;padding:6px 10px 6px 6px;border-radius:22px;text-align:left;color:#1C1530;transition:background-color .2s,transform .15s}
+.cr-open:hover{background:rgba(28,21,48,.06)}
+.cr-open:active{transform:scale(.97)}
+.cr-ava{flex:none;width:56px;height:56px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:linear-gradient(135deg,var(--fx2),var(--fx));font:800 23px var(--disp);color:var(--on-fx);box-shadow:0 0 0 3px #fff}
+.cr-ava img,.ab-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.cr-who small{display:block;font-size:12px;color:#6A6280}
+.cr-who b{display:block;font:700 21px/1.15 var(--disp)}
+.cr-more{display:inline-flex;align-items:center;gap:2px;margin-top:6px;height:26px;padding:0 8px 0 11px;border-radius:13px;background:var(--fx);color:var(--on-fx);font-weight:600;font-size:13px;transition:background-color .3s,color .3s}
+.cr-more svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.cr-open:hover .cr-more svg{transform:translateX(3px)}
+.cr-links{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.cr-links a{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-radius:21px;background:#1C1530;color:#fff;font-weight:600;font-size:14px;--edge:#000}
+.cr-links a.ig{background:linear-gradient(45deg,#F9A13A,#E1306C 45%,#8A3AB9);--edge:#5B2178}
+.cr-links a.tg{background:var(--fx);color:var(--on-fx);--edge:color-mix(in srgb,var(--fx) 62%,#1C1530)}
+.cr-links svg,.ab-links svg{width:18px;height:18px;fill:currentColor}
+
+/* ---------- окно «О нас» ---------- */
+/* снизу на телефоне, по центру на широком экране */
+.about{inset:0;width:100%;max-width:560px;max-height:min(90svh,780px);margin:auto auto 0;padding:0;border:0;border-radius:28px 28px 0 0;background:#FFF8FB;color:#1C1530;overflow:auto;overscroll-behavior:contain;box-shadow:0 -20px 60px -20px rgba(14,10,30,.5)}
+.about::backdrop{background:rgba(14,10,30,.5);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.about[open]{animation:sheetUp .5s var(--out)}
+.about[open]::backdrop{animation:fadeIn .3s ease-out}
+html.modal{overflow:hidden}
+.ab-in{position:relative;padding:26px 20px calc(26px + env(safe-area-inset-bottom))}
+.ab-in::before{content:"";position:absolute;left:50%;top:9px;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:rgba(28,21,48,.16)}
+.ab-x{position:absolute;right:14px;top:14px;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:rgba(28,21,48,.07);transition:background-color .2s}
+.ab-x:hover{background:rgba(28,21,48,.13)}
+.ab-x svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.ab-label{display:inline-block;padding:5px 11px;border-radius:12px;background:var(--fx);color:var(--on-fx);font:700 11px var(--num);letter-spacing:.06em;text-transform:uppercase}
+.about h2{font-size:clamp(24px,6.4vw,32px);margin-top:12px;padding-right:44px}
+.ab-lead{margin-top:10px;font-size:16px;line-height:1.5;color:#4E4566}
+.ab-people{display:grid;gap:12px;margin-top:22px}
+.ab-card{display:flex;gap:16px;align-items:flex-start;padding:14px;border-radius:24px;background:#fff;box-shadow:0 14px 30px -20px rgba(28,21,48,.45)}
+/* место под фото 4:5; пока фото нет — первая буква имени */
+.ab-photo{flex:none;width:104px;aspect-ratio:4/5;border-radius:18px;overflow:hidden;display:grid;place-items:center;background:linear-gradient(150deg,var(--fx2),var(--fx));color:var(--on-fx);font:800 44px var(--disp)}
+.ab-text{min-width:0;padding-top:4px}
+.ab-text small{display:block;font-size:12px;font-weight:600;color:#6A6280}
+.ab-text h3{font:700 22px/1.15 var(--disp);margin-top:2px}
+.ab-text p{font-size:15px;line-height:1.45;margin-top:6px;color:#3E3557}
+.ab-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ab-links a{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 13px;border-radius:18px;background:#1C1530;color:#fff;font-weight:600;font-size:13px;--edge:#000}
+.ab-links a.ig{background:linear-gradient(45deg,#F9A13A,#E1306C 45%,#8A3AB9);--edge:#5B2178}
+.ab-links svg{width:16px;height:16px}
+@media (min-width:700px){
+  .about{margin:auto;border-radius:28px;max-height:min(88vh,780px)}
+  .about[open]{animation:pop .35s var(--out)}
+  .ab-in{padding:30px 28px 28px}
+  .ab-in::before{display:none}
+  .ab-photo{width:120px}
+}
 footer p{font-size:13px;line-height:1.5;margin-top:10px}
+.legal{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;margin-top:16px;font-size:13px;font-weight:600}
+.legal a{color:var(--ink);text-decoration:underline;text-decoration-color:rgba(28,21,48,.3);text-underline-offset:3px;padding:4px 0}
+.legal a:hover{text-decoration-color:currentColor}
 
 /* ---------- анимации ---------- */
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -412,8 +501,18 @@ footer p{font-size:13px;line-height:1.5;margin-top:10px}
 @keyframes flashShot{0%{opacity:.85}100%{opacity:0}}
 @keyframes clapIn{0%{opacity:0;transform:translate(-50%,-160%)}14%{opacity:1;transform:translate(-50%,0)}62%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-160%)}}
 @keyframes clapArm{0%,30%{transform:rotate(-24deg)}40%,100%{transform:rotate(0)}}
+@keyframes sheetUp{from{transform:translateY(100%)}to{transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes dotPing{0%{opacity:.8;transform:scale(1)}70%,100%{opacity:0;transform:scale(2.6)}}
+@keyframes glowPulse{0%,100%{opacity:.2;transform:scale(.92)}50%{opacity:1;transform:scale(1.04)}}
+@keyframes shine{0%{transform:translateX(-130%)}35%,100%{transform:translateX(130%)}}
+@keyframes hintRing{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(1.35)}}
 @keyframes foodIn{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
 
+@media (max-width:899px){
+  #hero{padding-top:110px}
+  #hero .wrap{gap:26px}
+}
 @media (min-width:900px){
   header{padding:10px 32px 24px}
   .hrow{gap:12px}

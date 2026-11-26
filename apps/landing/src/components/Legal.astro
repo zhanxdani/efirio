@@ -1,0 +1,38 @@
+---
+// Оформление страниц /privacy/ и /terms/: тексты лежат рядом в src/pages/*.md, их можно править как обычный текст.
+import '@fontsource/golos-text/400.css';
+import '@fontsource/golos-text/600.css';
+import '@fontsource/unbounded/700.css';
+import '@fontsource/unbounded/800.css';
+import '../styles/legal.css';
+interface Props { frontmatter: { title: string; description: string; updated: string } }
+const { frontmatter: fm } = Astro.props;
+---
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#FFE3EE" />
+  <title>{fm.title} — Lefiria</title>
+  <meta name="description" content={fm.description} />
+</head>
+<body>
+  <header class="lg-top">
+    <a class="logo" href="/" aria-label="Lefiria">L<span class="efir">efir</span>ia</a>
+    <a class="lg-back" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>На главную</a>
+  </header>
+  <main class="lg-doc">
+    <article class="lg-card">
+      <p class="lg-date">Редакция от {fm.updated}</p>
+      <h1>{fm.title}</h1>
+      <slot />
+    </article>
+  </main>
+  <footer class="lg-foot">
+    <a href="/privacy/">Политика конфиденциальности</a>
+    <a href="/terms/">Пользовательское соглашение</a>
+    <a href="https://t.me/mlrdzd" target="_blank" rel="noopener">Telegram: поддержка</a>
+  </footer>
+</body>
+</html>

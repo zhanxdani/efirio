@@ -4,6 +4,8 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import type { Dyn, Stage } from '../i18n/types';
 
 gsap.registerPlugin(ScrollTrigger);
+/* на телефоне панель браузера прячется при прокрутке: такие «ресайзы» ScrollTrigger пропускает */
+ScrollTrigger.config({ ignoreMobileResize: true });
 
 type RGB = [number, number, number];
 interface Sec { el: HTMLElement; id: string; h: number; top: RGB; bot: RGB; n: number; r: number; au: number; tok: number; y0: number; hh: number }
@@ -244,12 +246,14 @@ export function start(): void {
   const skyEl = q('#sky'), hdr = q('#hdr'), aurora = q('#aurora');
   let lastAu = -1, lastR = -1, lastN = -1, lastSx = 9, lastSh = 9;
   const meta = q<HTMLMetaElement>('meta[name=theme-color]');
-  let A: number[] = [], queued = false, lastSky = '', lastNight: boolean | null = null, lastClock = '';
+  let A: number[] = [], queued = false, lastSky = '', lastNight: boolean | null = null, lastClock = '', lastSi = -1;
+  /* высота экрана меняется, когда Safari прячет панель с адресом; для расчётов берём устойчивую, обновляем только при смене ширины */
+  let VH = innerHeight, lastW = innerWidth;
   const arc = (f: number, W: number, H: number): [number, number] => [W * (0.1 + 0.8 * f), H * 0.9 - Math.sin(Math.PI * clamp(f)) * H * 0.6 + Math.max(-f, f - 1, 0) * H * 2.5];
   function req(): void { if (!queued) { queued = true; requestAnimationFrame(frame); } }
   function frame(): void {
     queued = false;
-    const y = scrollY, W = innerWidth, H = innerHeight;
+    const y = scrollY, W = innerWidth, H = VH;
     let i = 0;
     while (i < A.length - 2 && y >= A[i + 1]) i++;
     const tt = clamp((y - A[i]) / (A[i + 1] - A[i])), e = sm(clamp((tt - 0.3) / 0.4));
@@ -261,8 +265,10 @@ export function start(): void {
       skyEl.style.background = `linear-gradient(180deg,${top},${bot})`;
       hdr.style.background = `linear-gradient(180deg,${top} 64%,rgba(0,0,0,0))`;
       document.body.style.backgroundColor = bot;
-      meta.content = top;
     }
+    /* цвет панели браузера меняем только при смене экрана, а не на каждом кадре: так панель Safari не дёргается */
+    const si = tt < 0.5 ? i : i + 1;
+    if (si !== lastSi) { lastSi = si; meta.content = toHex(SEC[si].top); }
     const n = a.n + (b.n - a.n) * e, r = a.r + (b.r - a.r) * e, au = a.au + (b.au - a.au) * e;
     if (Math.abs(n - lastN) > 0.002) {
       lastN = n;
@@ -434,7 +440,7 @@ export function start(): void {
   function roadFrame(): void {
     if (!rDone || !rGlow || !comet) return;
     const r = road.getBoundingClientRect();
-    const k = RM ? 9 : (innerHeight * 0.62 - r.top - TOP) / STEP;
+    const k = RM ? 9 : (VH * 0.62 - r.top - TOP) / STEP;
     if (lastK !== null && Math.abs(k - lastK) < 0.004) return;
     lastK = k;
     const kk = clamp(k, 0, 4), i = Math.min(3, Math.floor(kk)), len = Ls[i] + (Ls[i + 1] - Ls[i]) * (kk - i);
@@ -470,9 +476,10 @@ export function start(): void {
     });
   };
   const measure = (): void => {
+    VH = innerHeight; lastW = innerWidth;
     fitReels();
     SEC.forEach((o) => { o.y0 = o.el.offsetTop; o.hh = o.el.offsetHeight; });
-    A = SEC.map((o) => o.y0 + o.hh / 2 - innerHeight / 2);
+    A = SEC.map((o) => o.y0 + o.hh / 2 - VH / 2);
     qa('.reacts').forEach((b) => b.style.setProperty('--rise', `${(b.parentElement?.offsetHeight ?? innerHeight) + 120}px`));
     sun.style.setProperty('--sz', `${innerWidth >= 900 ? 170 : 116}px`);
     drawRoad(); lastK = null; req();
@@ -507,7 +514,12 @@ export function start(): void {
     if (vis >= Math.min(r.height, innerHeight) * 0.25) { o.el.classList.add('in'); o.tok++; enter(o); }
   });
   addEventListener('scroll', req, { passive: true });
-  addEventListener('resize', () => { roadW = 0; measure(); });
+  /* пересчитываем сайт только если реально сменилась ширина или высота сильно (поворот, окно на компьютере).
+     Прятанье панели Safari при прокрутке (~50–100 px по высоте) больше не перестраивает дорогу и триггеры: из-за этого сайт запинался */
+  addEventListener('resize', () => {
+    if (innerWidth === lastW && Math.abs(innerHeight - VH) < 160) { req(); return; }
+    roadW = 0; measure();
+  });
   addEventListener('load', measure);
   void document.fonts.ready.then(measure);
   measure();

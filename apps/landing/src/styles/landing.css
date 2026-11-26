@@ -21,11 +21,12 @@ a{color:inherit;text-decoration:none}
 :focus-visible{outline:2px solid var(--fx);outline-offset:3px;border-radius:10px}
 
 /* ---------- небо ---------- */
-/* Небо красит скрипт прямо в элементы (без переменных на :root): так не пересчитываются стили всей страницы на каждом кадре */
-.sky{position:fixed;inset:0;z-index:-7;background:linear-gradient(180deg,#FFB0C8,#FFDCA3)}
+/* Фоновые слои фиксированной высоты (lvh): когда Safari прячет панель, они не меняют размер и не перерисовываются.
+   Небо красит скрипт прямо в элементы (без переменных на :root): так не пересчитываются стили всей страницы на каждом кадре */
+.sky{position:fixed;top:0;left:0;right:0;height:100vh;height:100lvh;z-index:-7;background:linear-gradient(180deg,#FFB0C8,#FFDCA3)}
 /* Северное сияние: один фиксированный слой на всё ночное небо, без шва между экранами */
-.aurora{position:fixed;inset:-18%;z-index:-6;pointer-events:none;opacity:0;will-change:transform;background:radial-gradient(32% 22% at 24% 30%,rgba(18,184,134,.42),transparent 70%),radial-gradient(36% 24% at 74% 22%,rgba(var(--fx-rgb),.36),transparent 70%),radial-gradient(42% 28% at 56% 66%,rgba(124,82,255,.46),transparent 70%),radial-gradient(28% 20% at 16% 78%,rgba(51,102,255,.34),transparent 70%);animation:aurora 18s ease-in-out infinite alternate}
-.stars{position:fixed;inset:0;z-index:-5;opacity:0;pointer-events:none}
+.aurora{position:fixed;top:-18vh;left:-18%;right:-18%;height:136vh;height:136lvh;z-index:-6;pointer-events:none;opacity:0;will-change:transform;background:radial-gradient(32% 22% at 24% 30%,rgba(18,184,134,.42),transparent 70%),radial-gradient(36% 24% at 74% 22%,rgba(var(--fx-rgb),.36),transparent 70%),radial-gradient(42% 28% at 56% 66%,rgba(124,82,255,.46),transparent 70%),radial-gradient(28% 20% at 16% 78%,rgba(51,102,255,.34),transparent 70%);animation:aurora 18s ease-in-out infinite alternate}
+.stars{position:fixed;top:0;left:0;right:0;height:100vh;height:100lvh;z-index:-5;opacity:0;pointer-events:none}
 .stars .sl{position:absolute;left:0;top:0;width:2px;height:2px;border-radius:50%}
 .stars .sl:nth-child(2){animation:twinkle 2.3s ease-in-out infinite alternate}
 .stars .sl:nth-child(3){animation:twinkle 3.6s ease-in-out -1.2s infinite alternate}
@@ -42,12 +43,12 @@ a{color:inherit;text-decoration:none}
 .sun,.moon{position:fixed;left:0;top:0;z-index:-3;border-radius:50%;pointer-events:none;will-change:transform}
 .sun{--sz:116px;width:var(--sz);height:var(--sz);margin:calc(var(--sz)/-2) 0 0 calc(var(--sz)/-2);background:radial-gradient(circle at 42% 38%,#FFFBE6 0 22%,var(--sun-c,#FFD45C) 68%);box-shadow:0 0 0 16px rgba(255,220,120,.22),0 0 0 40px rgba(255,220,120,.12),0 0 110px 30px rgba(255,180,80,.4)}
 .moon{width:70px;height:70px;margin:-35px 0 0 -35px;opacity:.9;background:radial-gradient(circle at 34% 40%,#E2DAFA 0 9%,transparent 10%),radial-gradient(circle at 64% 62%,#E2DAFA 0 12%,transparent 13%),radial-gradient(circle at 60% 27%,#E2DAFA 0 6%,transparent 7%),#F7F4FF;box-shadow:0 0 0 14px rgba(220,210,255,.08),0 0 70px 14px rgba(190,170,255,.35)}
-.clouds{position:fixed;inset:0;z-index:-2;pointer-events:none}
+.clouds{position:fixed;top:0;left:0;right:0;height:100vh;height:100lvh;z-index:-2;pointer-events:none}
 .cloud{position:absolute;left:0;width:var(--w);height:calc(var(--w)*.32);border-radius:999px;background:#fff;animation:drift var(--d) linear infinite;animation-delay:var(--dl)}
 .cloud::before,.cloud::after{content:"";position:absolute;background:#fff;border-radius:50%}
 .cloud::before{width:46%;height:150%;left:16%;bottom:24%}
 .cloud::after{width:34%;height:115%;right:15%;bottom:28%}
-.grain{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.07;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.grain{position:fixed;top:0;left:0;right:0;height:100vh;height:100lvh;z-index:-1;pointer-events:none;opacity:.07;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
 .clouds.off *{animation-play-state:paused}
 
 /* ---------- шапка ---------- */

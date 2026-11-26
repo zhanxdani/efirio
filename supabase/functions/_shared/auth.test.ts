@@ -1,17 +1,6 @@
 // deno test --allow-env supabase/functions/_shared/
 import { assert, assertEquals, assertNotEquals } from "jsr:@std/assert@1";
-import {
-  codeChoices,
-  derivePassword,
-  describeUserAgent,
-  emailFor,
-  isInviteCode,
-  parseOwnerIds,
-  randomId,
-  randomMatchCode,
-  sha256Hex,
-  timingSafeEqual,
-} from "./auth.ts";
+import { codeChoices, derivePassword, describeUserAgent, emailFor, isInviteCode, parseOwnerIds, randomId, randomMatchCode, sha256Hex, timingSafeEqual, newInviteCode, normalizeTypedCode, prettyCode } from "./auth.ts";
 
 Deno.test("password is deterministic per user and depends on the pepper and the id", async () => {
   assertEquals(await derivePassword("p", 42), await derivePassword("p", 42));
@@ -88,4 +77,19 @@ Deno.test("invite code format: 8 chars from A-Z and 2-9", () => {
   assert(!isInviteCode("abcdefgh"));
   assert(!isInviteCode("ABCDEFG1")); // 1 is not allowed
   assert(!isInviteCode("ABCDEFGHJ"));
+});
+
+Deno.test("invite codes: 6 chars without I/O, old 8-char codes, typed input, pretty form (SPEC F-1, F-7a)", () => {
+  assert(isInviteCode("K7MP3Q"));
+  assert(isInviteCode("ABCDEFGH"));
+  assert(!isInviteCode("KIMP3Q"), "no I in new codes");
+  assert(!isInviteCode("K0MP3Q"), "no 0");
+  assert(!isInviteCode("k7mp3q"));
+  for (let i = 0; i < 200; i++) assert(/^[A-HJ-NP-Z2-9]{6}$/.test(newInviteCode()));
+  assertEquals(normalizeTypedCode(" k7m-p3q "), "K7MP3Q");
+  assertEquals(normalizeTypedCode("K7M P3Q"), "K7MP3Q");
+  assertEquals(normalizeTypedCode("привет"), null);
+  assertEquals(normalizeTypedCode("@aigerim.blog"), null);
+  assertEquals(prettyCode("K7MP3Q"), "K7M-P3Q");
+  assertEquals(prettyCode("ABCDEFGH"), "ABCDEFGH");
 });

@@ -64,6 +64,28 @@ export interface NewLoginRequest {
   expires_at: string;
 }
 
+export interface NewInvite {
+  code: string;
+  created_by: string | null;
+  max_uses: number;
+  expires_at: string | null;
+  note: string | null;
+}
+
+export type RequestStatus = "asked" | "pending" | "approved" | "rejected";
+
+/** Заявка в демо (SPEC F-7b). */
+export interface AccessRequest {
+  id: string;
+  telegram_id: number;
+  tg_username: string | null;
+  first_name: string | null;
+  about: string | null;
+  status: RequestStatus;
+  invite_code: string | null;
+  created_at: string;
+}
+
 export type InviteResult =
   | { result: "ok"; created_by: string | null }
   | { result: "not_found" | "expired" | "used_up" };

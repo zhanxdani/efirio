@@ -5,8 +5,10 @@ import type { Store } from "./store.ts";
 import { supabaseContentStore } from "./content-store.ts";
 import { supabaseResearchStore } from "./research-store.ts";
 import type {
+  AccessRequest,
   FoodRow,
   InviteResult,
+  NewInvite,
   LoginRequest,
   LoginStatus,
   MessageRow,
@@ -28,6 +30,7 @@ const PROFILE_COLUMNS =
   "id, telegram_id, tg_username, first_name, display_name, assistant_name, voice_key, tone, accent, niche, blog_tone, ig_username, timezone, digest_time, digest_sent_on, notifications, is_owner, status, bot_blocked";
 const NUTRITION_COLUMNS = "sex, birth_year, height_cm, weight_kg, activity, goal_weight_kg, goal_date, daily_kcal, coaching";
 const FOOD_COLUMNS = "id, name, qty, unit, kcal, source, created_at";
+const REQUEST_COLUMNS = "id, telegram_id, tg_username, first_name, about, status, invite_code, created_at";
 const LOGIN_COLUMNS = "id, kind, public_id, secret_hash, match_code, user_agent, telegram_id, status, expires_at";
 
 function must<T>(res: { data: T | null; error: { message: string } | null }, what: string): T {
@@ -63,6 +66,39 @@ export function supabaseStore(db: SupabaseClient): Store {
     async refundInvite(code) {
       const { data } = await db.from("invites").select("used_count").eq("code", code).maybeSingle();
       if (data && data.used_count > 0) await db.from("invites").update({ used_count: data.used_count - 1 }).eq("code", code);
+    },
+    async createInvite(i: NewInvite) {
+      must(await db.from("invites").insert(i), "createInvite");
+    },
+    async bindInvite(code, profileId) {
+      must(await db.from("invites").update({ used_by: profileId, used_at: new Date().toISOString() }).eq("code", code).is("used_by", null), "bindInvite");
+    },
+
+    async openRequest(telegramId) {
+      const res = await db.from("access_requests").select(REQUEST_COLUMNS).eq("telegram_id", telegramId).in("status", ["asked", "pending"]).maybeSingle();
+      return must(res, "openRequest") as AccessRequest | null;
+    },
+    async getRequest(id) {
+      const res = await db.from("access_requests").select(REQUEST_COLUMNS).eq("id", id).maybeSingle();
+      return must(res, "getRequest") as AccessRequest | null;
+    },
+    async pendingRequests(limit) {
+      const res = await db.from("access_requests").select(REQUEST_COLUMNS).eq("status", "pending").order("created_at").limit(limit);
+      return (must(res, "pendingRequests") ?? []) as AccessRequest[];
+    },
+    async createRequest(r) {
+      const res = await db.from("access_requests").insert(r).select(REQUEST_COLUMNS).single();
+      return must(res, "createRequest") as AccessRequest;
+    },
+    async submitRequest(id, about) {
+      const res = await db.from("access_requests").update({ about, status: "pending" }).eq("id", id).eq("status", "asked").select(REQUEST_COLUMNS).maybeSingle();
+      return must(res, "submitRequest") as AccessRequest | null;
+    },
+    async decideRequest(id, status, decidedBy, inviteCode) {
+      const res = await db.from("access_requests")
+        .update({ status, decided_by: decidedBy, decided_at: new Date().toISOString(), invite_code: inviteCode })
+        .eq("id", id).eq("status", "pending").select(REQUEST_COLUMNS).maybeSingle();
+      return must(res, "decideRequest") as AccessRequest | null;
     },
 
     async createLoginRequest(r: NewLoginRequest) {

@@ -18,8 +18,10 @@ import type {
   NewTopic,
   ScriptRow,
   TopicRow,
+  AccessRequest,
   FoodRow,
   InviteResult,
+  NewInvite,
   LoginRequest,
   LoginStatus,
   MessageRow,
@@ -66,11 +68,14 @@ interface Invite {
   max_uses: number;
   used_count: number;
   expires_at: string | null;
+  note?: string | null;
+  used_by?: string | null;
 }
 
 export class MemoryStore implements Store {
   profiles: Profile[] = [];
   invites: Invite[] = [];
+  requests: (AccessRequest & { decided_by?: number })[] = [];
   logins: LoginRequest[] = [];
   usage: (UsageEvent & { created_at: string })[] = [];
   messages: (NewMessage & { id: number; created_at: string })[] = [];
@@ -144,6 +149,49 @@ export class MemoryStore implements Store {
     const inv = this.invites.find((i) => i.code === code);
     if (inv && inv.used_count > 0) inv.used_count--;
     return Promise.resolve();
+  }
+  createInvite(i: NewInvite) {
+    if (this.invites.some((x) => x.code === i.code)) return Promise.reject(new Error("duplicate code"));
+    this.invites.push({ ...i, used_count: 0, used_by: null });
+    return Promise.resolve();
+  }
+  bindInvite(code: string, profileId: string) {
+    const inv = this.invites.find((i) => i.code === code);
+    if (inv && !inv.used_by) inv.used_by = profileId;
+    return Promise.resolve();
+  }
+
+  openRequest(telegramId: number) {
+    return Promise.resolve(this.requests.find((r) => r.telegram_id === telegramId && (r.status === "asked" || r.status === "pending")) ?? null);
+  }
+  getRequest(id: string) {
+    return Promise.resolve(this.requests.find((r) => r.id === id) ?? null);
+  }
+  pendingRequests(limit: number) {
+    return Promise.resolve(this.requests.filter((r) => r.status === "pending").slice(0, limit));
+  }
+  createRequest(r: { telegram_id: number; tg_username: string | null; first_name: string | null }) {
+    if (this.requests.some((x) => x.telegram_id === r.telegram_id && (x.status === "asked" || x.status === "pending"))) {
+      return Promise.reject(new Error("one open request per person"));
+    }
+    const row: AccessRequest = { id: `rq_${++this.seq}`, about: null, status: "asked", invite_code: null, created_at: this.now().toISOString(), ...r };
+    this.requests.push(row);
+    return Promise.resolve(row);
+  }
+  submitRequest(id: string, about: string) {
+    const r = this.requests.find((x) => x.id === id && x.status === "asked");
+    if (!r) return Promise.resolve(null);
+    r.about = about;
+    r.status = "pending";
+    return Promise.resolve(r);
+  }
+  decideRequest(id: string, status: "approved" | "rejected", decidedBy: number, inviteCode: string | null) {
+    const r = this.requests.find((x) => x.id === id && x.status === "pending");
+    if (!r) return Promise.resolve(null);
+    r.status = status;
+    r.decided_by = decidedBy;
+    r.invite_code = inviteCode;
+    return Promise.resolve(r);
   }
 
   createLoginRequest(r: NewLoginRequest): Promise<LoginRequest> {

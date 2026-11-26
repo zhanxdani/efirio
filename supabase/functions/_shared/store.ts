@@ -1,8 +1,10 @@
 // Data access used by the functions. The Supabase-backed implementation is in store-supabase.ts; tests use
 // the in-memory one in testing.ts, so the logic runs without a database (Docker is not available on the dev Mac).
 import type {
+  AccessRequest,
   FoodRow,
   InviteResult,
+  NewInvite,
   LoginRequest,
   LoginStatus,
   MessageRow,
@@ -30,6 +32,19 @@ export interface Store extends ContentStore, ResearchStore {
 
   redeemInvite(code: string): Promise<InviteResult>;
   refundInvite(code: string): Promise<void>;
+  createInvite(i: NewInvite): Promise<void>;
+  /** Привязывает код к аккаунту, который по нему вошёл (SPEC F-1). */
+  bindInvite(code: string, profileId: string): Promise<void>;
+
+  // Заявки в демо (SPEC F-7b).
+  openRequest(telegramId: number): Promise<AccessRequest | null>;
+  getRequest(id: string): Promise<AccessRequest | null>;
+  pendingRequests(limit: number): Promise<AccessRequest[]>;
+  createRequest(r: { telegram_id: number; tg_username: string | null; first_name: string | null }): Promise<AccessRequest>;
+  /** asked → pending с текстом; null, если открытой заявки в статусе asked нет. */
+  submitRequest(id: string, about: string): Promise<AccessRequest | null>;
+  /** pending → approved/rejected одной командой; null, если заявку уже решили. */
+  decideRequest(id: string, status: "approved" | "rejected", decidedBy: number, inviteCode: string | null): Promise<AccessRequest | null>;
 
   createLoginRequest(r: NewLoginRequest): Promise<LoginRequest>;
   findLoginByPublicId(publicId: string): Promise<LoginRequest | null>;

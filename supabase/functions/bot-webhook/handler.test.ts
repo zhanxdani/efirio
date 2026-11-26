@@ -12,9 +12,11 @@ function setup(opts: { owners?: number[] } = {}) {
     store, auth, tg,
     ownerIds: new Set(opts.owners ?? []),
     appUrl: "https://efirio.example",
+    botUsername: "lefiriabot",
     webhookSecret: "sekret",
     now: () => new Date("2026-11-13T10:00:00Z"),
   };
+  store.now = deps.now; // invite expiry is checked against the same clock
   return { store, auth, tg, deps };
 }
 
@@ -268,4 +270,143 @@ Deno.test("garbage callbacks are ignored", async () => {
   await processUpdate(cb(5, "zz:1:2"), deps);
   await processUpdate({ callback_query: { id: "x", from: { id: 5 } } }, deps);
   assertEquals(tg.answered.length, 2);
+});
+
+// ---------- Доступ к демо (SPEC F-1, F-7a, F-7b, F-7c) ----------
+
+const OWNER = 900;
+
+Deno.test("owner /invite: a new 6-char one-use code for 7 days, link and share button", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await processUpdate(msg(OWNER, "/start"), deps); // the owner registers without a code
+  await processUpdate(msg(OWNER, "/invite для Айгерим"), deps);
+  assertEquals(store.invites.length, 1);
+  const inv = store.invites[0]!;
+  assert(/^[A-HJ-NP-Z2-9]{6}$/.test(inv.code), inv.code);
+  assertEquals(inv.max_uses, 1);
+  assertEquals(inv.note, "для Айгерим");
+  assertEquals(inv.expires_at, "2026-11-20T10:00:00.000Z");
+  assertEquals(inv.created_by, store.profiles[0]!.id);
+  const reply = tg.last();
+  assertStringIncludes(reply.text, `${inv.code.slice(0, 3)}-${inv.code.slice(3)}`);
+  assertStringIncludes(reply.text, `https://t.me/lefiriabot?start=inv_${inv.code}`);
+  assertStringIncludes(reply.keyboard!.inline_keyboard[0]![0]!.url!, "https://t.me/share/url?url=");
+});
+
+Deno.test("/invite and /requests are owner-only", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await processUpdate(msg(5, "/invite"), deps);
+  assertStringIncludes(tg.last().text, "только основатель");
+  await processUpdate(msg(5, "/requests"), deps);
+  assertStringIncludes(tg.last().text, "только основатель");
+  assertEquals(store.invites.length, 0);
+});
+
+Deno.test("a code typed by hand registers the person and binds the code to the account", async () => {
+  const { deps, tg, store } = setup();
+  store.addInvite({ code: "K7MP3Q" });
+  await processUpdate(msg(5, " k7m-p3q "), deps);
+  assertEquals(store.profiles.length, 1);
+  assertEquals(store.profiles[0]!.telegram_id, 5);
+  assertEquals(store.invites[0]!.used_by, store.profiles[0]!.id);
+  assertStringIncludes(tg.last().text, "Привет");
+});
+
+Deno.test("one code is one person: the second person gets 'already used'", async () => {
+  const { deps, tg, store } = setup();
+  store.addInvite({ code: "K7MP3Q" });
+  await processUpdate(msg(5, "K7MP3Q"), deps);
+  await processUpdate(msg(6, "/start inv_K7MP3Q"), deps);
+  assertEquals(store.profiles.length, 1);
+  assertStringIncludes(tg.last().text, "уже использовано");
+  assertEquals(store.invites[0]!.used_by, store.profiles[0]!.id);
+});
+
+Deno.test("more than 5 code attempts an hour are refused (typed and by link)", async () => {
+  const { deps, tg, store } = setup();
+  store.addInvite({ code: "K7MP3Q" });
+  for (let i = 0; i < 3; i++) await processUpdate(msg(5, "AAAAAA"), deps);
+  for (let i = 0; i < 2; i++) await processUpdate(msg(5, "/start inv_BBBBBB"), deps);
+  await processUpdate(msg(5, "K7MP3Q"), deps); // the right code, but the limit is spent
+  assertStringIncludes(tg.last().text, "Слишком много попыток");
+  assertEquals(store.profiles.length, 0);
+  assertEquals(store.invites[0]!.used_count, 0);
+});
+
+Deno.test("/start without a code shows the gate with 'Оставить заявку'", async () => {
+  const { deps, tg } = setup();
+  await processUpdate(msg(5, "/start"), deps);
+  assertStringIncludes(tg.last().text, "по приглашениям");
+  assertEquals(tg.last().keyboard!.inline_keyboard[0]![0]!.callback_data, "rq:new");
+  await processUpdate(msg(5, "просто привет"), deps);
+  assertStringIncludes(tg.last().text, "Оставь заявку".replace("Оставь", "оставь"));
+});
+
+Deno.test("application: /start demo → about → owner gets it with buttons → approve sends a personal code", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await processUpdate(msg(5, "/start demo"), deps);
+  assertStringIncludes(tg.last().text, "Instagram");
+  await processUpdate(msg(5, "@aigerim.blog, мама в декрете"), deps);
+  const req = store.requests[0]!;
+  assertEquals(req.status, "pending");
+  assertEquals(req.about, "@aigerim.blog, мама в декрете");
+  const toApplicant = tg.sent.find((s) => s.chatId === 5 && s.text.includes("Заявка у основателя"));
+  assert(toApplicant);
+  const toOwner = tg.sent.find((s) => s.chatId === OWNER)!;
+  assertStringIncludes(toOwner.text, "@u5");
+  assertStringIncludes(toOwner.text, "мама в декрете");
+  assertEquals(toOwner.keyboard!.inline_keyboard[0]!.map((b) => b.callback_data), [`ra:${req.id}`, `rr:${req.id}`]);
+
+  await processUpdate(cb(OWNER, `ra:${req.id}`), deps);
+  assertEquals(req.status, "approved");
+  const code = req.invite_code!;
+  assert(/^[A-HJ-NP-Z2-9]{6}$/.test(code));
+  assertEquals(store.invites.find((i) => i.code === code)!.max_uses, 1);
+  const approved = tg.sent.find((s) => s.chatId === 5 && s.text.includes("Заявку одобрили"))!;
+  assertEquals(approved.keyboard!.inline_keyboard[0]![0]!.url, `https://t.me/lefiriabot?start=inv_${code}`);
+  assertStringIncludes(tg.sent.filter((s) => s.chatId === OWNER).at(-1)!.text, "отправлен");
+
+  // the person enters with the personal code: account created and the code bound to it
+  await processUpdate(msg(5, `/start inv_${code}`), deps);
+  assertEquals(store.profiles.length, 1);
+  assertEquals(store.invites.find((i) => i.code === code)!.used_by, store.profiles[0]!.id);
+
+  // the second tap does nothing
+  await processUpdate(cb(OWNER, `ra:${req.id}`), deps);
+  assertEquals(tg.answered.at(-1)!.text, "Эта заявка уже решена.");
+});
+
+Deno.test("only the owner may decide an application", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await processUpdate(msg(5, "/start demo"), deps);
+  await processUpdate(msg(5, "@blog"), deps);
+  const req = store.requests[0]!;
+  await processUpdate(cb(5, `ra:${req.id}`), deps);
+  assertEquals(tg.answered.at(-1)!.text, "Это может только основатель.");
+  assertEquals(req.status, "pending");
+  assertEquals(store.invites.length, 0);
+});
+
+Deno.test("reject sends a polite refusal; a new application is possible later", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await processUpdate(cb(5, "rq:new"), deps);
+  await processUpdate(msg(5, "@blog"), deps);
+  await processUpdate(msg(5, "ещё раз"), deps);
+  assertStringIncludes(tg.last().text, "уже у основателя");
+  const req = store.requests[0]!;
+  await processUpdate(cb(OWNER, `rr:${req.id}`), deps);
+  assertEquals(req.status, "rejected");
+  assertStringIncludes(tg.sent.filter((s) => s.chatId === 5).at(-1)!.text, "места в демо закончились");
+  await processUpdate(msg(5, "/start demo"), deps);
+  assertEquals(store.requests.length, 2);
+});
+
+Deno.test("owner /requests lists pending applications with buttons", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await processUpdate(msg(OWNER, "/requests"), deps);
+  assertStringIncludes(tg.last().text, "Новых заявок нет");
+  await processUpdate(msg(5, "/start demo"), deps);
+  await processUpdate(msg(5, "@blog"), deps);
+  await processUpdate(msg(OWNER, "/requests"), deps);
+  assertEquals(tg.last().keyboard!.inline_keyboard[0]![0]!.callback_data, `ra:${store.requests[0]!.id}`);
 });

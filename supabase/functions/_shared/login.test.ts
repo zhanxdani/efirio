@@ -14,7 +14,7 @@ function world(now = new Date("2026-11-13T10:00:00Z")) {
   const auth = new FakeAuth(store);
   const tg = new RecordingTg();
   const ownerIds = new Set<number>([5]);
-  const bot: BotDeps = { store, auth, tg, ownerIds, appUrl: "https://efirio.example", webhookSecret: "s", now: () => clock.t };
+  const bot: BotDeps = { store, auth, tg, ownerIds, appUrl: "https://efirio.example", botUsername: "lefiriabot", webhookSecret: "s", now: () => clock.t };
   const call = (h: (r: Request, d: never) => Promise<Response>, deps: unknown, body: unknown, headers: Record<string, string> = {}) =>
     h(new Request("https://x/", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }), deps as never);
   const start = () =>

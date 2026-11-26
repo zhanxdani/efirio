@@ -15,6 +15,7 @@ Deno.serve((req) => {
     tg: servicesMode() === "mock" ? mockTg(console.log) : liveTg(env("BOT_TOKEN")),
     ownerIds: parseOwnerIds(envOpt("OWNER_TELEGRAM_IDS")),
     appUrl: env("APP_URL"),
+    botUsername: env("BOT_USERNAME"),
     webhookSecret: env("TELEGRAM_WEBHOOK_SECRET"),
     now: () => new Date(),
   });

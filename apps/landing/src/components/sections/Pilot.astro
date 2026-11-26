@@ -16,7 +16,7 @@ const { t } = Astro.props;
       <ol class="steps">
         {t.pilot.steps.map(([b, s], i) => <li class="seq" style={`--d:${(0.3 + i * 0.2).toFixed(1)}s`}><div><b>{b}</b><span>{s}</span></div></li>)}
       </ol>
-      <a class="btn b3d seq" style="--d:.95s" href="https://t.me/lefiriabot" target="_blank" rel="noopener">{t.pilot.btn}</a>
+      <a class="btn b3d seq" style="--d:.95s" href="https://t.me/lefiriabot?start=demo" target="_blank" rel="noopener">{t.pilot.btn}</a>
       <p class="small">{t.pilot.small}</p>
     </div>
   </div>

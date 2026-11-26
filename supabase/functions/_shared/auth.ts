@@ -101,8 +101,28 @@ export function describeUserAgent(ua: string | null | undefined): string {
   return os ? `${browser}, ${os}` : browser;
 }
 
+/** Алфавит новых кодов: без похожих I/1 и O/0 (SPEC F-1). 32 символа: делит 256, выбор равномерный. */
+export const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/** Новые коды — 6 символов из INVITE_ALPHABET, старые — 8 из A–Z и 2–9. */
 export function isInviteCode(v: string): boolean {
-  return /^[A-Z2-9]{8}$/.test(v);
+  return /^[A-HJ-NP-Z2-9]{6}$/.test(v) || /^[A-Z2-9]{8}$/.test(v);
+}
+
+export function newInviteCode(): string {
+  const b = crypto.getRandomValues(new Uint8Array(6));
+  return [...b].map((x) => INVITE_ALPHABET[x % 32]).join("");
+}
+
+/** То, что человек ввёл руками: «k7m-p3q» → «K7MP3Q», если это может быть код (SPEC F-7a). */
+export function normalizeTypedCode(text: string): string | null {
+  const s = text.trim().toUpperCase().replace(/[\s-]/g, "");
+  return s.length <= 8 && isInviteCode(s) ? s : null;
+}
+
+/** «K7MP3Q» → «K7M-P3Q»: так удобнее диктовать. */
+export function prettyCode(code: string): string {
+  return code.length === 6 ? `${code.slice(0, 3)}-${code.slice(3)}` : code;
 }
 
 export function isOwnerInIds(ids: Set<number>, telegramId: number): boolean {

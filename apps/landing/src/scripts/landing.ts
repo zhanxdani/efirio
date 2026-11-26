@@ -6,7 +6,7 @@ import type { Dyn, Stage } from '../i18n/types';
 gsap.registerPlugin(ScrollTrigger);
 
 type RGB = [number, number, number];
-interface Sec { el: HTMLElement; id: string; h: number; top: RGB; bot: RGB; n: number; r: number; tok: number; y0: number; hh: number }
+interface Sec { el: HTMLElement; id: string; h: number; top: RGB; bot: RGB; n: number; r: number; au: number; tok: number; y0: number; hh: number }
 
 const q = <T extends Element = HTMLElement>(s: string, r: ParentNode = document): T => {
   const e = r.querySelector<T>(s);
@@ -66,12 +66,8 @@ export function start(): void {
   }
 
   /* ---------- плавная прокрутка ---------- */
-  const lenis = RM ? null : new Lenis({ lerp: 0.1, anchors: true, autoRaf: false });
-  if (lenis) {
-    lenis.on('scroll', () => { ScrollTrigger.update(); req(); });
-    gsap.ticker.add((time) => lenis.raf(time * 1000));
-    gsap.ticker.lagSmoothing(0);
-  }
+  /* Lenis включаем в самом конце, когда всё уже готово (см. ниже) */
+  let lenis: Lenis | null = null;
 
   /* ---------- цвет Эфи ---------- */
   const sws = q('#sws');
@@ -86,9 +82,18 @@ export function start(): void {
   const savedAcc = Number(store.get('lf-acc') ?? 1);
   setAcc(ACC[savedAcc] ? savedAcc : 1);
 
-  /* ---------- звёзды ---------- */
-  const field = (n: number): string => Array.from({ length: n }, () => `${Math.round(Math.random() * innerWidth)}px ${Math.round(Math.random() * innerHeight * 0.85)}px 0 ${Math.random() < 0.15 ? 1 : 0}px rgba(255,255,255,${(0.35 + Math.random() * 0.65).toFixed(2)})`).join(',');
-  qa('.stars i').forEach((el, i) => { el.style.boxShadow = field(i ? 30 : 55); });
+  /* ---------- звёзды: четыре слоя мерцают вразнобой, плюс искры-вспышки ---------- */
+  const field = (n: number, big: number): string => Array.from({ length: n }, () => `${Math.round(Math.random() * innerWidth)}px ${Math.round(Math.random() * innerHeight * 0.88)}px 0 ${Math.random() < big ? 1 : 0}px rgba(255,255,255,${(0.45 + Math.random() * 0.55).toFixed(2)})`).join(',');
+  const starsBox = q('#stars');
+  qa('.sl', starsBox).forEach((el, i) => { el.style.boxShadow = field([50, 26, 20, 16][i] ?? 10, i ? 0.35 : 0.08); });
+  for (let i = 0; i < 11; i++) {
+    const s = document.createElement('span');
+    s.className = 'spk';
+    const d = 4 + Math.random() * 5;
+    s.style.cssText = `left:${(Math.random() * 94).toFixed(1)}%;top:${(Math.random() * 80).toFixed(1)}%;--s:${(10 + Math.random() * 16).toFixed(0)}px;--d:${d.toFixed(1)}s;--dl:${(-Math.random() * d).toFixed(1)}s`;
+    s.innerHTML = '<i></i>';
+    starsBox.append(s);
+  }
 
   /* ---------- подсказки на графике ---------- */
   const chart = q('#chart'), tip = q('#tip');
@@ -105,27 +110,24 @@ export function start(): void {
   chart.addEventListener('click', (e) => { const b = (e.target as Element).closest<HTMLElement>('.hit'); if (b) showTip(Number(b.dataset.k)); });
   addEventListener('resize', () => { if (tipK >= 0) showTip(tipK); });
 
-  /* ---------- пузырьки ---------- */
-  const popB = (b: HTMLElement): void => {
-    if (b.classList.contains('pop')) return;
-    const box = b.parentElement;
-    if (!box) return;
-    const r = b.getBoundingClientRect(), br = box.getBoundingClientRect();
-    const w = document.createElement('span');
-    w.className = 'bw'; w.textContent = T.WORDS[Math.floor(Math.random() * T.WORDS.length)];
-    w.style.left = `${r.left - br.left + r.width / 2}px`; w.style.top = `${r.top - br.top}px`;
-    box.append(w); setTimeout(() => w.remove(), 1300);
-    b.classList.add('pop'); setTimeout(() => b.classList.remove('pop'), 2400);
-  };
-  qa('.bubbles').forEach((box, bi) => {
-    for (let i = 0; i < (bi ? 6 : 8); i++) {
-      const s = 26 + Math.random() * 44, d = 10 + Math.random() * 9;
-      const b = document.createElement('span');
-      b.className = 'bb';
-      b.style.cssText = `--s:${s.toFixed(0)}px;--x:${(Math.random() * 92).toFixed(1)}%;--d:${d.toFixed(1)}s;--dl:${(-Math.random() * d).toFixed(1)}s;--sw:${(2 + Math.random() * 3).toFixed(1)}s`;
-      b.innerHTML = '<i></i>';
-      b.addEventListener('pointerdown', () => popB(b));
-      box.append(b);
+  /* ---------- реакции вместо пузырей: лайки, просмотры, комментарии, подписчики ---------- */
+  const RX: [string, string][] = [
+    ['h', '<path d="M12 21s-7.5-4.6-9.6-9.1C.9 8.6 3 5 6.6 5c2 0 3.3 1 4.1 2.3h2.6C14.1 6 15.4 5 17.4 5 21 5 23.1 8.6 21.6 11.9 19.5 16.4 12 21 12 21z"/>'],
+    ['p', '<path d="M7 4.5v15l13-7.5z"/>'],
+    ['c', '<path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>'],
+    ['u', '<circle cx="9" cy="8" r="4"/><path d="M1.5 21c0-4.4 3.4-7 7.5-7s7.5 2.6 7.5 7z"/><rect x="18" y="6" width="2.4" height="8" rx="1.2"/><rect x="15.2" y="8.8" width="8" height="2.4" rx="1.2"/>'],
+  ];
+  const NUMS = ['1,2K', '+48', '18K', '356', '+12', '4,7K', '+230', '92'];
+  qa('.reacts').forEach((box, bi) => {
+    const n = bi ? 5 : 6;
+    for (let i = 0; i < n; i++) {
+      const [k, svg] = RX[i % RX.length];
+      const el = document.createElement('span');
+      const d = 9 + Math.random() * 6;
+      el.className = `rx ${k}`;
+      el.style.cssText = `--x:${(4 + (i / n) * 84 + Math.random() * 6).toFixed(1)}%;--d:${d.toFixed(1)}s;--dl:${(-(i / n) * d - Math.random()).toFixed(1)}s`;
+      el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg>${NUMS[(i + bi * 3) % NUMS.length]}`;
+      box.append(el);
     }
   });
 
@@ -147,6 +149,16 @@ export function start(): void {
     q('#sentS').textContent = `${T.SCRIPT} «${T.NICHE[ni][1][0]}»`;
     replay([[q('#push'), 0], [q('#typing'), 0.1], [q('#tgm'), 1.2], ...qa('li', topics).map((li, j): [HTMLElement, number] => [li, 1.45 + j * 0.15])]);
   });
+  const grams = (v: number): string => (v < 1 ? v.toFixed(1).replace('.', ',') : String(Math.round(v)));
+  const setMacros = (k: number): void => {
+    const f = T.FOOD[k];
+    qa('[data-m]').forEach((b) => {
+      const m = Number(b.dataset.m), v = [f[4], f[5], f[6]][m] ?? 0;
+      b.textContent = `${grams(v)} г`;
+      const em = b.parentElement?.querySelector<HTMLElement>('em');
+      if (em) em.style.width = `${Math.min(100, (v / 70) * 100).toFixed(0)}%`;
+    });
+  };
   const foods = q('#foods');
   foods.addEventListener('click', (e) => {
     const b = (e.target as Element).closest<HTMLElement>('button');
@@ -154,28 +166,25 @@ export function start(): void {
     fi = Number(b.dataset.k); press(foods, fi);
     const f = T.FOOD[fi];
     q('#lbl').textContent = f[1]; q('#aib').textContent = f[2]; q('#plate').dataset.f = String(fi);
+    setMacros(fi);
     replay([[q('#scan'), 0.15], [q('#lbl'), 1.5], [q('#aib'), 1.8]]);
     const o = secById('cam'); o.tok++; void kcal(o, o.tok, 1900);
   });
-  const places = q('#places');
-  places.addEventListener('click', (e) => {
-    const b = (e.target as Element).closest<HTMLElement>('button');
-    if (!b) return;
-    const pi = Number(b.dataset.k); press(places, pi);
-    q('#placeT').textContent = T.PLACE[pi][1];
-    q('#beams').style.setProperty('--beam', ['rgba(255,255,255,.5)', 'rgba(255,170,90,.42)', 'rgba(255,214,110,.6)'][pi]);
-  });
   const fly = q<SVGAnimationElement>('#fly');
+  let sentK = 0;
   q('#again').addEventListener('click', () => {
     sentN++; q<SVGTextElement>('#badgeN').textContent = String(sentN);
-    replay([[q('.flight .tm')], [q('.flight .plane')], [q('.flight .badge')], [q('.flight .wig')], [q('.sent'), 1.7], [q('.sent .ck'), 2.1]]);
+    const [title, sub] = T.SENT[sentK % T.SENT.length];
+    sentK++;
+    q('#sentT').textContent = title; q('#sentS').textContent = sub;
+    replay([[q('.flight .tm')], [q('.flight .plane')], [q('.flight .badge')], [q('.flight .wig')], [q('#sentCard'), 0.9], [q('.sent .ck'), 1.15]]);
     try { fly.beginElement(); } catch { /* SMIL недоступен */ }
   });
 
   /* ---------- секции и небо ---------- */
   const SEC: Sec[] = qa('main>section').map((el) => ({
     el, id: el.id, h: Number(el.dataset.h), top: hex(el.dataset.top ?? '#FFFFFF'), bot: hex(el.dataset.bot ?? '#FFFFFF'),
-    n: el.hasAttribute('data-night') ? 1 : 0, r: el.hasAttribute('data-rays') ? 1 : 0, tok: 0, y0: 0, hh: 1,
+    n: el.hasAttribute('data-night') ? 1 : 0, r: el.hasAttribute('data-rays') ? 1 : 0, au: Number(el.dataset.aurora ?? 0), tok: 0, y0: 0, hh: 1,
   }));
   const secById = (id: string): Sec => SEC.find((s) => s.id === id) ?? SEC[0];
   const fmt = (h: number): string => { const m = Math.round(h * 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
@@ -195,7 +204,9 @@ export function start(): void {
     goTo(cur + (e.key === 'ArrowRight' ? 1 : -1)); e.preventDefault();
   });
 
-  const sun = q('#sun'), moon = q('#moon'), rays = q('#rays'), stars = q('#stars'), clouds = q('#clouds'), clock = q('#clockt');
+  const sun = q('#sun'), moon = q('#moon'), rays = q('#rays'), stars = starsBox, clouds = q('#clouds'), clock = q('#clockt');
+  const skyEl = q('#sky'), hdr = q('#hdr'), aurora = q('#aurora');
+  let lastAu = -1, lastR = -1, lastN = -1, lastSx = 9, lastSh = 9;
   const meta = q<HTMLMetaElement>('meta[name=theme-color]');
   let A: number[] = [], queued = false, lastSky = '', lastNight: boolean | null = null, lastClock = '';
   const arc = (f: number, W: number, H: number): [number, number] => [W * (0.1 + 0.8 * f), H * 0.9 - Math.sin(Math.PI * clamp(f)) * H * 0.6 + Math.max(-f, f - 1, 0) * H * 2.5];
@@ -208,16 +219,31 @@ export function start(): void {
     const tt = clamp((y - A[i]) / (A[i + 1] - A[i])), e = sm(clamp((tt - 0.3) / 0.4));
     const a = SEC[i], b = SEC[i + 1];
     const top = toHex(mix(a.top, b.top, e)), bot = toHex(mix(a.bot, b.bot, e));
-    if (top + bot !== lastSky) { lastSky = top + bot; root.style.setProperty('--sky-top', top); root.style.setProperty('--sky-bot', bot); meta.content = top; }
-    const n = a.n + (b.n - a.n) * e, r = a.r + (b.r - a.r) * e;
-    stars.style.opacity = n.toFixed(3); clouds.style.opacity = (1 - n).toFixed(3); rays.style.opacity = r.toFixed(3);
+    /* красим только сам фон и шапку: переменные на :root заставляли пересчитывать стили всей страницы на каждом кадре */
+    if (top + bot !== lastSky) {
+      lastSky = top + bot;
+      skyEl.style.background = `linear-gradient(180deg,${top},${bot})`;
+      hdr.style.background = `linear-gradient(180deg,${top} 64%,rgba(0,0,0,0))`;
+      document.body.style.backgroundColor = bot;
+      meta.content = top;
+    }
+    const n = a.n + (b.n - a.n) * e, r = a.r + (b.r - a.r) * e, au = a.au + (b.au - a.au) * e;
+    if (Math.abs(n - lastN) > 0.002) {
+      lastN = n;
+      stars.style.opacity = n.toFixed(3); clouds.style.opacity = (1 - n).toFixed(3);
+      stars.classList.toggle('off', n < 0.01); clouds.classList.toggle('off', n > 0.99);
+    }
+    if (Math.abs(r - lastR) > 0.002) { lastR = r; rays.style.opacity = r.toFixed(3); rays.classList.toggle('off', r < 0.01); }
+    if (Math.abs(au - lastAu) > 0.002) { lastAu = au; aurora.style.opacity = au.toFixed(3); aurora.classList.toggle('off', au < 0.01); }
     const night = n > 0.5;
-    if (night !== lastNight) { lastNight = night; document.body.classList.toggle('night', night); }
+    if (night !== lastNight) { lastNight = night; hdr.classList.toggle('night', night); }
     const h = a.h + (b.h - a.h) * tt, txt = fmt(h);
     if (txt !== lastClock) { lastClock = txt; clock.textContent = txt; }
     const hd = h % 24, f = (hd - 6) / 13.6, sp = arc(f, W, H);
     sun.style.transform = `translate3d(${sp[0].toFixed(1)}px,${sp[1].toFixed(1)}px,0)`;
     rays.style.transform = sun.style.transform;
+    const sx = Math.round(clamp((sp[0] / W - 0.5) * 2, -1, 1) * 4) / 4, sh = Math.round((1 - n) * 4) / 4;
+    if (sx !== lastSx || sh !== lastSh) { lastSx = sx; lastSh = sh; root.style.setProperty('--sx', String(sx)); root.style.setProperty('--sh', String(sh)); }
     sun.style.setProperty('--sun-c', toHex(mix([255, 122, 61], [255, 212, 92], clamp(Math.sin(Math.PI * clamp(f)) * 2.4))));
     const hm = hd < 12 ? hd + 24 : hd, mp = arc((hm - 20) / 10.5, W, H);
     moon.style.transform = `translate3d(${mp[0].toFixed(1)}px,${mp[1].toFixed(1)}px,0)`;
@@ -267,13 +293,20 @@ export function start(): void {
     bar.style.width = `${(left / 18).toFixed(1)}%`;
     countTo(el, 1450, left, 1000, o, tok);
   };
+  const focusEl = q('#focus');
+  focusEl.addEventListener('animationiteration', () => {
+    focusEl.style.setProperty('--fx-x', `${(35 + Math.random() * 30).toFixed(0)}%`);
+    focusEl.style.setProperty('--fy', `${(22 + Math.random() * 22).toFixed(0)}%`);
+  });
   const prompter = async (o: Sec, tok: number): Promise<void> => {
     if (RM) return;
-    const win = q('#pwin'), box = q('#plines'), rec = q('#rect'), t0 = Date.now();
-    let i = 0;
+    const win = q('#pwin'), box = q('#plines'), rec = q('#rect'), tipEl = q('#stip'), t0 = Date.now() + 1200;
+    let i = 0, tk = 0;
+    await sleep(1300);
+    if (o.tok !== tok) return;
     const tick = setInterval(() => {
       if (o.tok !== tok) { clearInterval(tick); return; }
-      rec.textContent = `00:${String(Math.floor((Date.now() - t0) / 1000) % 60).padStart(2, '0')}`;
+      rec.textContent = `00:${String(Math.max(0, Math.floor((Date.now() - t0) / 1000)) % 60).padStart(2, '0')}`;
     }, 250);
     while (o.tok === tok) {
       const ls = qa('p', box);
@@ -281,6 +314,12 @@ export function start(): void {
       ls.forEach((l, j) => l.classList.toggle('on', j === i));
       const l = ls[i];
       box.style.transform = `translateY(${(win.clientHeight / 2 - l.offsetTop - l.offsetHeight / 2).toFixed(1)}px)`;
+      if (i % 2 === 1) {
+        tk = (tk + 1) % T.TIPS.length;
+        tipEl.classList.add('out');
+        const next = T.TIPS[tk];
+        setTimeout(() => { tipEl.textContent = next; tipEl.classList.remove('out'); }, 260);
+      }
       await sleep(1800);
       i++;
     }
@@ -312,7 +351,7 @@ export function start(): void {
   /* ---------- дорога ---------- */
   const XS = [40, 76, 40, 18, 40, 76, 40, 18, 40], STEP = 104, TOP = 44;
   const road = q('#roadmap'), det = q('#rdetail');
-  let pts: [number, number][] = [], Ls: number[] = [0], rDone: SVGPathElement | null = null, rGlow: SVGPathElement | null = null, comet: SVGGElement | null = null;
+  let pts: [number, number][] = [], Ls: number[] = [0], rDone: SVGPathElement | null = null, rGlow: SVGPathElement | null = null, comet: HTMLDivElement | null = null;
   let nodes: { b: HTMLButtonElement; l: HTMLSpanElement }[] = [], sel = 4, manual = false, tapY = 0, lastK: number | null = null, roadW = 0;
   road.style.height = `${TOP * 2 + STEP * (RK.length - 1)}px`;
   const seg = (a: number, b: number): string => {
@@ -331,9 +370,9 @@ export function start(): void {
     if (!w || w === roadW) return;
     roadW = w;
     pts = XS.map((x, i): [number, number] => [(x / 100) * w, TOP + i * STEP]);
-    road.innerHTML = `<svg aria-hidden="true"><path class="r-all" d="${seg(0, 8)}"/><path class="r-glow" d="${seg(0, 4)}"/><path class="r-done" d="${seg(0, 4)}"/><g class="comet"><circle r="15"/><circle r="6"/></g></svg>`;
+    road.innerHTML = `<svg aria-hidden="true"><path class="r-all" d="${seg(0, 8)}"/><path class="r-glow" d="${seg(0, 4)}"/><path class="r-done" d="${seg(0, 4)}"/></svg><div class="comet" aria-hidden="true"></div>`;
     const svg = q<SVGSVGElement>('svg', road);
-    rGlow = q<SVGPathElement>('.r-glow', svg); rDone = q<SVGPathElement>('.r-done', svg); comet = q<SVGGElement>('.comet', svg);
+    rGlow = q<SVGPathElement>('.r-glow', svg); rDone = q<SVGPathElement>('.r-done', svg); comet = q<HTMLDivElement>('.comet', road);
     const tmp = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     svg.append(tmp);
     Ls = [0];
@@ -366,7 +405,7 @@ export function start(): void {
     const off = (Ls[4] - len).toFixed(1);
     rDone.style.strokeDashoffset = off; rGlow.style.strokeDashoffset = off;
     const p = rDone.getPointAtLength(len);
-    comet.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
+    comet.style.transform = `translate3d(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px,0)`;
     comet.style.opacity = k > -0.2 ? '1' : '0';
     nodes.forEach((n, j) => { const on = k >= j - (j <= 4 ? 0.04 : 0.4); n.b.classList.toggle('on', on); n.l.classList.toggle('on', on); });
     if (manual && Math.abs(scrollY - tapY) > 180) manual = false;
@@ -398,11 +437,18 @@ export function start(): void {
     fitReels();
     SEC.forEach((o) => { o.y0 = o.el.offsetTop; o.hh = o.el.offsetHeight; });
     A = SEC.map((o) => o.y0 + o.hh / 2 - innerHeight / 2);
-    qa('.bubbles').forEach((b) => b.style.setProperty('--rise', `${(b.parentElement?.offsetHeight ?? innerHeight) + 180}px`));
+    qa('.reacts').forEach((b) => b.style.setProperty('--rise', `${(b.parentElement?.offsetHeight ?? innerHeight) + 120}px`));
     sun.style.setProperty('--sz', `${innerWidth >= 900 ? 170 : 116}px`);
     drawRoad(); lastK = null; req();
     ScrollTrigger.refresh();
   };
+  if (!RM) {
+    const l = new Lenis({ lerp: 0.1, anchors: true, autoRaf: false });
+    lenis = l;
+    l.on('scroll', () => { ScrollTrigger.update(); req(); });
+    gsap.ticker.add((time) => l.raf(time * 1000));
+    gsap.ticker.lagSmoothing(0);
+  }
   SEC.forEach((o) => io.observe(o.el));
   SEC.forEach((o) => {
     const r = o.el.getBoundingClientRect(), vis = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);

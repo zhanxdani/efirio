@@ -4,6 +4,7 @@ import Time from '../Time.astro';
 interface Props { t: Dict }
 const { t } = Astro.props;
 const f = t.dyn.FOOD[0];
+const g = (v: number): string => (v < 1 ? v.toFixed(1).replace('.', ',') : String(Math.round(v)));
 ---
 <section id="cam" data-h="11.5" data-top="#6DB2FF" data-bot="#DDF0FF">
   <div class="wrap two">
@@ -20,7 +21,11 @@ const f = t.dyn.FOOD[0];
         </div>
         <div class="bub me seq" style="--a:popR;--d:.15s">{t.cam.me}</div>
         <div class="mini seq" style="--d:.45s">
-          <div class="plate" id="plate" data-f="0"><span class="syr a f0"></span><span class="syr b f0"></span><span class="cream f0"></span><span class="apple f1"></span><span class="latte f2"></span><span class="plov f3"></span></div>
+          <div class="plate" id="plate" data-f="0">
+            <span class="syr a f0"></span><span class="syr b f0"></span><span class="cream f0"></span>
+            <span class="apple f1"></span><span class="latte f2"></span><span class="plov f3"></span>
+            <span class="soup f4"></span><span class="cake f5"><i></i></span>
+          </div>
           <div class="vf">
             <i class="seq" style="--a:snap;--d:.85s;--x:-16px;--y:-16px"></i><i class="seq" style="--a:snap;--d:.85s;--x:16px;--y:-16px"></i>
             <i class="seq" style="--a:snap;--d:.85s;--x:-16px;--y:16px"></i><i class="seq" style="--a:snap;--d:.85s;--x:16px;--y:16px"></i>
@@ -33,6 +38,9 @@ const f = t.dyn.FOOD[0];
         <div class="card kcal seq" style="--d:3.1s">
           <div class="k-row"><span>{t.cam.left}</span><b><span id="kc">1 140</span> ккал</b></div>
           <div class="k-bar"><i id="kbar"></i></div>
+          <div class="macros" id="macros">
+            {t.cam.macros.map((m, i) => <div><b data-m={i}>{g(f[4 + i] as number)} г</b><span>{m}</span><i><em style={`width:${Math.min(100, ((f[4 + i] as number) / 70) * 100).toFixed(0)}%`}></em></i></div>)}
+          </div>
           <small class="k-note">{t.cam.note}</small>
         </div>
       </div>

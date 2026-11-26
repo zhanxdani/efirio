@@ -5,7 +5,7 @@ interface Props { t: Dict }
 const { t } = Astro.props;
 ---
 <section id="pilot" data-h="31" data-top="#FFA9C6" data-bot="#FFE49C" data-rays>
-  <div class="bubbles" aria-hidden="true"></div>
+  <div class="reacts" aria-hidden="true"></div>
   <div class="wrap two">
     <div class="txt">
       <Time t="07:00"><svg viewBox="0 0 28 28" class="spin"><circle cx="14" cy="14" r="5"/><path d="M14 3.5v3M14 21.5v3M3.5 14h3M21.5 14h3M6.6 6.6l2.1 2.1M19.3 19.3l2.1 2.1M6.6 21.4l2.1-2.1M19.3 8.7l2.1-2.1"/></svg></Time>
@@ -16,7 +16,7 @@ const { t } = Astro.props;
       <ol class="steps">
         {t.pilot.steps.map(([b, s], i) => <li class="seq" style={`--d:${(0.3 + i * 0.2).toFixed(1)}s`}><div><b>{b}</b><span>{s}</span></div></li>)}
       </ol>
-      <a class="btn seq" style="--d:.95s" href="https://t.me/lefiriabot" target="_blank" rel="noopener">{t.pilot.btn}</a>
+      <a class="btn b3d seq" style="--d:.95s" href="https://t.me/lefiriabot" target="_blank" rel="noopener">{t.pilot.btn}</a>
       <p class="small">{t.pilot.small}</p>
     </div>
   </div>

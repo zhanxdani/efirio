@@ -18,10 +18,10 @@ const route = 'M30 140C110 150 96 46 184 52S286 118 300 50';
         <path class="trail" mask="url(#tmask)" d={route}/>
         <g class="src" transform="translate(30 140)"><circle r="17"/><text y="5" text-anchor="middle">Э</text></g>
         <g transform="translate(300 50)"><g class="wig ph"><rect x="-17" y="-28" width="34" height="56" rx="8"/><rect class="scr" x="-12" y="-21" width="24" height="38" rx="3"/><g class="badge"><circle cx="15" cy="-26" r="9"/><text id="badgeN" x="15" y="-22.5" text-anchor="middle">1</text></g></g></g>
-        <g class="plane"><path d="M-11 -8L13 0-11 8-6 0z"/><animateMotion id="fly" dur="1.6s" begin="indefinite" fill="freeze" rotate="auto" path={route}/></g>
+        <g class="plane"><path d="M-11 -8L13 0-11 8-6 0z"/><animateMotion id="fly" dur=".9s" begin="indefinite" fill="freeze" rotate="auto" path={route}/></g>
       </svg>
-      <div class="card sent seq" style="--d:1.9s"><span class="ok"><svg width="22" height="22" viewBox="0 0 22 22"><path class="ck" pathLength="1" d="M5 11.5l4 4 8-9"/></svg></span><b><span>{t.send.sent}</span><small id="sentS">{`${t.dyn.SCRIPT} «${t.dyn.NICHE[0][1][0]}»`}</small></b></div>
-      <button class="again seq" id="again" style="--d:2.4s"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1M13.5 2v3.5H10"/></svg><span>{t.send.again}</span></button>
+      <div class="card sent seq" id="sentCard" style="--d:1s"><span class="ok"><svg width="22" height="22" viewBox="0 0 22 22"><path class="ck" pathLength="1" d="M5 11.5l4 4 8-9"/></svg></span><b><span id="sentT">{t.send.sent}</span><small id="sentS">{`${t.dyn.SCRIPT} «${t.dyn.NICHE[0][1][0]}»`}</small></b></div>
+      <button class="again b3d seq" id="again" style="--d:1.35s"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1M13.5 2v3.5H10"/></svg><span>{t.send.again}</span></button>
     </div>
   </div>
 </section>

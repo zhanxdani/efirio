@@ -5,7 +5,7 @@ interface Props { t: Dict }
 const { t } = Astro.props;
 ---
 <section id="shoot" data-h="15" data-top="#FFC53D" data-bot="#FFF3C4">
-  <div class="beams" id="beams" aria-hidden="true"></div>
+  <div class="beams" aria-hidden="true"></div>
   <div class="wrap two">
     <div class="txt">
       <Time t="15:00"><svg viewBox="0 0 28 28"><rect x="4.5" y="11.5" width="19" height="12" rx="2"/><path class="clap" d="M4.5 11.5h19v-4.5h-19zM9.5 7L7 11.5M14.5 7L12 11.5M19.5 7L17 11.5"/></svg></Time>
@@ -13,17 +13,21 @@ const { t } = Astro.props;
       <p class="lead">{t.shoot.lead}</p>
     </div>
     <div class="side lift">
-      <div class="prompter seq" style="--d:.25s">
-        <div class="p-top"><span class="rec"><i></i>REC</span><span id="rect">00:00</span><span class="p-hint">суфлёр</span></div>
-        <div class="p-win" id="pwin"><div class="p-lines" id="plines">{t.dyn.PROMPT.map((s, i) => <p class={i === 0 ? 'on' : ''}><span>{s}</span></p>)}</div></div>
-      </div>
-      <div class="shoot-ctl">
-        <div class="chips seq" id="places" style="--d:.6s">
-          <span class="lab">{t.shoot.whereLabel}</span>
-          {t.dyn.PLACE.map((p, i) => <button aria-pressed={i === 0 ? 'true' : 'false'} data-k={i}>{p[0]}</button>)}
+      <!-- камера в режиме записи: хлопушка, фокус, уровни звука и суфлёр поверх кадра -->
+      <div class="rec-cam seq" style="--d:.15s" aria-hidden="true">
+        <div class="rc-top"><span class="rec"><i></i>REC</span><span id="rect">00:00</span><span class="rc-q">4K 60</span><span class="batt"><i></i></span></div>
+        <div class="rc-view">
+          <div class="rc-light"></div>
+          <div class="rc-person"><i class="hair"></i><i class="neck"></i><i class="head"></i><i class="body"></i></div>
+          <div class="rc-grid"></div>
+          <div class="rc-focus" id="focus"><span>AF</span></div>
+          <div class="rc-meter"><i></i><i></i></div>
+          <div class="rc-flash"></div>
+          <div class="clapper"><div class="cl-arm"></div><div class="cl-body"><b>{t.shoot.take}</b><span>{t.shoot.scene}</span></div></div>
+          <div class="p-win" id="pwin"><div class="p-lines" id="plines">{t.dyn.PROMPT.map((s, i) => <p class={i === 0 ? 'on' : ''}><span>{s}</span></p>)}</div></div>
         </div>
-        <div class="place seq" style="--d:.8s"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M10 3v14M3 10h14"/></svg><span id="placeT">{t.dyn.PLACE[0][1]}</span></div>
       </div>
+      <div class="shoot-tip seq" style="--d:1.8s"><span class="ava">Э</span><p id="stip">{t.dyn.TIPS[0]}</p></div>
     </div>
   </div>
 </section>

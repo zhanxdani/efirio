@@ -7,14 +7,12 @@ import '@fontsource/unbounded/700.css';
 import '@fontsource/unbounded/800.css';
 import '@fontsource/montserrat/700.css';
 import '@fontsource/montserrat/800.css';
-import '@fontsource-variable/fraunces/full-italic.css';
 import 'lenis/dist/lenis.css';
 import '../styles/landing.css';
 import type { Dict } from '../i18n/types';
 import { LANGS } from '../i18n/types';
 import Sky from './Sky.astro';
 import Header from './Header.astro';
-import Logo from './Logo.astro';
 import Hero from './sections/Hero.astro';
 import Morning from './sections/Morning.astro';
 import Camera from './sections/Camera.astro';
@@ -51,7 +49,7 @@ const { t } = Astro.props;
     <Pilot t={t} />
   </main>
   <footer>
-    <div class="bigmark" role="img" aria-label="Lefiria"><Logo /></div>
+    <div class="bigmark" aria-hidden="true">Lefiria</div>
     <p>{t.footer}</p>
   </footer>
   <script type="application/json" id="dyn" set:html={JSON.stringify(t.dyn)} />

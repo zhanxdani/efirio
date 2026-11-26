@@ -7,7 +7,7 @@ const HS = [30,44,22,58,36,90,40,28,52,34,66,24,48,96,38,30,56,42,26,62,34,84,46
 let hit = 0;
 const bars = HS.map((h, i) => ({ h, i, k: h > 80 ? hit++ : -1, delay: (0.3 + (i / HS.length) * 1.6).toFixed(2) }));
 ---
-<section id="night" data-h="27" data-top="#0A0726" data-bot="#2A1660" data-night>
+<section id="night" data-h="27" data-top="#0A0726" data-bot="#2A1660" data-night data-aurora="0.35">
   <div class="wrap two">
     <div class="txt">
       <Time t="03:00"><svg viewBox="0 0 28 28"><path d="M19.5 17.5A8 8 0 1 1 10 7a6.5 6.5 0 0 0 9.5 10.5z"/><text class="z" x="18" y="10">z</text><text class="z z2" x="22" y="6">z</text></svg></Time>

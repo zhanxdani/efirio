@@ -8,6 +8,12 @@
       "port": 4173
     },
     {
+      "name": "landing",
+      "runtimeExecutable": "/Users/zhantai/.local/bin/pnpm",
+      "runtimeArgs": ["--filter", "landing", "dev"],
+      "port": 4321
+    },
+    {
       "name": "mock-api",
       "runtimeExecutable": "/Users/zhantai/.local/bin/node",
       "runtimeArgs": ["scripts/dev-mock-api.mjs"],

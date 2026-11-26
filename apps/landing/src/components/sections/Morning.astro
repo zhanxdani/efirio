@@ -1,0 +1,33 @@
+---
+import type { Dict } from '../../i18n/types';
+import Time from '../Time.astro';
+interface Props { t: Dict }
+const { t } = Astro.props;
+const topics = t.dyn.NICHE[0][1];
+---
+<section id="morning" data-h="8" data-top="#FF9CC6" data-bot="#FFE4F0">
+  <div class="wrap two">
+    <div class="txt">
+      <Time t="08:00"><svg viewBox="0 0 28 28"><path d="M5 12h15v5a6 6 0 0 1-6 6h-3a6 6 0 0 1-6-6z"/><path d="M20 13.5h1.5a2.75 2.75 0 0 1 0 5.5H20"/><path class="st" d="M9 9c-1.2-1.5 1.2-2.5 0-4.5"/><path class="st" d="M12.5 9c-1.2-1.5 1.2-2.5 0-4.5"/><path class="st" d="M16 9c-1.2-1.5 1.2-2.5 0-4.5"/></svg></Time>
+      <h2>{t.morning.h2}</h2>
+      <p class="lead">{t.morning.lead}</p>
+    </div>
+    <div class="side stack lift">
+      <div class="chips seq" id="niches" style="--d:.1s">
+        <span class="lab">{t.morning.nicheLabel}</span>
+        {t.dyn.NICHE.map((n, i) => <button aria-pressed={i === 0 ? 'true' : 'false'} data-k={i}>{n[0]}</button>)}
+      </div>
+      <div class="push seq" id="push" style="--a:pushIn;--d:.25s"><span class="ava">Э</span><div><p><b>Эфи</b><small>{t.morning.now}</small></p><p>{t.morning.push}</p></div></div>
+      <div class="card tg seq" style="--d:.55s">
+        <div class="tg-h"><span class="ava">Э</span><div><b>Эфи</b><small>Telegram, 08:00</small></div></div>
+        <div class="tg-body">
+          <div class="typing" id="typing" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="tg-m seq" id="tgm" style="--d:2.1s"><span>{t.morning.hello}</span>
+            <ol id="topics">{topics.map((s, j) => <li class="seq" style={`--a:liIn;--d:${(2.45 + j * 0.2).toFixed(2)}s`}>{s}</li>)}</ol>
+          </div>
+        </div>
+        <button class="tg-b seq" style="--d:3.15s">{t.morning.open}</button>
+      </div>
+    </div>
+  </div>
+</section>

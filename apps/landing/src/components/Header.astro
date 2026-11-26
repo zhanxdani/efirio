@@ -1,0 +1,22 @@
+---
+import type { Dict } from '../i18n/types';
+import { LANGS } from '../i18n/types';
+import Logo from './Logo.astro';
+interface Props { t: Dict }
+const { t } = Astro.props;
+const cur = LANGS.find((l) => l.lang === t.lang) ?? LANGS[0];
+---
+<header>
+  <nav class="bars" id="bars" aria-label={t.nav.time}></nav>
+  <div class="hrow">
+    <a class="logo" href="#hero" aria-label="Lefiria"><Logo /></a>
+    <span class="clock"><i class="ic" aria-hidden="true"></i><span id="clockt">06:50</span></span>
+    <div class="lang" id="lang">
+      <button id="langBtn" aria-haspopup="true" aria-expanded="false" aria-label={t.nav.lang}>{cur.code}</button>
+      <div class="lang-menu">
+        {LANGS.map((l) => <a href={l.href} hreflang={l.lang} lang={l.lang} data-l={l.lang} aria-current={l.lang === t.lang ? 'true' : 'false'}>{l.name}</a>)}
+      </div>
+    </div>
+    <a class="top-cta" href="#pilot">{t.nav.cta}</a>
+  </div>
+</header>

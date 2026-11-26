@@ -1,0 +1,41 @@
+---
+import type { Dict } from '../../i18n/types';
+import Time from '../Time.astro';
+interface Props { t: Dict }
+const { t } = Astro.props;
+const f = t.dyn.FOOD[0];
+---
+<section id="cam" data-h="11.5" data-top="#6DB2FF" data-bot="#DDF0FF">
+  <div class="wrap two">
+    <div class="txt">
+      <Time t="11:30"><svg viewBox="0 0 28 28"><rect x="3.5" y="8.5" width="21" height="15" rx="4"/><path d="M10 8.5l1.8-3h4.4l1.8 3"/><circle cx="14" cy="16" r="4"/></svg></Time>
+      <h2>{t.cam.h2}</h2>
+      <p class="lead">{t.cam.lead}</p>
+    </div>
+    <div class="side lift">
+      <div class="chat">
+        <div class="chips seq" id="foods" style="--d:.05s">
+          <span class="lab">{t.cam.showLabel}</span>
+          {t.dyn.FOOD.map((x, i) => <button aria-pressed={i === 0 ? 'true' : 'false'} data-k={i}>{x[0]}</button>)}
+        </div>
+        <div class="bub me seq" style="--a:popR;--d:.15s">{t.cam.me}</div>
+        <div class="mini seq" style="--d:.45s">
+          <div class="plate" id="plate" data-f="0"><span class="syr a f0"></span><span class="syr b f0"></span><span class="cream f0"></span><span class="apple f1"></span><span class="latte f2"></span><span class="plov f3"></span></div>
+          <div class="vf">
+            <i class="seq" style="--a:snap;--d:.85s;--x:-16px;--y:-16px"></i><i class="seq" style="--a:snap;--d:.85s;--x:16px;--y:-16px"></i>
+            <i class="seq" style="--a:snap;--d:.85s;--x:-16px;--y:16px"></i><i class="seq" style="--a:snap;--d:.85s;--x:16px;--y:16px"></i>
+          </div>
+          <span class="scan" id="scan"></span>
+          <span class="lbl seq" id="lbl" style="--a:lbl;--d:2.35s">{f[1]}</span>
+          <span class="cam">камера</span>
+        </div>
+        <div class="bub ai seq" id="aib" style="--a:popL;--d:2.75s">{f[2]}</div>
+        <div class="card kcal seq" style="--d:3.1s">
+          <div class="k-row"><span>{t.cam.left}</span><b><span id="kc">1 140</span> ккал</b></div>
+          <div class="k-bar"><i id="kbar"></i></div>
+          <small class="k-note">{t.cam.note}</small>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

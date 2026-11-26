@@ -1,0 +1,20 @@
+---
+/** Большое время-барабан: цифры прокручиваются, когда экран появляется. Иконка приходит слотом. */
+interface Props { t: string }
+const { t } = Astro.props;
+let d = 0;
+const parts = [...t].map((ch) => {
+  if (ch === ':') return { colon: true as const };
+  const n = Number(ch);
+  const col = Array.from({ length: 10 }, (_, k) => (n + k + 1) % 10);
+  return { colon: false as const, n, col, delay: (d++) * 110 };
+});
+---
+<div class="time">
+  <span class="reel" role="img" aria-label={t}>
+    {parts.map((p) => p.colon
+      ? <span class="colon">:</span>
+      : <span class="dg" data-n={p.n}><span style={`transition-delay:${p.delay}ms`}>{p.col.map((v) => <b>{v}</b>)}</span></span>)}
+  </span>
+  <span class="pic" aria-hidden="true"><slot /></span>
+</div>

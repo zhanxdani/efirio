@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lefiria: концепция C, обложка</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#FFD1E0;--paper-2:#FFE7EF;--plum:#3A0D2A;--plum-2:#6E3A5C;--fx:#FF3D8B;--sun:#FFE24A;
+  --stage:#0E0E10;--stage-2:#1A1A1E;--stage-3:#26262B;--s-ink-2:#B4B4BB;--s-mute:#6A6A73;
+  --disp:"Unbounded",system-ui,sans-serif;--text:"Golos Text",system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{overflow-x:clip}
+body{font-family:var(--text);background:var(--paper);color:var(--plum);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--plum);outline-offset:3px;border-radius:8px}
+
+/* cover */
+.cover{min-height:100svh;padding:calc(16px + env(safe-area-inset-top)) 16px 28px;display:flex;flex-direction:column;position:relative}
+.issue{display:flex;justify-content:space-between;font-size:12px;font-weight:500;color:var(--plum-2)}
+.mast{font:800 clamp(56px,18.5vw,240px)/.82 var(--disp);letter-spacing:-.05em;text-align:center;margin-top:10px;position:relative;z-index:1}
+.star{position:relative;z-index:2;align-self:center;width:min(54vw,290px);aspect-ratio:9/16;margin-top:-.22em;font-size:clamp(56px,18.5vw,240px);background:var(--stage);border-radius:26px;border:5px solid var(--plum);padding:14px;display:flex;flex-direction:column;color:#fff}
+.star .bar{display:flex;gap:3px}.star .bar i{flex:1;height:3px;border-radius:2px;background:var(--stage-3)}.star .bar i.d{background:#fff}
+.star .hd{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px}
+.star .hd b{width:24px;height:24px;border-radius:50%;background:var(--fx);color:#111;display:grid;place-items:center;font:700 10px var(--disp)}
+.star .wave{flex:1;display:flex;align-items:center;justify-content:center;gap:6px}
+.star .wave i{width:9px;border-radius:5px;background:var(--fx);animation:speak .55s ease-in-out infinite alternate}
+.star .wave i:nth-child(2){animation-delay:.1s}.star .wave i:nth-child(3){animation-delay:.2s}.star .wave i:nth-child(4){animation-delay:.3s}.star .wave i:nth-child(5){animation-delay:.4s}
+@keyframes speak{from{height:14px}to{height:64px}}
+.star .sub{font:600 14px/1.5 var(--text);text-align:center}
+.star .sub span{background:var(--fx);color:#111;border-radius:4px;padding:0 3px}
+.stk{position:absolute;z-index:3;display:grid;place-items:center;text-align:center;font-weight:600}
+.stk.round{width:94px;height:94px;border-radius:50%;background:var(--sun);right:-24px;top:16%;transform:rotate(12deg);font:700 12px/1.2 var(--disp);padding:10px}
+.stk.pill{left:-26px;bottom:20%;background:var(--fx);color:#111;padding:8px 14px;border-radius:18px;transform:rotate(-8deg);font-size:13px;white-space:nowrap}
+.lines{display:grid;grid-template-columns:1fr 1fr;gap:18px 16px;margin-top:26px}
+.line b{display:block;font:700 clamp(20px,5.6vw,30px)/1.05 var(--disp);letter-spacing:-.02em}
+.line span{display:block;font-size:14px;line-height:1.35;margin-top:6px;color:var(--plum-2)}
+.code{display:flex;align-items:flex-end;justify-content:space-between;margin-top:24px;font-size:12px;color:var(--plum-2)}
+.barcode{height:34px;width:120px;background:repeating-linear-gradient(90deg,var(--plum) 0 2px,transparent 2px 4px,var(--plum) 4px 5px,transparent 5px 8px,var(--plum) 8px 11px,transparent 11px 12px)}
+
+/* rubrics */
+.inside{background:var(--paper-2);padding:56px 16px}
+.h2{font:800 clamp(30px,8vw,56px)/1 var(--disp);letter-spacing:-.03em}
+.intro{font-size:17px;line-height:1.5;color:var(--plum-2);margin-top:12px;max-width:40ch}
+.spread{display:grid;gap:18px;margin-top:44px;align-items:center}
+.rub{display:inline-block;font-size:13px;font-weight:600;padding:5px 12px;border-radius:14px;background:var(--plum);color:var(--paper)}
+.spread h3{font:700 clamp(24px,6.4vw,38px)/1.1 var(--disp);letter-spacing:-.02em;margin-top:12px}
+.spread p{font-size:16px;line-height:1.5;color:var(--plum-2);margin-top:10px;max-width:40ch}
+.quote{margin-top:14px;border-left:3px solid var(--fx);padding-left:12px;font-size:15px;line-height:1.5}
+.quote em{font-style:normal;color:var(--plum-2)}
+.pic{background:var(--stage);border-radius:24px;aspect-ratio:4/3;position:relative;overflow:hidden;color:#fff;max-width:460px;width:100%}
+.pic .vf{position:absolute;inset:20% 32%}
+.pic .vf i{position:absolute;width:22px;height:22px;border:2.5px solid #fff}
+.pic .vf i:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}.pic .vf i:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}
+.pic .vf i:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}.pic .vf i:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}
+.pic .tag{position:absolute;left:50%;top:10%;transform:translateX(-50%);background:var(--fx);color:#111;font-weight:600;font-size:13px;padding:5px 11px;border-radius:12px;white-space:nowrap}
+.pic .dot{position:absolute;left:50%;top:58%;transform:translate(-50%,-50%);width:70px;height:70px;border-radius:50%;background:#26262B;border:2px solid #8E8E97}
+.pic .ring{position:absolute;inset:14% 0;display:grid;place-items:center}
+.pic .ring b{position:absolute;font:800 34px var(--disp)}
+.pic .rows{position:absolute;inset:16px;display:flex;flex-direction:column;gap:8px;justify-content:center}
+.pic .rows div{background:var(--stage-2);border-radius:14px;padding:11px 12px;font-size:14px;display:flex;gap:10px;align-items:center}
+.pic .rows div b{width:24px;height:24px;border-radius:50%;background:var(--stage-3);display:grid;place-items:center;font:700 11px var(--disp)}
+.pic .rows div.a{background:var(--fx);color:#111}.pic .rows div.a b{background:#111;color:var(--fx)}
+.pic .bars{position:absolute;left:18px;right:18px;bottom:18px;height:62%;display:flex;align-items:flex-end;gap:4px}
+.pic .bars i{flex:1;background:var(--s-mute);border-radius:3px 3px 0 0}.pic .bars i.hit{background:var(--fx)}
+
+/* issues roadmap */
+.issues{padding:56px 0 64px}
+.issues .head{padding:0 16px;display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.arrows{display:none;gap:8px}
+.arrows button{width:44px;height:44px;border-radius:50%;border:2px solid var(--plum);display:grid;place-items:center}
+.shelf{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:28px 16px 12px;scrollbar-width:none}
+.shelf::-webkit-scrollbar{display:none}
+.mag{flex:none;width:200px;height:280px;perspective:900px;scroll-snap-align:start}
+.mag .in{position:relative;width:100%;height:100%;transition:transform .6s cubic-bezier(.2,.7,.2,1);transform-style:preserve-3d}
+.mag[aria-pressed=true] .in{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;border-radius:16px;padding:14px;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:flex;flex-direction:column;text-align:left;border:2px solid var(--plum)}
+.front{background:var(--paper-2)}
+.front .m{font:800 30px/.9 var(--disp);letter-spacing:-.05em}
+.front .n{font:700 13px var(--disp);margin-top:6px;color:var(--plum-2)}
+.front h4{font:700 21px/1.1 var(--disp);margin-top:auto;letter-spacing:-.02em}
+.stamp{position:absolute;right:12px;top:58px;width:76px;height:76px;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;font:700 11px/1.15 var(--disp);text-align:center;transform:rotate(-14deg);padding:6px}
+.mag.done .stamp{color:var(--plum)}
+.mag.now .front{background:var(--fx);color:#111;border-color:#111}
+.mag.now .stamp{background:var(--sun);border-color:#111}
+.mag.next .front{background:transparent;border-style:dashed}
+.mag.later .front{background:var(--plum);color:var(--paper)}
+.back{background:var(--plum);color:var(--paper);transform:rotateY(180deg)}
+.back b{font:700 15px var(--disp)}
+.back ul{list-style:none;margin-top:12px;display:flex;flex-direction:column;gap:9px;font-size:14px;line-height:1.35}
+.back li{display:flex;gap:8px}.back li::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--fx);margin-top:6px}
+.back small{margin-top:auto;font-size:12px;opacity:.7}
+.legend{padding:0 16px;font-size:14px;color:var(--plum-2);margin-top:6px}
+
+/* coupon */
+.cta{padding:16px 16px 64px}
+.coupon{position:relative;border:2.5px dashed var(--plum);border-radius:26px;padding:30px 22px;background:var(--paper-2);max-width:620px;margin:0 auto}
+.coupon .sc{position:absolute;top:-15px;left:28px;background:var(--paper);padding:0 6px}
+.coupon h3{font:800 clamp(26px,7vw,40px)/1.05 var(--disp);letter-spacing:-.03em}
+.coupon p{font-size:16px;line-height:1.5;color:var(--plum-2);margin-top:12px}
+.btn{display:inline-flex;align-items:center;height:56px;padding:0 26px;border-radius:28px;background:var(--plum);color:var(--paper);font-weight:600;font-size:17px;margin-top:22px}
+.coupon small{display:block;margin-top:12px;font-size:13px;color:var(--plum-2)}
+footer{text-align:center;font-size:12px;color:var(--plum-2);padding:0 0 28px}
+
+@media (min-width:900px){
+  .cover{padding:24px 40px 32px}
+  .coverbody{display:grid;grid-template-columns:1fr auto 1fr;gap:40px;align-items:center}
+  .lines{display:contents}
+  .lines .line:nth-child(1){grid-column:1;grid-row:1;align-self:start;text-align:right}
+  .lines .line:nth-child(2){grid-column:1;grid-row:1;align-self:end;text-align:right}
+  .lines .line:nth-child(3){grid-column:3;grid-row:1;align-self:start}
+  .lines .line:nth-child(4){grid-column:3;grid-row:1;align-self:end}
+  .star{grid-column:2;grid-row:1;width:min(25vw,300px)}
+  .inside,.issues .head,.legend{padding-left:max(40px,calc((100vw - 1080px)/2));padding-right:max(40px,calc((100vw - 1080px)/2))}
+  .spread{grid-template-columns:1fr 1fr;gap:56px;max-width:1080px}
+  .spread:nth-of-type(even) .pic{order:-1}
+  .shelf{padding-left:max(40px,calc((100vw - 1080px)/2));padding-right:40px}
+  .arrows{display:flex}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="cover">
+  <div class="issue"><span>Выпуск 5, ноябрь 2026</span><span>Бишкек и Алматы</span></div>
+  <div class="mast">LEFIRIA</div>
+  <div class="coverbody">
+    <div class="star" aria-label="Экран Эфи">
+      <div class="bar"><i class="d"></i><i class="d"></i><i></i><i></i></div>
+      <div class="hd"><b>Э</b>Эфи</div>
+      <div class="wave"><i></i><i></i><i></i><i></i><i></i></div>
+      <p class="sub">Три темы к утру <span>уже готовы</span></p>
+      <span class="stk round">Бесплатно в пилоте</span>
+      <span class="stk pill">ИИ‑агент для блогеров</span>
+    </div>
+    <div class="lines">
+      <div class="line"><b>3 темы</b><span>к утру, со сценариями и суфлёром</span></div>
+      <div class="line"><b>Сколько можно?</b><span>Эфи считает рацион честно</span></div>
+      <div class="line"><b>Конкуренты</b><span>разобраны, пока ты спала</span></div>
+      <div class="line"><b>Голосом</b><span>просто говоришь, Эфи делает</span></div>
+    </div>
+  </div>
+  <div class="code"><span>Для блогеров Кыргызстана и Казахстана</span><span class="barcode" aria-hidden="true"></span></div>
+</header>
+
+<section class="inside">
+  <h2 class="h2">В этом выпуске</h2>
+  <p class="intro">Эфи разговаривает с тобой голосом и берёт на себя всё, что мешает снимать.</p>
+
+  <div class="spread">
+    <div><span class="rub">Камера</span><h3>Она тебя видит</h3><p>Покажи в камеру, что в руках, и Эфи узнает и запишет. Видео никуда не сохраняется.</p>
+      <p class="quote">«Эфи, что у меня в руках?»<br><em>Яблоко. Записала 52 ккал.</em></p></div>
+    <div class="pic"><div class="vf"><i></i><i></i><i></i><i></i></div><span class="tag">яблоко, 52 ккал</span><span class="dot"></span></div>
+  </div>
+
+  <div class="spread">
+    <div><span class="rub">Тарелка</span><h3>Сколько можно, без чувства вины</h3><p>Эфи знает твою норму на день и подсказывает, что съесть. Это не медицинская рекомендация, а заботливый учёт.</p></div>
+    <div class="pic"><div class="ring"><svg width="150" height="150" viewBox="0 0 180 180" style="transform:rotate(-90deg)"><circle cx="90" cy="90" r="76" fill="none" stroke="#26262B" stroke-width="14"/><circle cx="90" cy="90" r="76" fill="none" stroke="#FF3D8B" stroke-width="14" stroke-linecap="round" stroke-dasharray="478" stroke-dashoffset="180"/></svg><b>640</b></div></div>
+  </div>
+
+  <div class="spread">
+    <div><span class="rub">Сценарии</span><h3>Три темы к утру и суфлёр</h3><p>Каждое утро три идеи под твою нишу, сценарий за минуту и суфлёр, который ведёт съёмку. Готовое уходит в Telegram.</p></div>
+    <div class="pic"><div class="rows"><div class="a"><b>A</b>Утро в декрете за 60 секунд</div><div><b>B</b>Что я ем за день, без фильтров</div><div><b>C</b>Три ошибки в сторис</div></div></div>
+  </div>
+
+  <div class="spread">
+    <div><span class="rub">Разведка</span><h3>Пока ты спишь, Эфи смотрит конкурентов</h3><p>За ночь она разбирает их Reels и утром рассказывает, что зашло, почему и что снять тебе.</p></div>
+    <div class="pic"><div class="bars" id="bars"></div></div>
+  </div>
+</section>
+
+<section class="issues">
+  <div class="head">
+    <div><h2 class="h2">Все выпуски</h2><p class="intro">Так Эфи растёт. Нажми на обложку, чтобы заглянуть внутрь.</p></div>
+    <div class="arrows"><button aria-label="Назад" data-dir="-1"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M11 3L5 9l6 6" fill="none" stroke="currentColor" stroke-width="2.2"/></svg></button><button aria-label="Вперёд" data-dir="1"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M7 3l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2"/></svg></button></div>
+  </div>
+  <div class="shelf" id="shelf"></div>
+  <p class="legend">Сплошная обложка уже работает, пунктир ещё впереди.</p>
+</section>
+
+<section class="cta" id="pilot">
+  <div class="coupon">
+    <svg class="sc" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#3A0D2A" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="7" r="3"/><circle cx="6" cy="17" r="3"/><path d="M8.5 8.5L20 18M8.5 15.5L20 6"/></svg>
+    <h3>Купон на бесплатный пилот</h3>
+    <p>Сейчас Эфи пробуют первые блогеры. Оставь заявку в Telegram, и мы пришлём приглашение, как только освободится место.</p>
+    <a class="btn" href="https://t.me/lefiriabot" target="_blank" rel="noopener">Получить в Telegram</a>
+    <small>Вход через Telegram, без паролей и карт</small>
+  </div>
+</section>
+<footer>Lefiria, 2026</footer>
+
+<script>
+const hs=[30,44,22,58,36,90,40,28,52,34,66,24,48,96,38,30,56,42,26,62,34,84,46,30];
+document.getElementById('bars').innerHTML=hs.map(h=>`<i style="height:${h}%" class="${h>80?'hit':''}"></i>`).join('');
+const MAGS=[
+  ['done','Голос и камера',['Говоришь, Эфи отвечает голосом','Видит тебя в камеру','Три голоса на выбор']],
+  ['done','Рацион',['Норма на день','«Сколько можно»','Еда прямо из камеры']],
+  ['done','Темы и сценарии',['Три темы каждое утро','Суфлёр на съёмке','Отправка в Telegram']],
+  ['done','Разбор конкурентов',['Reels конкурентов ночью','Что зашло и почему','Темы с доказательствами']],
+  ['now','Пилот',['Первые блогеры Кыргызстана и Казахстана','Бесплатно, по приглашениям','Слушаем и правим']],
+  ['next','Языки и твой голос',['Казахский, кыргызский, английский','Озвучка твоим голосом','Перебивать Эфи голосом']],
+  ['next','TikTok и Shorts',['Разбор TikTok','Разбор YouTube Shorts']],
+  ['later','Автомонтаж',['Нарезка пауз','Субтитры','Готовый вертикальный ролик']]
+];
+const STAMP={done:'в продаже',now:'в печати',next:'скоро',later:'в мечтах'};
+const shelf=document.getElementById('shelf');
+MAGS.forEach(([st,t,li],i)=>{
+  const b=document.createElement('button');b.className='mag '+st;b.setAttribute('aria-pressed','false');
+  b.setAttribute('aria-label',`Выпуск ${i+1}: ${t}, ${STAMP[st]}`);
+  b.innerHTML=`<div class="in"><div class="face front"><span class="m">LEFIRIA</span><span class="n">№${i+1}</span><span class="stamp">${STAMP[st]}</span><h4>${t}</h4></div><div class="face back"><b>В номере</b><ul>${li.map(x=>`<li>${x}</li>`).join('')}</ul><small>Нажми, чтобы закрыть</small></div></div>`;
+  b.onclick=()=>b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');
+  shelf.appendChild(b);
+});
+document.querySelectorAll('.arrows button').forEach(a=>a.onclick=()=>shelf.scrollBy({left:216*2*a.dataset.dir,behavior:'smooth'}));
+shelf.scrollLeft=0;
+</script>
+</body>
+</html>

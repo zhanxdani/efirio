@@ -1,0 +1,20 @@
+---
+import type { Dict } from '../../i18n/types';
+import Time from '../Time.astro';
+interface Props { t: Dict }
+const { t } = Astro.props;
+---
+<section id="roadsec" data-h="28" data-top="#140C45" data-bot="#3E1A6B" data-night>
+  <div class="aur" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="txt">
+      <Time t="04:00"><svg viewBox="0 0 28 28" class="tw"><path d="M14 3.5l2.4 7.1 7.1 2.4-7.1 2.4L14 22.5l-2.4-7.1-7.1-2.4 7.1-2.4z"/></svg></Time>
+      <h2>{t.road.h2}</h2>
+      <p class="lead">{t.road.lead}</p>
+    </div>
+    <div class="roadwrap">
+      <div class="road" id="roadmap"></div>
+      <div class="rdetail" id="rdetail" aria-live="polite"></div>
+    </div>
+  </div>
+</section>

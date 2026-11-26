@@ -1,0 +1,36 @@
+---
+import type { Dict } from '../../i18n/types';
+interface Props { t: Dict }
+const { t } = Astro.props;
+let ci = 0;
+const lines = t.hero.h1.map((line) => line.split(' ').map((w) => [...w].map((c) => ({ c, i: ci++ }))));
+const firstPhrase = t.dyn.PH[0].split(' ');
+---
+<section id="hero" data-h="6.8334" data-top="#FFB0C8" data-bot="#FFDCA3" data-rays>
+  <div class="bubbles" aria-hidden="true"></div>
+  <div class="wrap two">
+    <div>
+      <p class="tag seq" style="--d:.1s"><i></i><span>{t.hero.tag}</span></p>
+      <h1 aria-label={t.hero.h1.join(' ')}>
+        {lines.map((words, li) => (
+          <Fragment>
+            {li > 0 && <br />}
+            {words.map((w, wi) => (
+              <Fragment>{wi > 0 && ' '}<span class="w" aria-hidden="true">{w.map((x) => <span class="ch" style={`--i:${x.i}`}>{x.c}</span>)}</span></Fragment>
+            ))}
+          </Fragment>
+        ))}
+      </h1>
+      <p class="lead seq" style="--d:1s">{t.hero.lead}</p>
+      <div class="cue seq" style="--d:1.3s"><i></i><span>{t.hero.cue}</span></div>
+    </div>
+    <div class="side lift">
+      <div class="voice seq" id="voice" style="--d:.9s;--du:.8s">
+        <div class="v-top"><span class="live"></span><span>{t.hero.vTop}</span><span class="hint">{t.hero.vHint}</span></div>
+        <button class="orb" id="orb" aria-label="Эфи"><span class="orb-c"></span><span class="eq"><i></i><i></i><i></i><i></i><i></i></span></button>
+        <p class="subs" id="subs">{firstPhrase.map((w, i) => <Fragment>{i > 0 && ' '}<span class="said">{w}</span></Fragment>)}</p>
+        <div class="sw"><span>{t.hero.vColor}</span><div class="sws" id="sws"></div></div>
+      </div>
+    </div>
+  </div>
+</section>

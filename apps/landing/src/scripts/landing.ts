@@ -1,0 +1,416 @@
+import Lenis from 'lenis';
+import { gsap } from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import type { Dyn, Stage } from '../i18n/types';
+
+gsap.registerPlugin(ScrollTrigger);
+
+type RGB = [number, number, number];
+interface Sec { el: HTMLElement; id: string; h: number; top: RGB; bot: RGB; n: number; r: number; tok: number; y0: number; hh: number }
+
+const q = <T extends Element = HTMLElement>(s: string, r: ParentNode = document): T => {
+  const e = r.querySelector<T>(s);
+  if (!e) throw new Error(`Нет элемента ${s}`);
+  return e;
+};
+const qa = <T extends Element = HTMLElement>(s: string, r: ParentNode = document): T[] => [...r.querySelectorAll<T>(s)];
+const clamp = (v: number, a = 0, b = 1): number => Math.min(b, Math.max(a, v));
+const sm = (t: number): number => t * t * (3 - 2 * t);
+const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)) as RGB;
+const toHex = (c: RGB): string => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const nb = (v: number): string => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const store = {
+  get(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k: string, v: string): void { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } },
+};
+
+const ACC: [string, string, string, string, string][] = [
+  ['пудра', '#FFB8D2', '#FFE3EE', '255,184,210', '#1C1530'],
+  ['фуксия', '#FF3D8B', '#FFB8D2', '255,61,139', '#1C1530'],
+  ['фиолет', '#7C52FF', '#CBBDFF', '124,82,255', '#FFFFFF'],
+  ['кобальт', '#3366FF', '#ADC2FF', '51,102,255', '#FFFFFF'],
+  ['изумруд', '#12B886', '#A8EBD4', '18,184,134', '#1C1530'],
+  ['лайм', '#C6F432', '#ECFBB5', '198,244,50', '#1C1530'],
+];
+
+const ICONS: Record<string, string> = {
+  voice: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  food: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/>',
+  script: '<path d="M6 4h12v16H6zM9 9h6M9 13h6M9 17h3"/>',
+  spy: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  pilot: '<path d="M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4z"/>',
+  lang: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  myvoice: '<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>',
+  shorts: '<rect x="6" y="3" width="12" height="18" rx="3"/><path d="M10.5 9.5v5l4-2.5z"/>',
+  edit: '<circle cx="6" cy="7" r="3"/><circle cx="6" cy="17" r="3"/><path d="M8.5 8.5L20 18M8.5 15.5L20 6"/>',
+};
+const RK: [string, Stage][] = [['voice', 'done'], ['food', 'done'], ['script', 'done'], ['spy', 'done'], ['pilot', 'now'], ['lang', 'next'], ['myvoice', 'next'], ['shorts', 'next'], ['edit', 'later']];
+
+export function start(): void {
+  const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const root = document.documentElement;
+  const T = JSON.parse(q('#dyn').textContent ?? '{}') as Dyn;
+
+  /* ---------- язык: запоминаем выбор, при первом визите берём язык телефона ---------- */
+  const langEl = q('#lang'), langBtn = q('#langBtn');
+  langBtn.addEventListener('click', (e) => { e.stopPropagation(); langBtn.setAttribute('aria-expanded', String(langEl.classList.toggle('open'))); });
+  document.addEventListener('click', (e) => { if (!langEl.contains(e.target as Node)) { langEl.classList.remove('open'); langBtn.setAttribute('aria-expanded', 'false'); } });
+  qa<HTMLAnchorElement>('.lang-menu a').forEach((a) => a.addEventListener('click', () => store.set('lf-lang', a.dataset.l ?? 'ru')));
+  if (location.pathname === '/') {
+    const saved = store.get('lf-lang');
+    const nav = navigator.language.toLowerCase();
+    const want = saved ?? (nav.startsWith('ky') ? 'ky' : nav.startsWith('kk') ? 'kk' : 'ru');
+    if (want === 'ky' || want === 'kk') { location.replace(`/${want}/`); return; }
+  }
+
+  /* ---------- плавная прокрутка ---------- */
+  const lenis = RM ? null : new Lenis({ lerp: 0.1, anchors: true, autoRaf: false });
+  if (lenis) {
+    lenis.on('scroll', () => { ScrollTrigger.update(); req(); });
+    gsap.ticker.add((time) => lenis.raf(time * 1000));
+    gsap.ticker.lagSmoothing(0);
+  }
+
+  /* ---------- цвет Эфи ---------- */
+  const sws = q('#sws');
+  sws.innerHTML = ACC.map((a, i) => `<button style="--c:${a[1]}" aria-label="${a[0]}" data-k="${i}"></button>`).join('');
+  const setAcc = (i: number): void => {
+    const a = ACC[i];
+    root.style.setProperty('--fx', a[1]); root.style.setProperty('--fx2', a[2]); root.style.setProperty('--fx-rgb', a[3]); root.style.setProperty('--on-fx', a[4]);
+    qa('button', sws).forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)));
+    store.set('lf-acc', String(i));
+  };
+  sws.addEventListener('click', (e) => { const b = (e.target as Element).closest<HTMLElement>('button'); if (b) setAcc(Number(b.dataset.k)); });
+  const savedAcc = Number(store.get('lf-acc') ?? 1);
+  setAcc(ACC[savedAcc] ? savedAcc : 1);
+
+  /* ---------- звёзды ---------- */
+  const field = (n: number): string => Array.from({ length: n }, () => `${Math.round(Math.random() * innerWidth)}px ${Math.round(Math.random() * innerHeight * 0.85)}px 0 ${Math.random() < 0.15 ? 1 : 0}px rgba(255,255,255,${(0.35 + Math.random() * 0.65).toFixed(2)})`).join(',');
+  qa('.stars i').forEach((el, i) => { el.style.boxShadow = field(i ? 30 : 55); });
+
+  /* ---------- подсказки на графике ---------- */
+  const chart = q('#chart'), tip = q('#tip');
+  let tipK = -1;
+  const showTip = (k: number): void => {
+    tipK = k;
+    const b = q(`.hit[data-k="${k}"]`, chart);
+    qa('.hit', chart).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    tip.innerHTML = `<b>${T.WHYT}</b>${T.WHY[k]}`;
+    const tw = 236, bx = b.offsetLeft + b.offsetWidth / 2;
+    tip.style.left = `${clamp(bx - tw / 2, -4, chart.clientWidth - tw + 4)}px`;
+    tip.classList.add('on');
+  };
+  chart.addEventListener('click', (e) => { const b = (e.target as Element).closest<HTMLElement>('.hit'); if (b) showTip(Number(b.dataset.k)); });
+  addEventListener('resize', () => { if (tipK >= 0) showTip(tipK); });
+
+  /* ---------- пузырьки ---------- */
+  const popB = (b: HTMLElement): void => {
+    if (b.classList.contains('pop')) return;
+    const box = b.parentElement;
+    if (!box) return;
+    const r = b.getBoundingClientRect(), br = box.getBoundingClientRect();
+    const w = document.createElement('span');
+    w.className = 'bw'; w.textContent = T.WORDS[Math.floor(Math.random() * T.WORDS.length)];
+    w.style.left = `${r.left - br.left + r.width / 2}px`; w.style.top = `${r.top - br.top}px`;
+    box.append(w); setTimeout(() => w.remove(), 1300);
+    b.classList.add('pop'); setTimeout(() => b.classList.remove('pop'), 2400);
+  };
+  qa('.bubbles').forEach((box, bi) => {
+    for (let i = 0; i < (bi ? 6 : 8); i++) {
+      const s = 26 + Math.random() * 44, d = 10 + Math.random() * 9;
+      const b = document.createElement('span');
+      b.className = 'bb';
+      b.style.cssText = `--s:${s.toFixed(0)}px;--x:${(Math.random() * 92).toFixed(1)}%;--d:${d.toFixed(1)}s;--dl:${(-Math.random() * d).toFixed(1)}s;--sw:${(2 + Math.random() * 3).toFixed(1)}s`;
+      b.innerHTML = '<i></i>';
+      b.addEventListener('pointerdown', () => popB(b));
+      box.append(b);
+    }
+  });
+
+  /* ---------- выборы: ниша, блюдо, место ---------- */
+  const press = (box: HTMLElement, k: number): void => qa('button', box).forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.k) === k)));
+  const replay = (list: [HTMLElement, number?][]): void => {
+    list.forEach(([e]) => { e.style.animation = 'none'; });
+    void document.body.offsetWidth;
+    list.forEach(([e, d]) => { e.style.animation = ''; if (d !== undefined) e.style.animationDelay = `${d}s`; });
+  };
+  let ni = 0, fi = 0, sentN = 1;
+  const niches = q('#niches');
+  niches.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest<HTMLElement>('button');
+    if (!b || Number(b.dataset.k) === ni) return;
+    ni = Number(b.dataset.k); press(niches, ni);
+    const topics = q('#topics');
+    topics.innerHTML = T.NICHE[ni][1].map((s, j) => `<li class="seq" style="--a:liIn;--d:${(2.45 + j * 0.2).toFixed(2)}s">${s}</li>`).join('');
+    q('#sentS').textContent = `${T.SCRIPT} «${T.NICHE[ni][1][0]}»`;
+    replay([[q('#push'), 0], [q('#typing'), 0.1], [q('#tgm'), 1.2], ...qa('li', topics).map((li, j): [HTMLElement, number] => [li, 1.45 + j * 0.15])]);
+  });
+  const foods = q('#foods');
+  foods.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest<HTMLElement>('button');
+    if (!b || Number(b.dataset.k) === fi) return;
+    fi = Number(b.dataset.k); press(foods, fi);
+    const f = T.FOOD[fi];
+    q('#lbl').textContent = f[1]; q('#aib').textContent = f[2]; q('#plate').dataset.f = String(fi);
+    replay([[q('#scan'), 0.15], [q('#lbl'), 1.5], [q('#aib'), 1.8]]);
+    const o = secById('cam'); o.tok++; void kcal(o, o.tok, 1900);
+  });
+  const places = q('#places');
+  places.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest<HTMLElement>('button');
+    if (!b) return;
+    const pi = Number(b.dataset.k); press(places, pi);
+    q('#placeT').textContent = T.PLACE[pi][1];
+    q('#beams').style.setProperty('--beam', ['rgba(255,255,255,.5)', 'rgba(255,170,90,.42)', 'rgba(255,214,110,.6)'][pi]);
+  });
+  const fly = q<SVGAnimationElement>('#fly');
+  q('#again').addEventListener('click', () => {
+    sentN++; q<SVGTextElement>('#badgeN').textContent = String(sentN);
+    replay([[q('.flight .tm')], [q('.flight .plane')], [q('.flight .badge')], [q('.flight .wig')], [q('.sent'), 1.7], [q('.sent .ck'), 2.1]]);
+    try { fly.beginElement(); } catch { /* SMIL недоступен */ }
+  });
+
+  /* ---------- секции и небо ---------- */
+  const SEC: Sec[] = qa('main>section').map((el) => ({
+    el, id: el.id, h: Number(el.dataset.h), top: hex(el.dataset.top ?? '#FFFFFF'), bot: hex(el.dataset.bot ?? '#FFFFFF'),
+    n: el.hasAttribute('data-night') ? 1 : 0, r: el.hasAttribute('data-rays') ? 1 : 0, tok: 0, y0: 0, hh: 1,
+  }));
+  const secById = (id: string): Sec => SEC.find((s) => s.id === id) ?? SEC[0];
+  const fmt = (h: number): string => { const m = Math.round(h * 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+  const bars = q('#bars');
+  bars.innerHTML = SEC.map((o) => `<button aria-label="${fmt(o.h % 24)}" title="${fmt(o.h % 24)}"><i><b></b></i></button>`).join('');
+  const barB = qa('b', bars);
+  const goTo = (j: number): void => {
+    const o = SEC[clamp(j, 0, SEC.length - 1)];
+    if (lenis) lenis.scrollTo(o.el); else scrollTo({ top: o.y0 });
+  };
+  qa('button', bars).forEach((b, j) => b.addEventListener('click', () => goTo(j)));
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const c = scrollY + innerHeight / 2;
+    let cur = 0;
+    SEC.forEach((o, j) => { if (c >= o.y0) cur = j; });
+    goTo(cur + (e.key === 'ArrowRight' ? 1 : -1)); e.preventDefault();
+  });
+
+  const sun = q('#sun'), moon = q('#moon'), rays = q('#rays'), stars = q('#stars'), clouds = q('#clouds'), clock = q('#clockt');
+  const meta = q<HTMLMetaElement>('meta[name=theme-color]');
+  let A: number[] = [], queued = false, lastSky = '', lastNight: boolean | null = null, lastClock = '';
+  const arc = (f: number, W: number, H: number): [number, number] => [W * (0.1 + 0.8 * f), H * 0.9 - Math.sin(Math.PI * clamp(f)) * H * 0.6 + Math.max(-f, f - 1, 0) * H * 2.5];
+  function req(): void { if (!queued) { queued = true; requestAnimationFrame(frame); } }
+  function frame(): void {
+    queued = false;
+    const y = scrollY, W = innerWidth, H = innerHeight;
+    let i = 0;
+    while (i < A.length - 2 && y >= A[i + 1]) i++;
+    const tt = clamp((y - A[i]) / (A[i + 1] - A[i])), e = sm(clamp((tt - 0.3) / 0.4));
+    const a = SEC[i], b = SEC[i + 1];
+    const top = toHex(mix(a.top, b.top, e)), bot = toHex(mix(a.bot, b.bot, e));
+    if (top + bot !== lastSky) { lastSky = top + bot; root.style.setProperty('--sky-top', top); root.style.setProperty('--sky-bot', bot); meta.content = top; }
+    const n = a.n + (b.n - a.n) * e, r = a.r + (b.r - a.r) * e;
+    stars.style.opacity = n.toFixed(3); clouds.style.opacity = (1 - n).toFixed(3); rays.style.opacity = r.toFixed(3);
+    const night = n > 0.5;
+    if (night !== lastNight) { lastNight = night; document.body.classList.toggle('night', night); }
+    const h = a.h + (b.h - a.h) * tt, txt = fmt(h);
+    if (txt !== lastClock) { lastClock = txt; clock.textContent = txt; }
+    const hd = h % 24, f = (hd - 6) / 13.6, sp = arc(f, W, H);
+    sun.style.transform = `translate3d(${sp[0].toFixed(1)}px,${sp[1].toFixed(1)}px,0)`;
+    rays.style.transform = sun.style.transform;
+    sun.style.setProperty('--sun-c', toHex(mix([255, 122, 61], [255, 212, 92], clamp(Math.sin(Math.PI * clamp(f)) * 2.4))));
+    const hm = hd < 12 ? hd + 24 : hd, mp = arc((hm - 20) / 10.5, W, H);
+    moon.style.transform = `translate3d(${mp[0].toFixed(1)}px,${mp[1].toFixed(1)}px,0)`;
+    SEC.forEach((o, j) => { barB[j].style.transform = `scaleX(${clamp((y + H / 2 - o.y0) / o.hh).toFixed(3)})`; });
+    roadFrame();
+  }
+
+  /* ---------- сценарии экранов ---------- */
+  const countTo = (el: HTMLElement, from: number, to: number, dur: number, o: Sec, tok: number): void => {
+    const t0 = performance.now();
+    const step = (now: number): void => {
+      if (o.tok !== tok) return;
+      const p = clamp((now - t0) / dur);
+      el.textContent = nb(Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  let vk = 0;
+  const voice = async (o: Sec, tok: number, now = false): Promise<void> => {
+    const v = q('#voice'), s = q('#subs');
+    if (RM) { s.textContent = T.PH[vk]; return; }
+    if (!now) await sleep(1300);
+    while (o.tok === tok) {
+      s.innerHTML = T.PH[vk].split(' ').map((w) => `<span>${w}</span>`).join(' ');
+      const sp = qa('span', s);
+      v.classList.add('talk');
+      for (let j = 0; j < sp.length; j++) {
+        if (o.tok !== tok) { v.classList.remove('talk'); return; }
+        if (j) sp[j - 1].className = 'said';
+        sp[j].className = 'now';
+        await sleep(330);
+      }
+      sp[sp.length - 1].className = 'said'; v.classList.remove('talk');
+      await sleep(1700);
+      if (o.tok !== tok) return;
+      vk = (vk + 1) % T.PH.length;
+    }
+  };
+  q('#orb').addEventListener('click', () => { const o = SEC[0]; vk = (vk + 1) % T.PH.length; o.tok++; void voice(o, o.tok, true); });
+  const kcal = async (o: Sec, tok: number, wait: number): Promise<void> => {
+    const el = q('#kc'), bar = q('#kbar'), left = 1450 - T.FOOD[fi][3];
+    if (RM) { el.textContent = nb(left); bar.style.width = `${left / 18}%`; return; }
+    el.textContent = nb(1450); bar.style.width = `${1450 / 18}%`;
+    await sleep(wait);
+    if (o.tok !== tok) return;
+    bar.style.width = `${(left / 18).toFixed(1)}%`;
+    countTo(el, 1450, left, 1000, o, tok);
+  };
+  const prompter = async (o: Sec, tok: number): Promise<void> => {
+    if (RM) return;
+    const win = q('#pwin'), box = q('#plines'), rec = q('#rect'), t0 = Date.now();
+    let i = 0;
+    const tick = setInterval(() => {
+      if (o.tok !== tok) { clearInterval(tick); return; }
+      rec.textContent = `00:${String(Math.floor((Date.now() - t0) / 1000) % 60).padStart(2, '0')}`;
+    }, 250);
+    while (o.tok === tok) {
+      const ls = qa('p', box);
+      i %= ls.length;
+      ls.forEach((l, j) => l.classList.toggle('on', j === i));
+      const l = ls[i];
+      box.style.transform = `translateY(${(win.clientHeight / 2 - l.offsetTop - l.offsetHeight / 2).toFixed(1)}px)`;
+      await sleep(1800);
+      i++;
+    }
+  };
+  const counters = async (o: Sec, tok: number): Promise<void> => {
+    const els = qa('[data-count]');
+    if (RM) return;
+    els.forEach((e) => { e.textContent = '0'; });
+    await sleep(2000);
+    if (o.tok !== tok) return;
+    els.forEach((e) => countTo(e, 0, Number(e.dataset.count), 1100, o, tok));
+  };
+  const enter = (o: Sec): void => {
+    const tok = o.tok;
+    if (o.id === 'hero') void voice(o, tok);
+    if (o.id === 'cam') void kcal(o, tok, 3500);
+    if (o.id === 'shoot') void prompter(o, tok);
+    if (o.id === 'night') void counters(o, tok);
+    if (o.id === 'send' && !RM) { try { fly.beginElement(); } catch { /* SMIL недоступен */ } }
+  };
+  const io = new IntersectionObserver((es) => es.forEach((en) => {
+    const o = SEC.find((s) => s.el === en.target);
+    if (!o) return;
+    const on = o.el.classList.contains('in');
+    if (en.intersectionRatio >= 0.25 && !on) { o.el.classList.add('in'); o.tok++; enter(o); }
+    else if (!en.isIntersecting && on) { o.el.classList.remove('in'); o.tok++; }
+  }), { threshold: [0, 0.25] });
+
+  /* ---------- дорога ---------- */
+  const XS = [40, 76, 40, 18, 40, 76, 40, 18, 40], STEP = 104, TOP = 44;
+  const road = q('#roadmap'), det = q('#rdetail');
+  let pts: [number, number][] = [], Ls: number[] = [0], rDone: SVGPathElement | null = null, rGlow: SVGPathElement | null = null, comet: SVGGElement | null = null;
+  let nodes: { b: HTMLButtonElement; l: HTMLSpanElement }[] = [], sel = 4, manual = false, tapY = 0, lastK: number | null = null, roadW = 0;
+  road.style.height = `${TOP * 2 + STEP * (RK.length - 1)}px`;
+  const seg = (a: number, b: number): string => {
+    let d = `M${pts[a][0]} ${pts[a][1]}`;
+    for (let i = a + 1; i <= b; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; d += ` C${x0} ${y0 + STEP / 2} ${x1} ${y1 - STEP / 2} ${x1} ${y1}`; }
+    return d;
+  };
+  const pick = (i: number, quiet = false): void => {
+    sel = i;
+    const st = RK[i][1], [title, d] = T.ROAD[i];
+    nodes.forEach((n, j) => n.b.setAttribute('aria-pressed', String(j === i)));
+    det.innerHTML = `<div class="${quiet ? '' : 'rd-in'}"><span class="chip ${st}">${T.ST[st]}</span><h3>${title}</h3><p>${d}</p></div>`;
+  };
+  function drawRoad(): void {
+    const w = road.clientWidth;
+    if (!w || w === roadW) return;
+    roadW = w;
+    pts = XS.map((x, i): [number, number] => [(x / 100) * w, TOP + i * STEP]);
+    road.innerHTML = `<svg aria-hidden="true"><path class="r-all" d="${seg(0, 8)}"/><path class="r-glow" d="${seg(0, 4)}"/><path class="r-done" d="${seg(0, 4)}"/><g class="comet"><circle r="15"/><circle r="6"/></g></svg>`;
+    const svg = q<SVGSVGElement>('svg', road);
+    rGlow = q<SVGPathElement>('.r-glow', svg); rDone = q<SVGPathElement>('.r-done', svg); comet = q<SVGGElement>('.comet', svg);
+    const tmp = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    svg.append(tmp);
+    Ls = [0];
+    for (let i = 1; i <= 4; i++) { tmp.setAttribute('d', seg(0, i)); Ls.push(tmp.getTotalLength()); }
+    tmp.remove();
+    [rGlow, rDone].forEach((p) => { p.style.strokeDasharray = `${Ls[4]} ${Ls[4]}`; });
+    nodes = RK.map(([ic, st], i) => {
+      const [x, y] = pts[i], title = T.ROAD[i][0];
+      const b = document.createElement('button');
+      b.className = `node ${st}`; b.style.left = `${x}px`; b.style.top = `${y}px`;
+      b.setAttribute('aria-label', `${title}, ${T.ST[st]}`);
+      b.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[ic]}</svg>`;
+      b.addEventListener('click', () => { manual = true; tapY = scrollY; pick(i); });
+      const l = document.createElement('span');
+      l.className = 'nlabel'; l.innerHTML = `${title}<small>${T.ST[st]}</small>`; l.style.top = `${y}px`;
+      if (XS[i] > 60) { l.style.right = `${w - x + 44}px`; l.style.textAlign = 'right'; l.style.setProperty('--dx', '12px'); }
+      else { l.style.left = `${x + 44}px`; l.style.setProperty('--dx', '-12px'); }
+      road.append(b, l);
+      return { b, l };
+    });
+    lastK = null; pick(sel, true); roadFrame();
+  }
+  function roadFrame(): void {
+    if (!rDone || !rGlow || !comet) return;
+    const r = road.getBoundingClientRect();
+    const k = RM ? 9 : (innerHeight * 0.62 - r.top - TOP) / STEP;
+    if (lastK !== null && Math.abs(k - lastK) < 0.004) return;
+    lastK = k;
+    const kk = clamp(k, 0, 4), i = Math.min(3, Math.floor(kk)), len = Ls[i] + (Ls[i + 1] - Ls[i]) * (kk - i);
+    const off = (Ls[4] - len).toFixed(1);
+    rDone.style.strokeDashoffset = off; rGlow.style.strokeDashoffset = off;
+    const p = rDone.getPointAtLength(len);
+    comet.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
+    comet.style.opacity = k > -0.2 ? '1' : '0';
+    nodes.forEach((n, j) => { const on = k >= j - (j <= 4 ? 0.04 : 0.4); n.b.classList.toggle('on', on); n.l.classList.toggle('on', on); });
+    if (manual && Math.abs(scrollY - tapY) > 180) manual = false;
+    if (!manual) { const s = clamp(Math.round(k), 0, 8); if (s !== sel) pick(s); }
+  }
+
+  /* ---------- бесшовность: текст и карточки ведёт прокрутка ---------- */
+  if (!RM) {
+    qa('section .txt').forEach((el) => {
+      gsap.fromTo(el, { autoAlpha: 0, y: 60 }, { autoAlpha: 1, y: 0, ease: 'none', scrollTrigger: { trigger: el, start: 'top 95%', end: 'top 55%', scrub: true } });
+    });
+    qa('section .side').forEach((el) => {
+      gsap.fromTo(el, { y: 70 }, { y: -70, ease: 'none', scrollTrigger: { trigger: el.closest('section') ?? el, start: 'top bottom', end: 'bottom top', scrub: true } });
+    });
+  }
+
+  /* ---------- замеры и запуск ---------- */
+  const fitReels = (): void => {
+    qa('.dg').forEach((dg) => {
+      const m = document.createElement('span');
+      m.textContent = dg.dataset.n ?? '0';
+      m.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
+      dg.parentElement?.append(m);
+      dg.style.width = `${(m.getBoundingClientRect().width / parseFloat(getComputedStyle(dg).fontSize)).toFixed(3)}em`;
+      m.remove();
+    });
+  };
+  const measure = (): void => {
+    fitReels();
+    SEC.forEach((o) => { o.y0 = o.el.offsetTop; o.hh = o.el.offsetHeight; });
+    A = SEC.map((o) => o.y0 + o.hh / 2 - innerHeight / 2);
+    qa('.bubbles').forEach((b) => b.style.setProperty('--rise', `${(b.parentElement?.offsetHeight ?? innerHeight) + 180}px`));
+    sun.style.setProperty('--sz', `${innerWidth >= 900 ? 170 : 116}px`);
+    drawRoad(); lastK = null; req();
+    ScrollTrigger.refresh();
+  };
+  SEC.forEach((o) => io.observe(o.el));
+  SEC.forEach((o) => {
+    const r = o.el.getBoundingClientRect(), vis = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+    if (vis >= Math.min(r.height, innerHeight) * 0.25) { o.el.classList.add('in'); o.tok++; enter(o); }
+  });
+  addEventListener('scroll', req, { passive: true });
+  addEventListener('resize', () => { roadW = 0; measure(); });
+  addEventListener('load', measure);
+  void document.fonts.ready.then(measure);
+  measure();
+}

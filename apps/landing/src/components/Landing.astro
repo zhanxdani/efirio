@@ -1,0 +1,63 @@
+---
+import '@fontsource/golos-text/400.css';
+import '@fontsource/golos-text/500.css';
+import '@fontsource/golos-text/600.css';
+import '@fontsource/unbounded/500.css';
+import '@fontsource/unbounded/700.css';
+import '@fontsource/unbounded/800.css';
+import '@fontsource/montserrat/700.css';
+import '@fontsource/montserrat/800.css';
+import '@fontsource-variable/fraunces/full-italic.css';
+import 'lenis/dist/lenis.css';
+import '../styles/landing.css';
+import type { Dict } from '../i18n/types';
+import { LANGS } from '../i18n/types';
+import Sky from './Sky.astro';
+import Header from './Header.astro';
+import Logo from './Logo.astro';
+import Hero from './sections/Hero.astro';
+import Morning from './sections/Morning.astro';
+import Camera from './sections/Camera.astro';
+import Shoot from './sections/Shoot.astro';
+import Send from './sections/Send.astro';
+import Night from './sections/Night.astro';
+import Road from './sections/Road.astro';
+import Pilot from './sections/Pilot.astro';
+interface Props { t: Dict }
+const { t } = Astro.props;
+---
+<!doctype html>
+<html lang={t.lang}>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#FFB0C8" />
+  <title>{t.title}</title>
+  <meta name="description" content={t.description} />
+  {LANGS.map((l) => <link rel="alternate" hreflang={l.lang} href={l.href} />)}
+  <script is:inline>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+  <Sky />
+  <Header t={t} />
+  <main>
+    <Hero t={t} />
+    <Morning t={t} />
+    <Camera t={t} />
+    <Shoot t={t} />
+    <Send t={t} />
+    <Night t={t} />
+    <Road t={t} />
+    <Pilot t={t} />
+  </main>
+  <footer>
+    <div class="bigmark" role="img" aria-label="Lefiria"><Logo /></div>
+    <p>{t.footer}</p>
+  </footer>
+  <script type="application/json" id="dyn" set:html={JSON.stringify(t.dyn)} />
+  <script>
+    import { start } from '../scripts/landing';
+    start();
+  </script>
+</body>
+</html>

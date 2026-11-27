@@ -79,6 +79,7 @@ export async function runResearchTool(name: string, input: unknown, state: ToolS
     if (!r.ok) {
       const why = r.code === "no_competitors" ? "Конкурентов нет: сначала добавь хотя бы одного."
         : r.code === "running" ? "Разбор уже идёт, подожди."
+        : r.code === "daily_limit" ? "Разбор вручную — раз в день, сегодня он уже был. Скажи блогеру: новые ролики конкурентов разберутся ночью сами, утром будут темы."
         : "Платные функции сейчас на перерыве, разбор запустить нельзя.";
       return { result: why, isError: true, events: [] };
     }

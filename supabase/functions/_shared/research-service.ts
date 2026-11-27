@@ -7,7 +7,7 @@
 //   analyzing → done: three topics with their evidence reels and scripts for the blogger's day.
 //   Any failure → failed with the text; the owner is told; the blogger gets topics by niche (F-51).
 import type { ScriptWriter } from "./content.ts";
-import { day as contentDay, startJob, TOPIC_COLORS, writerProfile } from "./content-service.ts";
+import { day as contentDay, localMidnightIso, startJob, TOPIC_COLORS, writerProfile } from "./content-service.ts";
 import type { ContentCtx } from "./content-service.ts";
 import { decideLimits } from "./limits.ts";
 import type { LimitCode } from "./limits.ts";
@@ -59,7 +59,10 @@ export function normalizeUsername(raw: unknown): string | null {
 
 // --- starting a run -----------------------------------------------------------------------------------
 
-export type StartRunResult = { ok: true; run: ResearchRun } | { ok: false; code: LimitCode | "no_competitors" | "running" };
+export type StartRunResult = { ok: true; run: ResearchRun } | { ok: false; code: LimitCode | "no_competitors" | "running" | "daily_limit" };
+
+/** F-45a: a blogger starts one run a local day (the first or a manual one); the nightly run and the owner are not counted. */
+export const MANUAL_RUNS_PER_DAY = 1;
 
 export async function startRun(deps: ResearchDeps, userId: string, kind: ResearchKind): Promise<StartRunResult> {
   const [competitors, latest, settings, spent] = await Promise.all([
@@ -70,6 +73,14 @@ export async function startRun(deps: ResearchDeps, userId: string, kind: Researc
   ]);
   if (!competitors.some((c) => c.status === "active")) return { ok: false, code: "no_competitors" };
   if (latest && !["done", "failed"].includes(latest.state)) return { ok: false, code: "running" };
+  if (kind !== "nightly") {
+    const profile = await deps.store.getProfileById(userId);
+    if (profile && !profile.is_owner) {
+      // A failed run does not count: the failure is ours, the blogger may try again.
+      const today = await deps.store.runsSince(userId, localMidnightIso(deps.now(), profile.timezone));
+      if (today.filter((r) => r.kind !== "nightly" && r.state !== "failed").length >= MANUAL_RUNS_PER_DAY) return { ok: false, code: "daily_limit" };
+    }
+  }
   // F-58: no research at the cap or on /pause_all.
   const limit = decideLimits(settings, spent, "paid", 0, deps.now());
   if (!limit.ok) return { ok: false, code: limit.code };

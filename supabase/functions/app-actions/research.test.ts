@@ -55,7 +55,7 @@ Deno.test("research_run: no competitors → 409; then the first run starts and s
   assertEquals((await call(deps, {}, "u2")).status, 200);
 });
 
-Deno.test("research_run after a finished run is manual; at the spending cap it is refused (F-58)", async () => {
+Deno.test("research_run after a finished run is manual, once a day (F-45a); at the spending cap it is refused (F-58)", async () => {
   const { store, deps, settle } = await setup();
   for (const a of MOCK_ACCOUNTS) await store.addCompetitor("u1", a);
   const first = await (await call(deps, {})).json();
@@ -67,10 +67,15 @@ Deno.test("research_run after a finished run is manual; at the spending cap it i
     await settle();
   }
   assertEquals(store.runs[0]!.state, "done");
+  const same = await call(deps, {});
+  assertEquals(same.status, 429);
+  assertEquals((await same.json()).error.code, "daily_limit");
+  now = new Date(now.getTime() + 86_400_000); // the next day
   const second = await (await call(deps, {})).json();
   assertEquals(second.run.kind, "manual");
   await settle();
   store.runs[1]!.state = "done";
+  now = new Date(now.getTime() + 86_400_000);
   store.settings.monthly_cap_usd = 0;
   const r = await call(deps, {});
   assertEquals(r.status, 429);

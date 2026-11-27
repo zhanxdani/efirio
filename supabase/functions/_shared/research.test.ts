@@ -184,6 +184,35 @@ Deno.test("the analysis: the schema requires three named topics; fewer topics ar
   assertThrows(() => validateAnalysis({ pattern: "p", topics: [t("A", [])] }, []), WriterError, "got 1");
 });
 
+Deno.test("a blogger starts one run a day (F-45a): a failed run does not count, the next day and the owner are free", async () => {
+  const { store, deps, finish, setNow } = await setup();
+  const first = await startRun(deps, "u1", "first");
+  assert(first.ok);
+  await finish(first.run.id);
+  assertEquals(await startRun(deps, "u1", "manual"), { ok: false, code: "daily_limit" });
+
+  // Our failure is not the blogger's run: they may try again.
+  store.runs.at(-1)!.state = "failed";
+  const again = await startRun(deps, "u1", "manual");
+  assert(again.ok);
+  await finish(again.run.id);
+  assertEquals(await startRun(deps, "u1", "manual"), { ok: false, code: "daily_limit" });
+
+  // The nightly run is not limited by it.
+  const night = await startRun(deps, "u1", "nightly");
+  assert(night.ok);
+  await finish(night.run.id);
+
+  setNow("2026-11-18T19:00:00Z"); // 01:00 the next day in Bishkek
+  const tomorrow = await startRun(deps, "u1", "manual");
+  assert(tomorrow.ok);
+  await finish(tomorrow.run.id);
+
+  store.profiles.find((x) => x.id === "u1")!.is_owner = true;
+  const owner = await startRun(deps, "u1", "manual");
+  assert(owner.ok, "the owner is not limited");
+});
+
 Deno.test("a collector failure: the run fails, topics by niche («без разбора») and a message to the owner (F-51, §15)", async () => {
   const { store, deps, tg, finish } = await setup([...MOCK_ACCOUNTS, MOCK_FAILING]);
   const r = await startRun(deps, "u1", "first");

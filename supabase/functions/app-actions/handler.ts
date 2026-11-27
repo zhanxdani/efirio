@@ -188,6 +188,7 @@ export async function handleAppActions(req: Request, deps: ActionDeps): Promise<
       if (!r.ok) {
         if (r.code === "no_competitors") return fail("no_competitors", "add a competitor first", 409);
         if (r.code === "running") return fail("running", "a run is already going", 409);
+        if (r.code === "daily_limit") return fail("daily_limit", "one run a day; the nightly run comes by itself", 429);
         return fail(r.code, "paid calls are stopped", 429);
       }
       return json({

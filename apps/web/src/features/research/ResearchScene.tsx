@@ -206,7 +206,11 @@ export function ResearchScene() {
       useStage.getState().showToast(t("research.toast_started"));
     } catch (e) {
       const code = (e as { code?: string }).code;
-      useStage.getState().showToast(t(code === "no_competitors" ? "research.err_none" : code === "running" ? "research.err_running" : "research.err_start"));
+      const key = code === "no_competitors" ? "research.err_none"
+        : code === "running" ? "research.err_running"
+        : code === "daily_limit" ? "research.err_daily"
+        : "research.err_start";
+      useStage.getState().showToast(t(key));
     } finally {
       setBusy(false);
     }

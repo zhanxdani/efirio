@@ -14,6 +14,7 @@ import type { LimitCode } from "./limits.ts";
 import { localDay } from "./ration.ts";
 import {
   ANALYSIS_MODEL,
+  apifyDate,
   FIRST_DAYS,
   FIRST_TOTAL,
   NIGHTLY_MAX,
@@ -138,7 +139,9 @@ async function stepQueued(deps: ResearchDeps, run: ResearchRun) {
   const nightly = run.kind === "nightly";
   // Nightly: only reels newer than the last collection (F-46); first and manual: up to 60 days back (F-45).
   const last = competitors.map((c) => c.last_collected_at).filter((x): x is string => !!x).sort()[0] ?? null;
-  const newerThan = nightly && last ? last : new Date(deps.now().getTime() - FIRST_DAYS * 86_400_000).toISOString();
+  const back = new Date(deps.now().getTime() - FIRST_DAYS * 86_400_000).toISOString();
+  // last_collected_at comes from Postgres as `…+00:00`; the actor wants `…Z` (apifyDate).
+  const newerThan = apifyDate(nightly && last ? last : back) ?? apifyDate(back);
   const { runId } = await deps.collector.start({
     usernames,
     perAccount: nightly ? Math.max(1, Math.ceil(NIGHTLY_MAX / usernames.length)) : perAccount(usernames.length, FIRST_TOTAL),

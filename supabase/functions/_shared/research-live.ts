@@ -17,6 +17,7 @@ import {
   ANALYSIS_SCHEMA,
   ANALYSIS_SYSTEM,
   analysisPrompt,
+  apifyDate,
   ResearchError,
   TRANSCRIPT_SECONDS,
   validateAnalysis,
@@ -66,8 +67,9 @@ export function createLiveCollector(): Collector {
         includeTranscript: false, // our own transcripts are ~14× cheaper (§10.5)
         includeDownloadedVideo: false,
       };
-      // The actor reads the date in UTC; a full ISO timestamp is accepted.
-      if (input.newerThan) body.onlyPostsNewerThan = input.newerThan.replace(/\.\d+Z$/, "Z");
+      // The actor reads the date in UTC and accepts `YYYY-MM-DDTHH:MM:SSZ`, not a `+00:00` offset.
+      const since = input.newerThan ? apifyDate(input.newerThan) : null;
+      if (since) body.onlyPostsNewerThan = since;
       const res = await fetch(`${APIFY}/actors/${ACTOR}/runs?${qs}`, { method: "POST", headers: headers(), body: JSON.stringify(body) });
       if (!res.ok) throw await vendorError("apify start", res);
       const data = ((await res.json()) as { data: { id: string } }).data;

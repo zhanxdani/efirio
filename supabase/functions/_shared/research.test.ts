@@ -1,9 +1,12 @@
 // Stage 4 acceptance (SPEC §15) on fixtures: the first run over 3 test accounts reaches done with three topics
 // and evidence reels; the nightly run takes only new reels; a collector failure gives topics by niche and a
 // message to the owner; the cost of a run is recorded and matches the §10.5 estimate within 30 %.
-import { assert, assertEquals, assertAlmostEquals } from "jsr:@std/assert@1";
-import { createMockWriter } from "./content.ts";
+import { assert, assertEquals, assertAlmostEquals, assertThrows } from "jsr:@std/assert@1";
+import { createMockWriter, WriterError } from "./content.ts";
 import {
+  ANALYSIS_SCHEMA,
+  APIFY_DATE,
+  apifyDate,
   createMockAnalyzer,
   createMockCollector,
   createMockTranscriber,
@@ -16,6 +19,7 @@ import {
   parseApifyItems,
   perAccount,
   strongReels,
+  validateAnalysis,
 } from "./research.ts";
 import { normalizeUsername, researchView, startRun, stepRun } from "./research-service.ts";
 import type { ResearchDeps } from "./research-service.ts";
@@ -129,6 +133,55 @@ Deno.test("the nightly run takes only new reels (§15)", async () => {
   const fresh = new Set(store.videos.slice(before).map((v) => v.id));
   assert(run!.video_ids.every((id) => fresh.has(id)), "only new reels in this run");
   assert(store.usage.filter((u) => u.kind === "apify").at(-1)!.units.results === 6);
+});
+
+Deno.test("the nightly run after a real collection: the Postgres date (+00:00) reaches Apify as …Z", async () => {
+  const { store, deps, finish, setNow } = await setup();
+  const first = await startRun(deps, "u1", "first");
+  assert(first.ok);
+  await finish(first.run.id);
+  // As PostgREST returns timestamptz: microseconds and an offset. Apify answered 400 on it (27.11.2026).
+  for (const c of store.competitors) c.last_collected_at = "2026-11-17T21:30:00.123456+00:00";
+
+  setNow("2026-11-18T21:30:00Z");
+  const night = await startRun(deps, "u1", "nightly");
+  assert(night.ok);
+  const run = await finish(night.run.id);
+  assertEquals(run!.error, null);
+  assertEquals(run!.state, "done");
+  assertEquals(run!.stats!.new, 6);
+});
+
+Deno.test("apifyDate: Postgres and JS timestamps become YYYY-MM-DDTHH:MM:SSZ, the form the actor accepts", () => {
+  const cases: [string, string | null][] = [
+    ["2026-11-26T22:00:00.123456+00:00", "2026-11-26T22:00:00Z"],
+    ["2026-11-26 22:00:00+00", "2026-11-26T22:00:00Z"],
+    ["2026-11-27T04:00:00+06:00", "2026-11-26T22:00:00Z"],
+    ["2026-11-26T22:00:00.000Z", "2026-11-26T22:00:00Z"],
+    ["вчера", null],
+  ];
+  for (const [x, want] of cases) {
+    assertEquals(apifyDate(x), want, x);
+    if (want) assert(APIFY_DATE.test(want));
+  }
+  assert(!APIFY_DATE.test("2026-11-26T22:00:00.123456+00:00"), "the raw Postgres form is what the actor rejected");
+});
+
+Deno.test("the analysis: the schema requires three named topics; fewer topics are an error, evidence only from the list", () => {
+  assertEquals(ANALYSIS_SCHEMA.required, ["pattern", "topic_1", "topic_2", "topic_3"]);
+  const script = {
+    title: "Моё утро", hook: "Вот что я делаю первым делом.", cta: "Сохрани.", duration_sec: 30,
+    beats: [{ label: "кадр 1", text: "Будильник." }, { label: "кадр 2", text: "Вода." }, { label: "итог", text: "Улыбка." }],
+  };
+  const t = (title: string, evidence: number[]) => ({ title, why: "Залетает.", evidence, script });
+  const a = validateAnalysis({ pattern: " Результат в начале. ", topic_1: t("A", [1, 99]), topic_2: t("B", [2, 2]), topic_3: t("C", []) }, [1, 2]);
+  assertEquals(a.pattern, "Результат в начале.");
+  assertEquals(a.topics.map((x) => x.title), ["A", "B", "C"]);
+  assertEquals(a.topics.map((x) => x.evidence), [[1], [2], []]);
+  // A batch sent before the change still has the array.
+  assertEquals(validateAnalysis({ pattern: "p", topics: [t("A", []), t("B", []), t("C", []), t("D", [])] }, []).topics.length, 3);
+  assertThrows(() => validateAnalysis({ pattern: "p", topic_1: t("A", []), topic_2: t("B", []) }, []), WriterError, "got 2");
+  assertThrows(() => validateAnalysis({ pattern: "p", topics: [t("A", [])] }, []), WriterError, "got 1");
 });
 
 Deno.test("a collector failure: the run fails, topics by niche («без разбора») and a message to the owner (F-51, §15)", async () => {

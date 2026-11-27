@@ -21,7 +21,7 @@ export function PlanPanel({ timezone }: { timezone: string }) {
     ...today.extra.map((s) => ({ color: null, s })),
   ] : [];
   return (
-    <aside className="bg-panel border-r border-line flex flex-col p-5 gap-5 min-h-0 overflow-y-auto" aria-label="efirio">
+    <aside className="bg-panel border-r border-line flex flex-col p-5 gap-5 min-h-0 overflow-y-auto" aria-label="Lefiria">
       <div>
         <p className="font-display font-semibold text-[22px] tracking-[-0.02em]">{t("app.name")}</p>
         <p className="t-small text-ink-3">{formatToday(new Date(), timezone)}</p>

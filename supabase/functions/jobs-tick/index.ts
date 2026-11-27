@@ -1,6 +1,7 @@
 // Called by pg_cron through jobs_tick_call() (migration 0010) with the x-cron-secret header; verify_jwt = false.
 import { fail } from "../_shared/cors.ts";
 import { adminClient } from "../_shared/db.ts";
+import { parseOwnerIds } from "../_shared/auth.ts";
 import { envOpt } from "../_shared/env.ts";
 import { runInBackground, runtimeTg, runtimeWriter } from "../_shared/runtime.ts";
 import { supabaseStore } from "../_shared/store-supabase.ts";
@@ -22,12 +23,16 @@ Deno.serve(async (req) => {
       now: () => new Date(),
       background: runInBackground,
       research: runtimeResearch(),
+      ownerIds: [...parseOwnerIds(envOpt("OWNER_TELEGRAM_IDS"))],
       cleanup: async () => {
         const now = new Date().toISOString();
         await db.from("tts_queue").delete().lt("expires_at", now);
         await db.from("login_requests").delete().lt("expires_at", new Date(Date.now() - 24 * 3600_000).toISOString());
         // §10.7: competitors' reels are kept 90 days (numbers and captions only, no media).
         await db.from("videos").delete().lt("collected_at", new Date(Date.now() - 90 * 86_400_000).toISOString());
+        // §10.7, N-8: messages (the transcripts of the conversation) 30 days, usage_events 13 months.
+        await db.from("messages").delete().lt("created_at", new Date(Date.now() - 30 * 86_400_000).toISOString());
+        await db.from("usage_events").delete().lt("created_at", new Date(Date.now() - 396 * 86_400_000).toISOString());
       },
     });
   } catch (e) {

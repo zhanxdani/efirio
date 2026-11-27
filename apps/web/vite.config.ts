@@ -43,8 +43,8 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["icon.svg"],
       manifest: {
-        name: "Efirio",
-        short_name: "Efirio",
+        name: "Lefiria",
+        short_name: "Lefiria",
         description: "Голосовой помощник для блогеров",
         lang: "ru",
         display: "standalone",

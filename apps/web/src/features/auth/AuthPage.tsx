@@ -5,6 +5,7 @@ import { authExchange } from "../../shared/lib/api";
 import { isEmbeddedBrowser, lacksMediaDevices } from "../../shared/lib/embedded";
 import { qrMatrix, qrPath } from "../../shared/lib/qr";
 import { Button } from "../../shared/ui/Button";
+import { DELETED_FLAG } from "../settings/AccountSection";
 import { useAuth } from "./AuthProvider";
 import { useLoginFlow } from "./useLoginFlow";
 
@@ -16,11 +17,28 @@ function tokenFromHash(hash: string): string | null {
 export function AuthPage() {
   const { status } = useAuth();
   const token = useMemo(() => tokenFromHash(window.location.hash), []);
+  // Read in the initializer, cleared in an effect: StrictMode runs initializers twice.
+  const [deleted] = useState(() => {
+    try {
+      return sessionStorage.getItem(DELETED_FLAG) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem(DELETED_FLAG);
+    } catch {
+      // nothing to clear
+    }
+  }, []);
+  const { t } = useTranslation();
   if (status === "signed_in") return <Navigate to="/" replace />;
   return (
     <main className="min-h-full bg-page flex items-center justify-center p-4">
       <div className="w-full max-w-[420px] rounded-[28px] bg-stage text-s-ink p-6 on-stage">
-        <p className="font-display font-semibold text-[20px] tracking-[-0.02em] mb-6">efirio</p>
+        <p className="font-display font-semibold text-[20px] tracking-[-0.02em] mb-6">{t("app.name")}</p>
+        {deleted && <p className="t-body mb-4" role="status">{t("settings.deleted")}</p>}
         {token ? <LinkExchange token={token} /> : <DeviceLogin />}
       </div>
     </main>

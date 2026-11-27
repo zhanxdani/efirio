@@ -4,8 +4,15 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AuthPage } from "../features/auth/AuthPage";
 import { AuthProvider, useAuth } from "../features/auth/AuthProvider";
+import { PRIVACY_URL } from "../shared/lib/links";
 import { isConfigured } from "../shared/lib/supabase";
 import { AppShell } from "./AppShell";
+
+/** N-8: /privacy opens the policy on the landing (the installed app serves its shell for every path). */
+function PrivacyRedirect() {
+  window.location.replace(PRIVACY_URL);
+  return null;
+}
 
 function Guard() {
   const { status } = useAuth();
@@ -26,6 +33,7 @@ export function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/auth" element={<AuthPage />} />
+            <Route path="/privacy" element={<PrivacyRedirect />} />
             <Route path="/" element={<Guard />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

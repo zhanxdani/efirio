@@ -18,6 +18,8 @@ import type { Store } from "../_shared/store.ts";
 import type { Tg } from "../_shared/telegram.ts";
 import { TelegramError } from "../_shared/telegram.ts";
 import { timingSafeEqual } from "../_shared/auth.ts";
+import { capNote } from "../_shared/bot-texts.ts";
+import { capLevel } from "../_shared/usage.ts";
 
 export const STUCK_PER_TICK = 5;
 export const RUNS_PER_TICK = 10;
@@ -30,6 +32,8 @@ export const NIGHT_FROM = "03:00";
 export const NIGHT_TO = "05:00";
 /** The digest goes out within this window after digest_time; later that day it is skipped (no «Доброе утро» at night). */
 export const DIGEST_WINDOW_MIN = 120;
+/** A cap notification key lives longer than a month. */
+const CAP_NOTE_WINDOW_SEC = 40 * 86_400;
 
 const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
@@ -41,6 +45,8 @@ export interface TickDeps {
   appUrl: string;
   now: () => Date;
   background: (p: Promise<unknown>) => void;
+  /** OWNER_TELEGRAM_IDS: the cap notifications (F-58). */
+  ownerIds?: number[];
   /** Housekeeping the Store does not cover (SQL deletes); optional in tests. */
   cleanup?: () => Promise<void>;
   /** Competitor research (stage 4). */
@@ -64,7 +70,22 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
   if (!deps.cronSecret || !timingSafeEqual(secret, deps.cronSecret)) return fail("unauthorized", "bad cron secret", 401);
 
   const now = deps.now();
-  const report = { rerun: 0, digests: 0, topics_started: 0, research_steps: 0, research_started: 0 };
+  const report = { rerun: 0, digests: 0, topics_started: 0, research_steps: 0, research_started: 0, cap_notes: 0 };
+
+  // 0. the monthly cap: the owner hears at 50, 80 and 100 % once a month (F-58). rate_limit_hit serves as a
+  //    once-only flag; the key carries the cap, so a raised cap notifies again when it is reached.
+  if (deps.ownerIds?.length) {
+    const [settings, spent] = await Promise.all([deps.store.getSettings(), deps.store.monthSpendUsd()]);
+    const level = capLevel(spent, settings.monthly_cap_usd);
+    const key = `cap:${now.toISOString().slice(0, 7)}:${settings.monthly_cap_usd}:${level}`;
+    if (level > 0 && (await deps.store.rateLimitHit(key, 1, CAP_NOTE_WINDOW_SEC))) {
+      const text = capNote(level as 50 | 80 | 100, spent, settings.monthly_cap_usd, now);
+      for (const id of deps.ownerIds) {
+        await deps.tg.sendMessage(id, text).catch((e) => console.error("cap note", e instanceof Error ? e.message : e));
+      }
+      report.cap_notes++;
+    }
+  }
   const rdeps: ResearchDeps | null = deps.research
     ? { ...deps.research, store: deps.store, writer: deps.writer, tg: deps.tg, now: deps.now, background: deps.background }
     : null;

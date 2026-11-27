@@ -1,15 +1,18 @@
 // Telegram webhook (SPEC §9.1): /start with inv_<code>, demo and login_<public_id>, /login, the login confirmation by code,
 // demo access (SPEC F-7a, F-7b, F-7c): a code typed by hand, applications the owner decides with buttons, /invite and /requests.
-// Owner commands from §4.13 except /invite and /requests, personal invites (F-7), /logout_all, /delete and the digest belong to later stages.
+// Stage 5: the owner's commands (§4.13, F-60), /logout_all, /delete with a confirmation (F-52), /invite for a blogger
+// sends the demo application link (owner's decision 27.11.2026: no personal invites from bloggers during the pilot).
 // TODO(spec): SPEC §6 names grammY; this is a thin handler over the Bot API so the logic is testable without it.
 import { codeChoices, describeUserAgent, isInviteCode, newInviteCode, normalizeTypedCode, prettyCode, timingSafeEqual } from "../_shared/auth.ts";
-import { T } from "../_shared/bot-texts.ts";
+import { deleteAccount } from "../_shared/account.ts";
+import { T, usd } from "../_shared/bot-texts.ts";
 import { fail } from "../_shared/cors.ts";
 import { issueLoginLink } from "../_shared/login.ts";
+import { queueRun } from "../_shared/research-service.ts";
 import type { AuthService, Store } from "../_shared/store.ts";
 import { TelegramError } from "../_shared/telegram.ts";
 import type { InlineKeyboard, Tg } from "../_shared/telegram.ts";
-import type { AccessRequest, Profile } from "../_shared/types.ts";
+import type { AccessRequest, Profile, UserOverview } from "../_shared/types.ts";
 
 export interface BotDeps {
   store: Store;
@@ -38,6 +41,12 @@ const INVITE_DAYS = 7;
 const CODE_TRIES = 5;
 /** Не больше 3 заявок в сутки (SPEC F-7b). */
 const REQUESTS_PER_DAY = 3;
+/** Кнопка «Удалить навсегда» работает 10 минут после /delete. */
+export const DELETE_CONFIRM_MIN = 10;
+/** /cap и /limit: разумные границы, чтобы опечатка не открыла бюджет. */
+const CAP_MAX_USD = 1000;
+const VOICE_MIN_SEC = 60;
+const VOICE_MAX_SEC = 7200;
 
 export function parseCommand(text: string): { cmd: string; arg: string } | null {
   const m = /^\/([a-zA-Z0-9_]+)(?:@\w+)?(?:\s+(.*))?$/s.exec(text.trim());
@@ -81,7 +90,7 @@ export async function processUpdate(update: TgUpdate, deps: BotDeps): Promise<vo
     case "login":
       return await onLogin(m.from, chatId, deps);
     case "help":
-      return await send(deps, chatId, T.help);
+      return await send(deps, chatId, deps.ownerIds.has(m.from.id) ? `${T.help}\n\n${T.ownerHelp}` : T.help);
     case "stop":
     case "resume":
       return await onNotifications(m.from, chatId, cmd.cmd === "resume", deps);
@@ -89,6 +98,22 @@ export async function processUpdate(update: TgUpdate, deps: BotDeps): Promise<vo
       return await onInvite(m.from, chatId, cmd.arg, deps);
     case "requests":
       return await onRequests(m.from, chatId, deps);
+    case "logout_all":
+      return await onLogoutAll(m.from, chatId, deps);
+    case "delete":
+      return await onDelete(m.from, chatId, deps);
+    case "invite_new":
+    case "users":
+    case "stats":
+    case "cap":
+    case "limit":
+    case "block":
+    case "unblock":
+    case "pause_all":
+    case "resume_all":
+    case "research":
+      if (!deps.ownerIds.has(m.from.id)) return await send(deps, chatId, T.ownerOnly);
+      return await onOwnerCommand(m.from, chatId, cmd.cmd, cmd.arg, deps);
     default:
       return await send(deps, chatId, T.unknownCommand);
   }
@@ -216,13 +241,13 @@ async function notifyOwners(req: AccessRequest, deps: BotDeps) {
 }
 
 /** Новый одноразовый код на 7 дней (SPEC F-7c). Повтор при редком совпадении кода. */
-async function createOwnerInvite(deps: BotDeps, ownerTelegramId: number, note: string | null): Promise<string> {
+async function createOwnerInvite(deps: BotDeps, ownerTelegramId: number, note: string | null, uses = 1, days = INVITE_DAYS): Promise<string> {
   const owner = await deps.store.getProfileByTelegramId(ownerTelegramId);
-  const expires = new Date(deps.now().getTime() + INVITE_DAYS * 86400_000).toISOString();
+  const expires = new Date(deps.now().getTime() + days * 86400_000).toISOString();
   for (let attempt = 0; ; attempt++) {
     const code = newInviteCode();
     try {
-      await deps.store.createInvite({ code, created_by: owner?.id ?? null, max_uses: 1, expires_at: expires, note: note ? note.slice(0, 200) : null });
+      await deps.store.createInvite({ code, created_by: owner?.id ?? null, max_uses: uses, expires_at: expires, note: note ? note.slice(0, 200) : null });
       return code;
     } catch (e) {
       if (attempt >= 4) throw e;
@@ -230,12 +255,24 @@ async function createOwnerInvite(deps: BotDeps, ownerTelegramId: number, note: s
   }
 }
 
+const shareUrl = (link: string, text: string) => `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
+
 async function onInvite(from: TgUser, chatId: number, arg: string, deps: BotDeps) {
-  if (!deps.ownerIds.has(from.id)) return await send(deps, chatId, T.ownerOnly);
-  const code = await createOwnerInvite(deps, from.id, arg || null);
+  if (!deps.ownerIds.has(from.id)) {
+    // Pilot: a blogger passes on the application link, the owner decides (F-7, owner's decision 27.11.2026).
+    if (!(await deps.store.getProfileByTelegramId(from.id))) return await send(deps, chatId, T.inviteRequired);
+    const demo = `https://t.me/${deps.botUsername}?start=demo`;
+    return await send(deps, chatId, T.inviteFriend, { inline_keyboard: [[{ text: T.shareButton, url: shareUrl(demo, T.inviteFriendShare) }]] });
+  }
+  await sendOwnerInvite(deps, from.id, chatId, arg || null, 1, INVITE_DAYS);
+}
+
+async function sendOwnerInvite(deps: BotDeps, ownerId: number, chatId: number, note: string | null, uses: number, days: number) {
+  const code = await createOwnerInvite(deps, ownerId, note, uses, days);
   const link = inviteLink(deps, code);
-  const share = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(T.inviteShareText)}`;
-  await send(deps, chatId, T.inviteCreated(prettyCode(code), link, arg || null), { inline_keyboard: [[{ text: T.shareButton, url: share }]] });
+  await send(deps, chatId, T.inviteCreated(prettyCode(code), link, note, uses, days), {
+    inline_keyboard: [[{ text: T.shareButton, url: shareUrl(link, T.inviteShareText) }]],
+  });
 }
 
 async function onRequests(from: TgUser, chatId: number, deps: BotDeps) {
@@ -277,6 +314,11 @@ async function onCallback(cb: NonNullable<TgUpdate["callback_query"]>, deps: Bot
   const parts = (cb.data ?? "").split(":");
   const kind = parts[0];
   if (kind === "rq") return await onRequestButton(cb, deps);
+  if (kind === "dl") return await onDeleteConfirm(cb, Number(parts[1]), deps);
+  if (kind === "dn") {
+    await deps.tg.answerCallback(cb.id);
+    return await send(deps, cb.from.id, T.deleteCancelled);
+  }
   if (kind === "ra" || kind === "rr") return await onDecide(cb, kind === "ra", parts[1] ?? "", deps);
   const publicId = parts[1];
   if ((kind !== "lc" && kind !== "ld") || !publicId) return await deps.tg.answerCallback(cb.id);
@@ -343,4 +385,125 @@ async function onNotifications(from: TgUser, chatId: number, on: boolean, deps: 
   if (!profile) return await send(deps, chatId, T.inviteRequired);
   await deps.store.patchProfile(profile.id, { notifications: on });
   await send(deps, chatId, on ? T.resumed : T.stopped);
+}
+
+// --- /logout_all, /delete (SPEC F-6, F-52) ------------------------------------------------------------
+
+async function onLogoutAll(from: TgUser, chatId: number, deps: BotDeps) {
+  if (!(await deps.store.getProfileByTelegramId(from.id))) return await send(deps, chatId, T.inviteRequired);
+  await deps.auth.signOutAll(from.id);
+  await send(deps, chatId, T.loggedOutAll);
+}
+
+async function onDelete(from: TgUser, chatId: number, deps: BotDeps) {
+  if (!(await deps.store.getProfileByTelegramId(from.id))) return await send(deps, chatId, T.inviteRequired);
+  const minute = Math.floor(deps.now().getTime() / 60_000);
+  await send(deps, chatId, T.deleteAsk, {
+    inline_keyboard: [[{ text: T.deleteYes, callback_data: `dl:${minute}` }, { text: T.deleteNo, callback_data: "dn" }]],
+  });
+}
+
+/** «Удалить навсегда»: only the person themselves, only within DELETE_CONFIRM_MIN of /delete. */
+async function onDeleteConfirm(cb: NonNullable<TgUpdate["callback_query"]>, minute: number, deps: BotDeps) {
+  await deps.tg.answerCallback(cb.id);
+  const chatId = cb.from.id;
+  const age = deps.now().getTime() / 60_000 - minute;
+  if (!Number.isFinite(minute) || age < 0 || age > DELETE_CONFIRM_MIN) return await send(deps, chatId, T.deleteExpired);
+  const profile = await deps.store.getProfileByTelegramId(cb.from.id);
+  if (!profile) return await send(deps, chatId, T.deleteGone);
+  await deleteAccount(deps.store, deps.auth, profile);
+  await send(deps, chatId, T.deleteDone);
+}
+
+// --- the owner's commands (SPEC §4.13, F-60) ---------------------------------------------------------
+
+const userName = (u: Pick<UserOverview, "display_name" | "first_name" | "tg_username" | "telegram_id">) =>
+  `${u.display_name ?? u.first_name ?? "Без имени"}${u.tg_username ? ` (@${u.tg_username})` : ""}`;
+
+/** A user by the Telegram id from /users or by @username. */
+async function findUser(deps: BotDeps, arg: string): Promise<UserOverview | null> {
+  const q = arg.trim().replace(/^@/, "").toLowerCase();
+  if (!q) return null;
+  return (await deps.store.ownerUsers()).find((u) => String(u.telegram_id) === q || u.tg_username?.toLowerCase() === q) ?? null;
+}
+
+const pct = (spent: number, cap: number) => (cap > 0 ? Math.round((spent / cap) * 100) : 100);
+
+async function onOwnerCommand(from: TgUser, chatId: number, cmd: string, arg: string, deps: BotDeps) {
+  const now = deps.now();
+  switch (cmd) {
+    case "invite_new": {
+      const m = /^(\d+)\s+(\d+)(?:\s+(.+))?$/s.exec(arg);
+      const uses = m ? Number(m[1]) : NaN;
+      const days = m ? Number(m[2]) : NaN;
+      if (!(uses >= 1 && uses <= 50 && days >= 1 && days <= 90)) return await send(deps, chatId, T.inviteNewUsage);
+      return await sendOwnerInvite(deps, from.id, chatId, m![3]?.trim() || null, uses, days);
+    }
+    case "users": {
+      const owner = await deps.store.getProfileByTelegramId(from.id);
+      const tz = owner?.timezone ?? "Asia/Bishkek";
+      const fmt = new Intl.DateTimeFormat("ru-RU", { timeZone: tz, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const users = await deps.store.ownerUsers();
+      const lines = users.slice(0, 50).map((u, i) =>
+        T.userLine(
+          i + 1, userName(u), u.telegram_id,
+          `${u.is_owner ? T.tagOwner : ""}${u.status === "blocked" ? T.tagBlocked : ""}`,
+          u.last_seen_at ? fmt.format(new Date(u.last_seen_at)) : T.never,
+          Math.round(u.voice_seconds_7d / 60), usd(u.spend_month_usd),
+        )
+      );
+      return await send(deps, chatId, [T.usersHead(users.length), ...lines].join("\n\n"));
+    }
+    case "stats": {
+      const [settings, spent, byKind] = await Promise.all([deps.store.getSettings(), deps.store.monthSpendUsd(), deps.store.monthSpendByKind()]);
+      const month = new Intl.DateTimeFormat("ru-RU", { month: "long", timeZone: "UTC" }).format(now);
+      const head = T.stats(month, usd(spent), usd(settings.monthly_cap_usd), pct(spent, settings.monthly_cap_usd), usd(Math.max(0, settings.monthly_cap_usd - spent)));
+      const rows = byKind.filter((k) => k.usd > 0).map((k) => `${T.kind[k.kind] ?? k.kind}: ${usd(k.usd)}`);
+      return await send(deps, chatId, [head, rows.length ? rows.join("\n") : T.statsNone, settings.paused ? T.statsPaused : T.statsRunning].join("\n\n"));
+    }
+    case "cap": {
+      const cap = Number(arg.replace(",", "."));
+      if (!arg || !Number.isFinite(cap) || cap < 0 || cap > CAP_MAX_USD) return await send(deps, chatId, T.capUsage);
+      const value = Math.round(cap * 100) / 100;
+      await deps.store.setSetting("monthly_cap_usd", value);
+      const spent = await deps.store.monthSpendUsd();
+      return await send(deps, chatId, T.capSet(usd(value), usd(spent), pct(spent, value)));
+    }
+    case "limit": {
+      const sec = Number(arg);
+      if (!Number.isInteger(sec) || sec < VOICE_MIN_SEC || sec > VOICE_MAX_SEC) return await send(deps, chatId, T.limitUsage);
+      await deps.store.setSetting("daily_voice_seconds", sec);
+      return await send(deps, chatId, T.limitSet(sec));
+    }
+    case "pause_all":
+    case "resume_all": {
+      const paused = cmd === "pause_all";
+      await deps.store.setSetting("paused", paused);
+      return await send(deps, chatId, paused ? T.paused : T.resumedAll);
+    }
+    case "block":
+    case "unblock":
+    case "research": {
+      if (!arg) return await send(deps, chatId, T.userUsage(cmd));
+      const u = await findUser(deps, arg);
+      if (!u) return await send(deps, chatId, T.userNotFound);
+      const who = userName(u);
+      if (cmd === "block") {
+        if (u.is_owner || deps.ownerIds.has(u.telegram_id)) return await send(deps, chatId, T.ownerNotBlockable);
+        await deps.store.patchProfile(u.id, { status: "blocked" });
+        await deps.auth.signOutAll(u.telegram_id);
+        return await send(deps, chatId, T.blockedUser(who));
+      }
+      if (cmd === "unblock") {
+        await deps.store.patchProfile(u.id, { status: "active" });
+        return await send(deps, chatId, T.unblockedUser(who));
+      }
+      // jobs-tick steps a queued run within a minute; the owner's run skips the blogger's daily limit (F-45a).
+      const r = await queueRun(deps.store, u.id, "manual", now, { force: true });
+      if (r.ok) return await send(deps, chatId, T.researchQueued(who));
+      if (r.code === "no_competitors") return await send(deps, chatId, T.researchNoCompetitors(who));
+      if (r.code === "running") return await send(deps, chatId, T.researchRunning(who));
+      return await send(deps, chatId, T.researchStopped);
+    }
+  }
 }

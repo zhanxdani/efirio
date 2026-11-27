@@ -2,7 +2,8 @@
 // Stage 2: the ration ones (nutrition_save recomputes the norm, food_add, weight_add).
 // Stage 3: script_request, script_revise, topics_request (background jobs: limits and usage live in startJob),
 // telegram_send, location_save (multipart: the frame). Stage 4: research_run (the first run or a manual one).
-// onboarding_save and account_delete come later.
+// Stage 5: account_delete ({confirm: true}; the settings button, F-52, N-8). onboarding_save comes later.
+import { deleteAccount } from "../_shared/account.ts";
 import { fail, json, preflight } from "../_shared/cors.ts";
 import type { ScriptWriter } from "../_shared/content.ts";
 import {
@@ -32,7 +33,7 @@ import {
 } from "../_shared/ration-service.ts";
 import type { NutritionPatch, RationCtx } from "../_shared/ration-service.ts";
 import { researchView, startRun } from "../_shared/research-service.ts";
-import type { Store } from "../_shared/store.ts";
+import type { AuthService, Store } from "../_shared/store.ts";
 import type { ResearchServices } from "../voice-turn/handler.ts";
 
 export interface ActionDeps {
@@ -44,10 +45,12 @@ export interface ActionDeps {
   background: (p: Promise<unknown>) => void;
   /** Competitor research (stage 4); without it research_run answers not_available. */
   research?: ResearchServices;
+  /** Auth users (stage 5): account_delete; without it the action answers not_available. */
+  auth?: AuthService;
 }
 
 /** §9.5 actions of later stages: known, but not available yet. */
-const LATER = new Set(["onboarding_save", "account_delete"]);
+const LATER = new Set(["onboarding_save"]);
 const MAX_BODY = 8_000;
 /** location_save carries a JPEG frame (≤ 150 KB, F-24) in multipart. */
 const MAX_MULTIPART = 200_000;
@@ -177,6 +180,14 @@ export async function handleAppActions(req: Request, deps: ActionDeps): Promise<
       const r = await sendScripts(content, ids as number[]);
       if (!r.ok) return fail(r.code, "nothing was sent", r.code === "telegram_failed" ? 502 : 409);
       return json({ sent: r.sent });
+    }
+
+    case "account_delete": {
+      // The app asks first; the explicit flag keeps a stray call from deleting everything.
+      if (payload.confirm !== true || Object.keys(payload).length !== 1) return fail("invalid", "payload must be {confirm: true}");
+      if (!deps.auth) return fail("not_available", "account deletion is not configured", 501);
+      await deleteAccount(deps.store, deps.auth, profile);
+      return json({ deleted: true });
     }
 
     case "research_run": {

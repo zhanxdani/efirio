@@ -17,11 +17,13 @@ import type {
   NewMessage,
   NewProfile,
   NutritionRow,
+  OwnerSetting,
   Prices,
   Profile,
   Settings,
   TtsRow,
   UsageEvent,
+  UserOverview,
   Voice,
   WeightRow,
 } from "./types.ts";
@@ -105,6 +107,12 @@ export function supabaseStore(db: SupabaseClient): Store {
       const res = await db.from("login_requests").insert(r).select(LOGIN_COLUMNS).single();
       return must(res, "createLoginRequest") as LoginRequest;
     },
+    async forgetTelegram(telegramId) {
+      const a = await db.from("access_requests").delete().eq("telegram_id", telegramId);
+      if (a.error) throw new Error(`forgetTelegram: ${a.error.message}`);
+      const l = await db.from("login_requests").delete().eq("telegram_id", telegramId);
+      if (l.error) throw new Error(`forgetTelegram: ${l.error.message}`);
+    },
     async findLoginByPublicId(publicId) {
       const res = await db.from("login_requests").select(LOGIN_COLUMNS).eq("public_id", publicId).maybeSingle();
       return must(res, "findLoginByPublicId") as LoginRequest | null;
@@ -145,6 +153,20 @@ export function supabaseStore(db: SupabaseClient): Store {
         prices: (m.get("prices") ?? {}) as Prices,
         voices: (m.get("voices") ?? {}) as Record<string, Voice>,
       };
+    },
+    async setSetting(key: OwnerSetting, value: number | boolean) {
+      const { error } = await db.from("app_settings").upsert({ key, value, updated_at: new Date().toISOString() });
+      if (error) throw new Error(`setSetting: ${error.message}`);
+    },
+    async ownerUsers() {
+      const res = await db.rpc("owner_users");
+      return (must(res, "owner_users") as UserOverview[]).map((u) => ({
+        ...u, voice_seconds_7d: Number(u.voice_seconds_7d), spend_month_usd: Number(u.spend_month_usd),
+      }));
+    },
+    async monthSpendByKind() {
+      const res = await db.rpc("month_spend_by_kind");
+      return (must(res, "month_spend_by_kind") as { kind: string; usd: number | string }[]).map((r) => ({ kind: r.kind, usd: Number(r.usd) }));
     },
     async monthSpendUsd() {
       const res = await db.rpc("month_spend_usd");

@@ -1,5 +1,6 @@
 // Deployed with verify_jwt = false: the JWT is verified inside, errors use our own shape.
 import { fail } from "../_shared/cors.ts";
+import { supabaseAuth } from "../_shared/auth-live.ts";
 import { adminClient, userIdFromRequest } from "../_shared/db.ts";
 import { supabaseStore } from "../_shared/store-supabase.ts";
 import { runInBackground, runtimeResearch, runtimeTg, runtimeWriter } from "../_shared/runtime.ts";
@@ -19,6 +20,7 @@ Deno.serve(async (req) => {
       tg,
       background: runInBackground,
       research,
+      auth: supabaseAuth(adminClient()),
     });
   } catch (e) {
     console.error("app-actions", e);

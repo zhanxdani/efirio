@@ -1,18 +1,17 @@
 import { useTranslation } from "react-i18next";
-import { useAuth } from "../../auth/AuthProvider";
 import { useProfile, useSetAccent, useSetWalkie } from "../../auth/useProfile";
 import { AccentPicker } from "../../settings/AccentPicker";
-import { Button } from "../../../shared/ui/Button";
 import { isAccent } from "../../../types/db";
 import { readStoredAccent } from "../../../shared/lib/accent";
 import { NutritionForm } from "../../ration/forms";
+import { AccountSection } from "../../settings/AccountSection";
 import { ContentProfileForm } from "../../settings/ContentProfileForm";
+import { MemoryFacts } from "../../settings/MemoryFacts";
 import { CompetitorsForm } from "../../research/ResearchScene";
 import { saveNutrition, useRation } from "../../ration/store";
 
 export function SettingsScene() {
   const { t } = useTranslation();
-  const { signOut } = useAuth();
   const profile = useProfile();
   const setAccent = useSetAccent();
   const setWalkie = useSetWalkie();
@@ -77,7 +76,8 @@ export function SettingsScene() {
         </label>
         <NutritionForm initial={nutrition} />
       </div>
-      <Button variant="secondary" onClick={() => void signOut()} className="self-start">{t("settings.sign_out")}</Button>
+      <MemoryFacts />
+      <AccountSection />
     </section>
   );
 }

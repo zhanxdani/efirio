@@ -293,10 +293,10 @@ Deno.test("owner /invite: a new 6-char one-use code for 7 days, link and share b
   assertStringIncludes(reply.keyboard!.inline_keyboard[0]![0]!.url!, "https://t.me/share/url?url=");
 });
 
-Deno.test("/invite and /requests are owner-only", async () => {
+Deno.test("/requests is owner-only; /invite from a stranger asks for an invite, no code is made", async () => {
   const { deps, tg, store } = setup({ owners: [OWNER] });
   await processUpdate(msg(5, "/invite"), deps);
-  assertStringIncludes(tg.last().text, "только основатель");
+  assertStringIncludes(tg.last().text, "по приглашениям");
   await processUpdate(msg(5, "/requests"), deps);
   assertStringIncludes(tg.last().text, "только основатель");
   assertEquals(store.invites.length, 0);
@@ -409,4 +409,182 @@ Deno.test("owner /requests lists pending applications with buttons", async () =>
   await processUpdate(msg(5, "@blog"), deps);
   await processUpdate(msg(OWNER, "/requests"), deps);
   assertEquals(tg.last().keyboard!.inline_keyboard[0]![0]!.callback_data, `ra:${store.requests[0]!.id}`);
+});
+
+// --- stage 5: /help, /invite for a blogger, /logout_all, /delete, the owner's commands (F-7, F-52, F-60) ---
+
+async function blogger(deps: BotDeps, store: MemoryStore, id: number, code = `B${id}CDEFGH`.slice(0, 8)) {
+  store.addInvite({ code, max_uses: 1, created_by: null });
+  await processUpdate(msg(id, `/start inv_${code}`), deps);
+  return store.profiles.find((p) => p.telegram_id === id)!;
+}
+
+Deno.test("/help: the blogger's commands; the owner also gets the owner's", async () => {
+  const { deps, tg } = setup({ owners: [OWNER] });
+  await processUpdate(msg(5, "/help"), deps);
+  assertStringIncludes(tg.last().text, "/delete");
+  assert(!tg.last().text.includes("/pause_all"));
+  await processUpdate(msg(OWNER, "/help"), deps);
+  assertStringIncludes(tg.last().text, "/pause_all");
+});
+
+Deno.test("a blogger's /invite (pilot, owner's decision): the demo application link to share, no code", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await blogger(deps, store, 5);
+  const before = store.invites.length;
+  await processUpdate(msg(5, "/invite"), deps);
+  assertStringIncludes(tg.last().text, "заявку");
+  const url = decodeURIComponent(tg.last().keyboard!.inline_keyboard[0]![0]!.url!);
+  assertStringIncludes(url, "https://t.me/lefiriabot?start=demo");
+  assertEquals(store.invites.length, before);
+});
+
+Deno.test("/logout_all revokes every session of that person; a stranger gets the invite message", async () => {
+  const { deps, tg, store, auth } = setup();
+  await processUpdate(msg(9, "/logout_all"), deps);
+  assertStringIncludes(tg.last().text, "по приглашениям");
+  await blogger(deps, store, 5);
+  await processUpdate(msg(5, "/logout_all"), deps);
+  assertEquals(auth.signedOut, [5]);
+  assertStringIncludes(tg.last().text, "/login");
+});
+
+Deno.test("/delete asks first; «Отмена» keeps everything, a stale button does nothing, «Удалить навсегда» deletes", async () => {
+  const { deps, tg, store, auth } = setup();
+  const p = await blogger(deps, store, 5);
+  await store.addUsage({ user_id: p.id, kind: "tts", units: { chars: 30 }, cost_usd: 0.001 });
+  await processUpdate(msg(5, "/delete"), deps);
+  const [yes, no] = tg.last().keyboard!.inline_keyboard[0]!;
+  assertEquals(no!.callback_data, "dn");
+  await processUpdate(cb(5, no!.callback_data!), deps);
+  assertStringIncludes(tg.last().text, "Ничего не удалено");
+  assertEquals(store.profiles.length, 1);
+
+  const minute = Number(yes!.callback_data!.split(":")[1]);
+  await processUpdate(cb(5, `dl:${minute - 11}`), deps);
+  assertStringIncludes(tg.last().text, "устарело");
+  assertEquals(store.profiles.length, 1);
+
+  await processUpdate(cb(5, yes!.callback_data!), deps);
+  assertEquals(auth.deleted, [p.id]);
+  assertEquals(store.profiles.length, 0);
+  assertEquals(store.usage[0]!.user_id, null, "the spend stays without the user");
+  assertStringIncludes(tg.last().text, "удалены");
+  await processUpdate(cb(5, yes!.callback_data!), deps);
+  assertStringIncludes(tg.last().text, "Аккаунта уже нет");
+});
+
+Deno.test("the owner's commands are owner-only", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await blogger(deps, store, 5);
+  for (const c of ["/users", "/stats", "/cap 10", "/limit 600", "/block 5", "/unblock 5", "/pause_all", "/resume_all", "/research 5", "/invite_new 5 14"]) {
+    await processUpdate(msg(5, c), deps);
+    assertStringIncludes(tg.last().text, "только основатель", c);
+  }
+  assertEquals(store.settings.paused, false);
+  assertEquals(store.profiles.find((p) => p.telegram_id === 5)!.status, "active");
+});
+
+Deno.test("/users: name, Telegram id, last login, voice minutes for 7 days and the month's spend", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await processUpdate(msg(OWNER, "/start"), deps);
+  const p = await blogger(deps, store, 5);
+  await store.patchProfile(p.id, { last_seen_at: "2026-11-13T08:05:00Z" });
+  await store.addUsage({ user_id: p.id, kind: "stt", units: { seconds: 300 }, cost_usd: 1.2 });
+  await store.addUsage({ user_id: p.id, kind: "stt", units: { seconds: 900, research: 1 }, cost_usd: 0.1 });
+  await processUpdate(msg(OWNER, "/users"), deps);
+  const text = tg.last().text;
+  assertStringIncludes(text, "Внутри: 2");
+  assertStringIncludes(text, "основатель");
+  assertStringIncludes(text, "Айгерим (@u5), ID 5");
+  assertStringIncludes(text, "13.11, 14:05"); // Bishkek time
+  assertStringIncludes(text, "голос за 7 дней: 5 мин");
+  assertStringIncludes(text, "за месяц: 1,30 $");
+});
+
+Deno.test("/stats: the month's spend against the cap, by kind, and whether paid calls run", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await store.addUsage({ user_id: null, kind: "apify", units: { results: 30 }, cost_usd: 3 });
+  await store.addUsage({ user_id: null, kind: "llm_live", units: { in: 1 }, cost_usd: 1.5 });
+  await processUpdate(msg(OWNER, "/stats"), deps);
+  const text = tg.last().text;
+  assertStringIncludes(text, "Расход за ноябрь: 4,50 $ из 30,00 $ (15%)");
+  assertStringIncludes(text, "Сбор роликов (Apify): 3,00 $");
+  assertStringIncludes(text, "Разговор (Haiku): 1,50 $");
+  assert(text.indexOf("Apify") < text.indexOf("Haiku"), "largest first");
+  assertStringIncludes(text, "работают");
+});
+
+Deno.test("/cap and /limit change the settings within bounds; /pause_all and /resume_all switch paid calls", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await processUpdate(msg(OWNER, "/cap 45,5"), deps);
+  assertEquals(store.settings.monthly_cap_usd, 45.5);
+  assertStringIncludes(tg.last().text, "Потолок: 45,50 $");
+  for (const bad of ["/cap", "/cap -1", "/cap 5000", "/cap много"]) {
+    await processUpdate(msg(OWNER, bad), deps);
+    assertStringIncludes(tg.last().text, "Формат: /cap", bad);
+  }
+  assertEquals(store.settings.monthly_cap_usd, 45.5);
+  await processUpdate(msg(OWNER, "/limit 600"), deps);
+  assertEquals(store.settings.daily_voice_seconds, 600);
+  assertStringIncludes(tg.last().text, "600 с (10 мин)");
+  await processUpdate(msg(OWNER, "/limit 10"), deps);
+  assertStringIncludes(tg.last().text, "Формат: /limit");
+  assertEquals(store.settings.daily_voice_seconds, 600);
+  await processUpdate(msg(OWNER, "/pause_all"), deps);
+  assertEquals(store.settings.paused, true);
+  await processUpdate(msg(OWNER, "/resume_all"), deps);
+  assertEquals(store.settings.paused, false);
+});
+
+Deno.test("/block closes access and every session; the owner cannot be blocked; /unblock opens it", async () => {
+  const { deps, tg, store, auth } = setup({ owners: [OWNER] });
+  await processUpdate(msg(OWNER, "/start"), deps);
+  await blogger(deps, store, 5);
+  await processUpdate(msg(OWNER, "/block"), deps);
+  assertStringIncludes(tg.last().text, "Формат: /block");
+  await processUpdate(msg(OWNER, "/block @nobody"), deps);
+  assertStringIncludes(tg.last().text, "нет");
+  await processUpdate(msg(OWNER, `/block ${OWNER}`), deps);
+  assertStringIncludes(tg.last().text, "нельзя");
+  await processUpdate(msg(OWNER, "/block @U5"), deps);
+  assertEquals(store.profiles.find((p) => p.telegram_id === 5)!.status, "blocked");
+  assertEquals(auth.signedOut, [5]);
+  await processUpdate(msg(5, "/login"), deps);
+  assertStringIncludes(tg.last().text, "закрыт");
+  await processUpdate(msg(OWNER, "/unblock 5"), deps);
+  assertEquals(store.profiles.find((p) => p.telegram_id === 5)!.status, "active");
+});
+
+Deno.test("/research <id> queues a run past the blogger's daily limit; none without competitors or while one runs", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  const p = await blogger(deps, store, 5);
+  await processUpdate(msg(OWNER, "/research 5"), deps);
+  assertStringIncludes(tg.last().text, "нет конкурентов");
+  await store.addCompetitor(p.id, "aidana.vlog");
+  const done = await store.createRun(p.id, "manual"); // the blogger's own run today
+  store.runs.find((r) => r.id === done.id)!.state = "done";
+  await processUpdate(msg(OWNER, "/research @u5"), deps);
+  assertStringIncludes(tg.last().text, "в очередь");
+  assertEquals(store.runs.at(-1)!.state, "queued");
+  await processUpdate(msg(OWNER, "/research 5"), deps);
+  assertStringIncludes(tg.last().text, "уже идёт");
+  store.runs.at(-1)!.state = "done";
+  store.settings.paused = true;
+  await processUpdate(msg(OWNER, "/research 5"), deps);
+  assertStringIncludes(tg.last().text, "не запущен");
+});
+
+Deno.test("/invite_new: a code for several people and days; bad numbers show the format", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await processUpdate(msg(OWNER, "/invite_new 5 14 блогеры Алматы"), deps);
+  const inv = store.invites.at(-1)!;
+  assertEquals(inv.max_uses, 5);
+  assertEquals(inv.expires_at, "2026-11-27T10:00:00.000Z");
+  assertEquals(inv.note, "блогеры Алматы");
+  assertStringIncludes(tg.last().text, "Для 5 человек, действует 14 дней");
+  for (const bad of ["/invite_new", "/invite_new 0 7", "/invite_new 51 7", "/invite_new 5 91", "/invite_new пять дней"]) {
+    await processUpdate(msg(OWNER, bad), deps);
+    assertStringIncludes(tg.last().text, "Формат: /invite_new", bad);
+  }
 });

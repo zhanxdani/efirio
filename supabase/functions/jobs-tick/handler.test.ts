@@ -172,3 +172,35 @@ Deno.test("the digest waits up to an hour for the night's analysis, then goes by
   assertEquals(tg.sent.length, 1);
   assert(tg.sent[0]!.text.startsWith("Доброе утро. Три темы на сегодня: "));
 });
+
+Deno.test("the monthly cap (F-58): the owner hears at 50, 80 and 100 % once each; a raised cap notifies again", async () => {
+  // 01:00 UTC: no digest window in Bishkek, so only the cap notes are sent
+  const { store, tg, deps, tick } = await setup("2026-11-17T01:00:00Z");
+  deps.ownerIds = [900];
+  await store.addUsage({ user_id: "u1", kind: "llm_live", units: {}, cost_usd: 10 });
+  let r = await (await tick()).json();
+  assertEquals([r.cap_notes, tg.sent.length], [0, 0]);
+
+  await store.addUsage({ user_id: "u1", kind: "apify", units: {}, cost_usd: 6 }); // 16 of 30: half
+  r = await (await tick()).json();
+  assertEquals(r.cap_notes, 1);
+  assertEquals(tg.last().chatId, 900);
+  assert(tg.last().text.includes("половина потолка 30,00 $"), tg.last().text);
+  await tick();
+  assertEquals(tg.sent.length, 1, "once per level");
+
+  await store.addUsage({ user_id: "u1", kind: "apify", units: {}, cost_usd: 9 }); // 25: 80 %
+  await tick();
+  assert(tg.last().text.includes("80% потолка") && tg.last().text.includes("1 декабря"), tg.last().text);
+
+  await store.addUsage({ user_id: "u1", kind: "apify", units: {}, cost_usd: 6 }); // 31: the cap
+  await tick();
+  assert(tg.last().text.includes("Потолок 30,00 $ достигнут"), tg.last().text);
+  await tick();
+  assertEquals(tg.sent.length, 3);
+
+  store.settings.monthly_cap_usd = 60; // /cap 60: 31 of 60 is half of the new cap
+  await tick();
+  assertEquals(tg.sent.length, 4);
+  assert(tg.last().text.includes("половина потолка 60,00 $"), tg.last().text);
+});

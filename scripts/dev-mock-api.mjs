@@ -241,6 +241,11 @@ function saveLocation(name, frame) {
 // --- research (stage 4) ------------------------------------------------------------------------------------
 //   POST /dev/research?preset=done|empty     -> three competitors and a finished first run at once, or nothing
 const RUN_MS = Number(process.env.MOCK_RUN_MS ?? 700);
+// F-54: what the assistant remembered (settings: the list and «forget»).
+let facts = [
+  { id: 1, text: "Не ест глютен", created_at: "2026-11-20T08:00:00Z" },
+  { id: 2, text: "Снимает по утрам у окна", created_at: "2026-11-21T08:00:00Z" },
+];
 let competitors = [];
 let videos = [];
 let runs = [];
@@ -413,6 +418,12 @@ http.createServer(async (req, res) => {
     return send(res, 200, single ? rows[0] ?? null : rows);
   }
   if (path === "/rest/v1/jobs") return send(res, 200, where(url, withUser(jobs)));
+  if (path === "/rest/v1/memory_facts" && req.method === "DELETE") {
+    const gone = new Set(where(url, withUser(facts)).map((f) => f.id));
+    facts = facts.filter((f) => !gone.has(f.id));
+    return send(res, 204);
+  }
+  if (path === "/rest/v1/memory_facts") return send(res, 200, where(url, withUser(facts)));
   if (path === "/rest/v1/competitors" && req.method === "POST") {
     const row = JSON.parse((await readBody(req)).toString() || "{}");
     const r = addCompetitor(Array.isArray(row) ? row[0]?.username : row.username);
@@ -489,6 +500,10 @@ http.createServer(async (req, res) => {
     if (action === "telegram_send") {
       const n = sendScripts(Array.isArray(payload.ids) ? payload.ids : []);
       return n ? send(res, 200, { sent: n }) : send(res, 409, { error: { code: "nothing_to_send", message: "nothing" } });
+    }
+    if (action === "account_delete") {
+      if (payload.confirm !== true) return send(res, 400, { error: { code: "invalid", message: "payload must be {confirm: true}" } });
+      return send(res, 200, { deleted: true });
     }
     if (action === "research_run") {
       if (Object.keys(payload).length) return send(res, 400, { error: { code: "invalid", message: "no fields expected" } });

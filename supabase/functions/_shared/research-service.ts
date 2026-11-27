@@ -64,29 +64,39 @@ export type StartRunResult = { ok: true; run: ResearchRun } | { ok: false; code:
 /** F-45a: a blogger starts one run a local day (the first or a manual one); the nightly run and the owner are not counted. */
 export const MANUAL_RUNS_PER_DAY = 1;
 
-export async function startRun(deps: ResearchDeps, userId: string, kind: ResearchKind): Promise<StartRunResult> {
+/**
+ * The checks before a run (F-44, F-45a, F-58) and the run row in `queued`. jobs-tick steps a queued run within a
+ * minute; startRun also steps it at once. `force` (the owner's /research, F-60) skips the daily limit.
+ */
+export async function queueRun(
+  store: Store, userId: string, kind: ResearchKind, now: Date, opts: { force?: boolean } = {},
+): Promise<StartRunResult> {
   const [competitors, latest, settings, spent] = await Promise.all([
-    deps.store.listCompetitors(userId),
-    deps.store.latestRun(userId),
-    deps.store.getSettings(),
-    deps.store.monthSpendUsd(),
+    store.listCompetitors(userId),
+    store.latestRun(userId),
+    store.getSettings(),
+    store.monthSpendUsd(),
   ]);
   if (!competitors.some((c) => c.status === "active")) return { ok: false, code: "no_competitors" };
   if (latest && !["done", "failed"].includes(latest.state)) return { ok: false, code: "running" };
-  if (kind !== "nightly") {
-    const profile = await deps.store.getProfileById(userId);
+  if (kind !== "nightly" && !opts.force) {
+    const profile = await store.getProfileById(userId);
     if (profile && !profile.is_owner) {
       // A failed run does not count: the failure is ours, the blogger may try again.
-      const today = await deps.store.runsSince(userId, localMidnightIso(deps.now(), profile.timezone));
+      const today = await store.runsSince(userId, localMidnightIso(now, profile.timezone));
       if (today.filter((r) => r.kind !== "nightly" && r.state !== "failed").length >= MANUAL_RUNS_PER_DAY) return { ok: false, code: "daily_limit" };
     }
   }
   // F-58: no research at the cap or on /pause_all.
-  const limit = decideLimits(settings, spent, "paid", 0, deps.now());
+  const limit = decideLimits(settings, spent, "paid", 0, now);
   if (!limit.ok) return { ok: false, code: limit.code };
-  const run = await deps.store.createRun(userId, kind);
-  deps.background(stepRun(deps, run.id).catch((e) => console.error("stepRun", e instanceof Error ? e.message : e)));
-  return { ok: true, run };
+  return { ok: true, run: await store.createRun(userId, kind) };
+}
+
+export async function startRun(deps: ResearchDeps, userId: string, kind: ResearchKind): Promise<StartRunResult> {
+  const r = await queueRun(deps.store, userId, kind, deps.now());
+  if (r.ok) deps.background(stepRun(deps, r.run.id).catch((e) => console.error("stepRun", e instanceof Error ? e.message : e)));
+  return r;
 }
 
 // --- one step -------------------------------------------------------------------------------------------

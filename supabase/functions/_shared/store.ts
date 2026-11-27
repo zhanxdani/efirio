@@ -13,11 +13,13 @@ import type {
   NewMessage,
   NewProfile,
   NutritionRow,
+  OwnerSetting,
   Profile,
   Session,
   Settings,
   TtsRow,
   UsageEvent,
+  UserOverview,
   WeightRow,
 } from "./types.ts";
 
@@ -47,6 +49,8 @@ export interface Store extends ContentStore, ResearchStore {
   decideRequest(id: string, status: "approved" | "rejected", decidedBy: number, inviteCode: string | null): Promise<AccessRequest | null>;
 
   createLoginRequest(r: NewLoginRequest): Promise<LoginRequest>;
+  /** /delete: rows keyed by the Telegram id, outside the profile cascade (access_requests, login_requests). */
+  forgetTelegram(telegramId: number): Promise<void>;
   findLoginByPublicId(publicId: string): Promise<LoginRequest | null>;
   findLoginBySecretHash(hash: string): Promise<LoginRequest | null>;
   /** Atomic compare-and-set on status: true when this call made the change. */
@@ -56,6 +60,12 @@ export interface Store extends ContentStore, ResearchStore {
   rateLimitHit(key: string, max: number, windowSec: number): Promise<boolean>;
 
   getSettings(): Promise<Settings>;
+  /** /cap, /limit, /pause_all, /resume_all (F-58, F-59, F-60). */
+  setSetting(key: OwnerSetting, value: number | boolean): Promise<void>;
+  /** /users: every profile with its voice for 7 days and its spend this month (owner_users(), F-60). */
+  ownerUsers(): Promise<UserOverview[]>;
+  /** /stats: this month's spend by usage kind, largest first (month_spend_by_kind()). */
+  monthSpendByKind(): Promise<{ kind: string; usd: number }[]>;
   monthSpendUsd(): Promise<number>;
   voiceSecondsToday(userId: string): Promise<number>;
   textMessagesToday(userId: string, timezone: string): Promise<number>;
@@ -88,7 +98,7 @@ export interface Store extends ContentStore, ResearchStore {
 
 /** Profile fields the server may change (the content ones come from update_profile, §7.3). */
 export type ProfilePatch =
-  & Partial<Pick<Profile, "notifications" | "bot_blocked" | "is_owner" | "first_name" | "tg_username" | "display_name" | "assistant_name" | "niche" | "blog_tone" | "digest_time">>
+  & Partial<Pick<Profile, "notifications" | "bot_blocked" | "is_owner" | "status" | "first_name" | "tg_username" | "display_name" | "assistant_name" | "niche" | "blog_tone" | "digest_time">>
   & { last_seen_at?: string };
 
 /** Auth users and sessions (SPEC §9.2): service address tg_<id>@users.invalid and a derived password. */
@@ -97,4 +107,11 @@ export interface AuthService {
   ensureUser(telegramId: number): Promise<string>;
   /** Signs in as that user and returns a session. */
   signIn(telegramId: number): Promise<Session>;
+  /** /logout_all and /block: revokes every session of the user (F-6). */
+  signOutAll(telegramId: number): Promise<void>;
+  /**
+   * /delete and the settings button (F-52, N-8): the user's photos of places, then the auth user; the profile and
+   * every row of the user go by cascade (§10.7), usage_events stay without the user for the spend.
+   */
+  deleteUser(userId: string): Promise<void>;
 }

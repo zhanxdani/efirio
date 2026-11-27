@@ -129,6 +129,25 @@ export interface TtsRow {
 
 export type UsageKind = "stt" | "llm_live" | "llm_scripts" | "llm_research" | "tts" | "apify";
 
+/** A row of /users: owner_users() (SPEC F-60, migration 0013). */
+export interface UserOverview {
+  id: string;
+  telegram_id: number;
+  tg_username: string | null;
+  first_name: string | null;
+  display_name: string | null;
+  status: "active" | "blocked";
+  is_owner: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+  /** The blogger's own voice and the assistant's speech, seconds; research transcripts are left out. */
+  voice_seconds_7d: number;
+  spend_month_usd: number;
+}
+
+/** app_settings keys the owner changes from the bot (F-58, F-59, F-60). */
+export type OwnerSetting = "monthly_cap_usd" | "daily_voice_seconds" | "paused";
+
 export interface UsageEvent {
   user_id: string | null;
   kind: UsageKind;

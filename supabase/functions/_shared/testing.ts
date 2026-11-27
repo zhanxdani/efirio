@@ -30,11 +30,13 @@ import type {
   NewMessage,
   NewProfile,
   NutritionRow,
+  OwnerSetting,
   Profile,
   Session,
   Settings,
   TtsRow,
   UsageEvent,
+  UserOverview,
   WeightRow,
 } from "./types.ts";
 
@@ -94,6 +96,9 @@ export class MemoryStore implements Store {
   runs: ResearchRun[] = [];
   settings: Settings = structuredClone(DEFAULT_SETTINGS);
   rate = new Map<string, number>();
+  /** profiles.created_at and last_seen_at (not in Profile). */
+  created = new Map<string, string>();
+  lastSeen = new Map<string, string>();
   now = () => new Date();
   private seq = 0;
 
@@ -126,12 +131,33 @@ export class MemoryStore implements Store {
       bot_blocked: false,
     };
     this.profiles.push(row);
+    this.created.set(row.id, this.now().toISOString());
     return Promise.resolve(row);
   }
   patchProfile(id: string, patch: Parameters<Store["patchProfile"]>[1]) {
     const p = this.profiles.find((x) => x.id === id);
-    if (p) Object.assign(p, patch);
+    const { last_seen_at, ...rest } = patch;
+    if (p) Object.assign(p, rest);
+    if (p && last_seen_at) this.lastSeen.set(id, last_seen_at);
     return Promise.resolve();
+  }
+
+  /** What the cascade from auth.users does in Postgres (§10.7): usage stays without the user, invites lose the link. */
+  purgeUser(id: string) {
+    this.profiles = this.profiles.filter((p) => p.id !== id);
+    for (const u of this.usage) if (u.user_id === id) u.user_id = null;
+    for (const i of this.invites) {
+      if (i.created_by === id) i.created_by = null;
+      if (i.used_by === id) i.used_by = null;
+    }
+    const self = this as unknown as Record<string, unknown>;
+    for (const [k, v] of Object.entries(self)) {
+      if (k === "usage" || !Array.isArray(v)) continue;
+      self[k] = v.filter((r: unknown) => !(r && typeof r === "object" && (r as { user_id?: unknown }).user_id === id));
+    }
+    for (const key of [...this.photos.keys()]) if (key.startsWith(`${id}/`)) this.photos.delete(key);
+    this.facts.delete(id);
+    this.nutrition.delete(id);
   }
 
   addInvite(i: Partial<Invite> & { code: string }) {
@@ -194,6 +220,11 @@ export class MemoryStore implements Store {
     return Promise.resolve(r);
   }
 
+  forgetTelegram(telegramId: number) {
+    this.requests = this.requests.filter((r) => r.telegram_id !== telegramId);
+    this.logins = this.logins.filter((l) => l.telegram_id !== telegramId);
+    return Promise.resolve();
+  }
   createLoginRequest(r: NewLoginRequest): Promise<LoginRequest> {
     const row: LoginRequest = { id: `lr_${++this.seq}`, status: "pending", ...r };
     this.logins.push(row);
@@ -227,6 +258,33 @@ export class MemoryStore implements Store {
 
   getSettings() {
     return Promise.resolve(this.settings);
+  }
+  setSetting(key: OwnerSetting, value: number | boolean) {
+    (this.settings as unknown as Record<string, unknown>)[key] = value;
+    return Promise.resolve();
+  }
+  ownerUsers(): Promise<UserOverview[]> {
+    const now = this.now();
+    const week = now.getTime() - 7 * 86400_000;
+    const month = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    return Promise.resolve(this.profiles.map((p) => {
+      const mine = this.usage.filter((u) => u.user_id === p.id);
+      const voice = mine.filter((u) => Date.parse(u.created_at) >= week && !("research" in u.units))
+        .reduce((s, u) => s + (u.kind === "stt" ? u.units.seconds ?? 0 : u.kind === "tts" ? (u.units.chars ?? 0) / 15 : 0), 0);
+      const spend = mine.filter((u) => Date.parse(u.created_at) >= month).reduce((s, u) => s + u.cost_usd, 0);
+      return {
+        id: p.id, telegram_id: p.telegram_id, tg_username: p.tg_username, first_name: p.first_name, display_name: p.display_name,
+        status: p.status, is_owner: p.is_owner, last_seen_at: this.lastSeen.get(p.id) ?? null, created_at: this.created.get(p.id) ?? "",
+        voice_seconds_7d: voice, spend_month_usd: spend,
+      };
+    }));
+  }
+  monthSpendByKind() {
+    const d = this.now();
+    const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+    const by = new Map<string, number>();
+    for (const u of this.usage) if (Date.parse(u.created_at) >= start) by.set(u.kind, (by.get(u.kind) ?? 0) + u.cost_usd);
+    return Promise.resolve([...by].map(([kind, usd]) => ({ kind, usd })).sort((a, b) => b.usd - a.usd));
   }
   monthSpendUsd() {
     const d = this.now();
@@ -551,6 +609,19 @@ export class FakeAuth implements AuthService {
   signIn(telegramId: number): Promise<Session> {
     if (!this.users.has(telegramId)) return Promise.reject(new Error("no such user"));
     return Promise.resolve({ access_token: `at-${telegramId}`, refresh_token: `rt-${telegramId}` });
+  }
+  /** Telegram ids whose sessions were revoked. */
+  signedOut: number[] = [];
+  signOutAll(telegramId: number) {
+    this.signedOut.push(telegramId);
+    return Promise.resolve();
+  }
+  deleted: string[] = [];
+  deleteUser(userId: string) {
+    this.deleted.push(userId);
+    for (const [tg, id] of this.users) if (id === userId) this.users.delete(tg);
+    this.store?.purgeUser(userId);
+    return Promise.resolve();
   }
 }
 

@@ -6,6 +6,8 @@ import { env } from "./env.ts";
 import type { AuthService } from "./store.ts";
 import type { Session } from "./types.ts";
 
+const LOCATIONS_BUCKET = "locations";
+
 export function supabaseAuth(admin: SupabaseClient): AuthService {
   async function password(telegramId: number) {
     return await derivePassword(env("AUTH_PASSWORD_PEPPER"), telegramId);
@@ -21,7 +23,7 @@ export function supabaseAuth(admin: SupabaseClient): AuthService {
       : { access_token: data.session.access_token, refresh_token: data.session.refresh_token };
   }
 
-  return {
+  const service: AuthService = {
     async ensureUser(telegramId) {
       const email = emailFor(telegramId);
       const pw = await password(telegramId);
@@ -50,5 +52,26 @@ export function supabaseAuth(admin: SupabaseClient): AuthService {
       if (!second) throw new Error("signIn failed after password repair");
       return second;
     },
+
+    async signOutAll(telegramId) {
+      // The admin API revokes by the user's JWT: sign in once, then sign out globally (every session, this one too).
+      const s = await service.signIn(telegramId);
+      const { error } = await admin.auth.admin.signOut(s.access_token, "global");
+      if (error) throw new Error(`signOut failed: ${error.message}`);
+    },
+
+    async deleteUser(userId) {
+      // Storage is not part of the cascade: the photos of places (§8.2, <user>/<id>.jpg) go first.
+      const bucket = admin.storage.from(LOCATIONS_BUCKET);
+      const { data: files, error: listError } = await bucket.list(userId, { limit: 100 });
+      if (listError) throw new Error(`storage list failed: ${listError.message}`);
+      if (files && files.length) {
+        const { error } = await bucket.remove(files.map((f) => `${userId}/${f.name}`));
+        if (error) throw new Error(`storage remove failed: ${error.message}`);
+      }
+      const { error } = await admin.auth.admin.deleteUser(userId);
+      if (error) throw new Error(`deleteUser failed: ${error.message}`);
+    },
   };
+  return service;
 }

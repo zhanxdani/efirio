@@ -4,7 +4,7 @@ import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
 import { handleAppActions } from "./handler.ts";
 import type { ActionDeps } from "./handler.ts";
 import type { RationView } from "../_shared/ration-service.ts";
-import { MemoryStore, RecordingTg } from "../_shared/testing.ts";
+import { FakeAuth, MemoryStore, RecordingTg } from "../_shared/testing.ts";
 
 const NOW = new Date("2026-11-16T06:00:00Z");
 
@@ -45,7 +45,7 @@ Deno.test("401 without a JWT, 403 for blocked users, 405 for GET, unknown and la
   assertEquals((await call(deps, "food_add", {}, "Bearer bad")).status, 401);
   assertEquals((await handleAppActions(new Request("https://x/", { method: "GET" }), deps)).status, 405);
   assertEquals((await call(deps, "rm_rf", {})).status, 400);
-  const later = await call(deps, "account_delete", {});
+  const later = await call(deps, "onboarding_save", {});
   assertEquals([later.status, (await body(later)).error?.code], [501, "not_available"]);
   store.profiles[0]!.status = "blocked";
   assertEquals((await call(deps, "food_add", { name: "x", kcal: 1 })).status, 403);
@@ -104,4 +104,28 @@ Deno.test("weight_add: today's weight, the profile weight and the norm follow", 
   assertEquals(store.nutrition.get("u1")!.daily_kcal, Math.round((684 + 1031.25 - 150 - 161) * 1.375));
   assertEquals((await call(deps, "weight_add", { kg: 5 })).status, 400);
   assertEquals((await call(deps, "weight_add", { kg: 68, day: "2026-01-01" })).status, 400);
+});
+
+Deno.test("account_delete (F-52, N-8): only with {confirm: true}; the profile, its rows and its applications go, the spend stays", async () => {
+  const { deps, store } = await setup();
+  assertEquals((await call(deps, "account_delete", { confirm: true })).status, 501); // no auth configured
+  const auth = new FakeAuth(store);
+  auth.users.set(1, "u1");
+  deps.auth = auth;
+  await call(deps, "food_add", { name: "плов", kcal: 600 });
+  await store.addUsage({ user_id: "u1", kind: "stt", units: { seconds: 5 }, cost_usd: 0.001 });
+  await store.createRequest({ telegram_id: 1, tg_username: null, first_name: "А" });
+  assertEquals((await call(deps, "account_delete", {})).status, 400);
+  assertEquals((await call(deps, "account_delete", { confirm: true, also: 1 })).status, 400);
+  assertEquals(store.profiles.length, 1, "nothing is deleted without the flag");
+
+  const r = await call(deps, "account_delete", { confirm: true });
+  assertEquals(r.status, 200);
+  assertEquals(await r.json(), { deleted: true });
+  assertEquals(auth.deleted, ["u1"]);
+  assertEquals(store.profiles.length, 0);
+  assertEquals(store.food.length, 0);
+  assertEquals(store.requests.length, 0);
+  assertEquals(store.usage.every((u) => u.user_id === null), true);
+  assertEquals((await call(deps, "food_add", { name: "x", kcal: 1 })).status, 403, "the deleted user is out");
 });

@@ -1,8 +1,9 @@
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
-import { handleWebhook, parseCommand, processUpdate } from "./handler.ts";
+import { ANNOUNCE_CONFIRM_MIN, ANNOUNCE_MAX, handleWebhook, parseCommand, processUpdate } from "./handler.ts";
 import type { BotDeps } from "./handler.ts";
 import { FakeAuth, MemoryStore, RecordingTg } from "../_shared/testing.ts";
 import { TelegramError } from "../_shared/telegram.ts";
+import { T } from "../_shared/bot-texts.ts";
 
 function setup(opts: { owners?: number[] } = {}) {
   const store = new MemoryStore();
@@ -587,4 +588,73 @@ Deno.test("/invite_new: a code for several people and days; bad numbers show the
     await processUpdate(msg(OWNER, bad), deps);
     assertStringIncludes(tg.last().text, "Формат: /invite_new", bad);
   }
+});
+
+// --- /announce (smarter Efi, 05.12.2026; F-60): the founder writes everyone once, with a preview and a confirmation ---
+
+const cbOn = (id: number, data: string, messageId: number, text: string) => ({
+  callback_query: { id: `cb${id}`, from: { id, first_name: "x" }, data, message: { message_id: messageId, text } },
+});
+
+Deno.test("/announce: only the founder; text required and at most 3500 characters", async () => {
+  const { deps, tg } = setup({ owners: [OWNER] });
+  await processUpdate(msg(5, "/announce Привет всем"), deps);
+  assertEquals(tg.last().text, T.ownerOnly);
+  await processUpdate(msg(OWNER, "/announce"), deps);
+  assertEquals(tg.last().text, T.announceUsage);
+  await processUpdate(msg(OWNER, `/announce ${"а".repeat(ANNOUNCE_MAX + 1)}`), deps);
+  assertEquals(tg.last().text, T.announceUsage);
+  assertEquals(ANNOUNCE_MAX, 3500);
+  assertEquals(ANNOUNCE_CONFIRM_MIN, 10);
+  await processUpdate(msg(OWNER, "/help"), deps);
+  assertStringIncludes(tg.last().text, "/announce");
+});
+
+Deno.test("/announce: a preview with «Отправить всем» / «Отмена»; confirming sends once to active bloggers who did not block the bot", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  for (const id of [5, 6, 7, 8, 9]) await blogger(deps, store, id);
+  await store.patchProfile(store.profiles.find((p) => p.telegram_id === 8)!.id, { bot_blocked: true });
+  await store.patchProfile(store.profiles.find((p) => p.telegram_id === 9)!.id, { status: "blocked" });
+  tg.failFor.set(7, new TelegramError(403, "Forbidden: bot was blocked by the user"));
+
+  await processUpdate(msg(OWNER, "/announce Мы обновили политику.\nПодробнее: /privacy"), deps);
+  const preview = tg.last();
+  assertEquals(preview.chatId, OWNER);
+  assertEquals(preview.text, "Разослать всем блогерам?\n\nМы обновили политику.\nПодробнее: /privacy");
+  const [yes, no] = preview.keyboard!.inline_keyboard[0]!;
+  assertEquals(yes!.text, "Отправить всем");
+  assertEquals(no!.text, "Отмена");
+  assertEquals(no!.callback_data, "ax");
+  const minute = Math.floor(deps.now().getTime() / 60_000);
+  assertEquals(yes!.callback_data, `an:${minute}`);
+
+  tg.sent = [];
+  await processUpdate(cbOn(5, yes!.callback_data!, 77, preview.text), deps);
+  assertEquals(tg.sent.length, 0, "a blogger pressing the button sends nothing");
+  assertEquals(tg.answered.at(-1)!.text, T.ownerOnly);
+
+  await processUpdate(cbOn(OWNER, yes!.callback_data!, 77, preview.text), deps);
+  const out = tg.sent.filter((m) => m.chatId !== OWNER);
+  assertEquals(out.map((m) => m.chatId).sort(), [5, 6]);
+  for (const m of out) assertEquals(m.text, "Мы обновили политику.\nПодробнее: /privacy");
+  assertEquals(store.profiles.find((p) => p.telegram_id === 7)!.bot_blocked, true, "a 403 marks the blogger");
+  assertEquals(tg.last().chatId, OWNER);
+  assertEquals(tg.last().text, "Отправлено 2, не доставлено 1.");
+
+  const before = tg.sent.length;
+  await processUpdate(cbOn(OWNER, yes!.callback_data!, 77, preview.text), deps);
+  assertEquals(tg.sent.length, before, "the same button never sends twice");
+});
+
+Deno.test("/announce: a button older than 10 minutes is stale; «Отмена» sends nothing", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await blogger(deps, store, 5);
+  const minute = Math.floor(deps.now().getTime() / 60_000);
+  const text = "Разослать всем блогерам?\n\nПривет";
+  tg.sent = [];
+  await processUpdate(cbOn(OWNER, `an:${minute - 11}`, 78, text), deps);
+  assertEquals(tg.sent.map((m) => [m.chatId, m.text]), [[OWNER, T.announceExpired]]);
+  await processUpdate(cbOn(OWNER, "ax", 78, text), deps);
+  assertEquals(tg.last().text, T.announceCancelled);
+  assertEquals(tg.sent.filter((m) => m.chatId === 5).length, 0);
 });

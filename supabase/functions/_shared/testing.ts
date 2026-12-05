@@ -699,7 +699,11 @@ export class RecordingTg {
   sent: SentMessage[] = [];
   answered: { id: string; text?: string }[] = [];
   failWith: Error | null = null;
+  /** Every message to these chats fails with the error (e.g. a 403 from someone who blocked the bot). */
+  failFor = new Map<number, Error>();
   sendMessage(chatId: number, text: string, keyboard?: SentMessage["keyboard"]) {
+    const always = this.failFor.get(chatId);
+    if (always) return Promise.reject(always);
     if (this.failWith) {
       const e = this.failWith;
       this.failWith = null;

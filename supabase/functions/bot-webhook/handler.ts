@@ -32,7 +32,7 @@ interface TgUser {
 }
 interface TgUpdate {
   message?: { chat: { id: number; type: string }; from?: TgUser; text?: string };
-  callback_query?: { id: string; from: TgUser; data?: string };
+  callback_query?: { id: string; from: TgUser; data?: string; message?: { message_id: number; text?: string } };
 }
 
 /** Код от основателя: один человек, 7 дней (SPEC F-7b, F-7c). */
@@ -43,6 +43,10 @@ const CODE_TRIES = 5;
 const REQUESTS_PER_DAY = 3;
 /** Кнопка «Удалить навсегда» работает 10 минут после /delete. */
 export const DELETE_CONFIRM_MIN = 10;
+/** Кнопка «Отправить всем» работает 10 минут после /announce. */
+export const ANNOUNCE_CONFIRM_MIN = 10;
+/** Текст рассылки: превью с заголовком должно уместиться в сообщение Telegram (4096). */
+export const ANNOUNCE_MAX = 3500;
 /** /cap и /limit: разумные границы, чтобы опечатка не открыла бюджет. */
 const CAP_MAX_USD = 1000;
 const VOICE_MIN_SEC = 60;
@@ -102,6 +106,8 @@ export async function processUpdate(update: TgUpdate, deps: BotDeps): Promise<vo
       return await onLogoutAll(m.from, chatId, deps);
     case "delete":
       return await onDelete(m.from, chatId, deps);
+    case "announce":
+      return await onAnnounce(m.from, chatId, cmd.arg, deps);
     case "invite_new":
     case "users":
     case "stats":
@@ -315,6 +321,12 @@ async function onCallback(cb: NonNullable<TgUpdate["callback_query"]>, deps: Bot
   const kind = parts[0];
   if (kind === "rq") return await onRequestButton(cb, deps);
   if (kind === "dl") return await onDeleteConfirm(cb, Number(parts[1]), deps);
+  if (kind === "an") return await onAnnounceConfirm(cb, Number(parts[1]), deps);
+  if (kind === "ax") {
+    await deps.tg.answerCallback(cb.id);
+    if (!deps.ownerIds.has(cb.from.id)) return;
+    return await send(deps, cb.from.id, T.announceCancelled);
+  }
   if (kind === "dn") {
     await deps.tg.answerCallback(cb.id);
     return await send(deps, cb.from.id, T.deleteCancelled);
@@ -413,6 +425,49 @@ async function onDeleteConfirm(cb: NonNullable<TgUpdate["callback_query"]>, minu
   if (!profile) return await send(deps, chatId, T.deleteGone);
   await deleteAccount(deps.store, deps.auth, profile);
   await send(deps, chatId, T.deleteDone);
+}
+
+// --- /announce (F-60): one message to every blogger, e.g. the privacy policy changed ---------------------
+
+async function onAnnounce(from: TgUser, chatId: number, text: string, deps: BotDeps) {
+  if (!deps.ownerIds.has(from.id)) return await send(deps, chatId, T.ownerOnly);
+  if (!text || [...text].length > ANNOUNCE_MAX) return await send(deps, chatId, T.announceUsage);
+  const minute = Math.floor(deps.now().getTime() / 60_000);
+  await send(deps, chatId, T.announceAsk(text), {
+    inline_keyboard: [[{ text: T.announceYes, callback_data: `an:${minute}` }, { text: T.announceNo, callback_data: "ax" }]],
+  });
+}
+
+/**
+ * «Отправить всем»: the founder only, within ANNOUNCE_CONFIRM_MIN; the text is the preview's after its first empty line,
+ * so the callback carries no text. Once per preview message. Sent one by one to active bloggers who have not blocked the
+ * bot, /stop or not (a service message, like the policy change); a 403 marks the blogger (F-53).
+ */
+async function onAnnounceConfirm(cb: NonNullable<TgUpdate["callback_query"]>, minute: number, deps: BotDeps) {
+  if (!deps.ownerIds.has(cb.from.id)) return await deps.tg.answerCallback(cb.id, T.ownerOnly);
+  await deps.tg.answerCallback(cb.id);
+  const chatId = cb.from.id;
+  const age = deps.now().getTime() / 60_000 - minute;
+  const preview = cb.message?.text ?? "";
+  const cut = preview.indexOf("\n\n");
+  const text = cut >= 0 ? preview.slice(cut + 2).trim() : "";
+  if (!Number.isFinite(minute) || age < 0 || age > ANNOUNCE_CONFIRM_MIN || !text || !cb.message) {
+    return await send(deps, chatId, T.announceExpired);
+  }
+  if (!(await deps.store.rateLimitHit(`announce:${cb.message.message_id}`, 1, 3600))) return;
+  let sent = 0;
+  let failed = 0;
+  for (const r of await deps.store.announceRecipients()) {
+    try {
+      await deps.tg.sendMessage(r.telegram_id, text);
+      sent++;
+    } catch (e) {
+      failed++;
+      if (e instanceof TelegramError && e.isBlocked) await deps.store.patchProfile(r.id, { bot_blocked: true });
+      else console.error("announce", r.telegram_id, e);
+    }
+  }
+  await send(deps, chatId, T.announceDone(sent, failed));
 }
 
 // --- the owner's commands (SPEC §4.13, F-60) ---------------------------------------------------------

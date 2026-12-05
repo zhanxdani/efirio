@@ -7,6 +7,8 @@ import { Button } from "../../shared/ui/Button";
 import type { ScriptCard, TopicColor } from "../../types/db";
 import { captureFrame, useCamera } from "../camera/camera";
 import { useStage } from "../stage/store";
+import { DESKTOP_QUERY, useMediaQuery } from "../../app/useMediaQuery";
+import { PlaceView } from "../pocket/PlaceView";
 import { IdeasBlock } from "./IdeasBlock";
 import {
   fetchScript,
@@ -289,6 +291,9 @@ export function LocationsScene() {
   const setScene = useStage((s) => s.setScene);
   const [picked, setPicked] = useState<number | null>(null);
   const [name, setName] = useState("");
+  // On a phone a new place is found with the back camera (pocket Efi §7); the laptop keeps the front-camera form.
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const [finding, setFinding] = useState(false);
 
   async function remember(e: FormEvent) {
     e.preventDefault();
@@ -337,7 +342,21 @@ export function LocationsScene() {
           <Button variant="secondary" onClick={() => setScene("today")}>{t("content.no")}</Button>
         </div>
       )}
-      {cameraOn && list.length < 10 && (
+      {!desktop && list.length < 10 && (
+        <Button variant="secondary" className="self-start mt-3" onClick={() => setFinding(true)}>
+          <MapPin size={18} strokeWidth={1.75} aria-hidden="true" />{t("place_screen.find")}
+        </Button>
+      )}
+      {finding && (
+        <PlaceView
+          onSaved={(saved) => {
+            setFinding(false);
+            useStage.getState().showToast(t("toast.location_saved", { name: saved }));
+          }}
+          onClose={() => setFinding(false)}
+        />
+      )}
+      {desktop && cameraOn && list.length < 10 && (
         <form onSubmit={remember} className="flex gap-2 mt-3">
           <input
             value={name}
@@ -350,7 +369,7 @@ export function LocationsScene() {
           <Button type="submit" variant="secondary" disabled={!name.trim()}>{t("content.remember_place")}</Button>
         </form>
       )}
-      {!cameraOn && <p className="t-small text-s-ink-3">{t("content.place_hint")}</p>}
+      {desktop && !cameraOn && <p className="t-small text-s-ink-3">{t("content.place_hint")}</p>}
     </section>
   );
 }

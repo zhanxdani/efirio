@@ -8,6 +8,7 @@ import { localDay } from "../ration/store";
 import { useStage } from "../stage/store";
 import { DoneView } from "./DoneView";
 import { IdeaView } from "./IdeaView";
+import { PlaceView } from "./PlaceView";
 import { buildTasks, currentTask, type TaskCard } from "./pickTask";
 import { RestView } from "./RestView";
 import { StoryRecorder } from "./StoryRecorder";
@@ -51,6 +52,17 @@ export function TaskScene() {
   if (view === "rest") return <RestView today={data.today} enough />;
   if (view === "stories") return <StoryRecorder />;
   if (view === "idea") return <IdeaView />;
+  if (view === "place") {
+    return (
+      <PlaceView
+        onSaved={() => {
+          usePocket.getState().finish("place", Date.now());
+          useStage.getState().setPocketView("done");
+        }}
+        onClose={() => useStage.getState().setPocketView("card")}
+      />
+    );
+  }
   if (list === null) {
     return (
       <section className="min-h-full px-[22px] pt-[26px] pb-5 flex flex-col scene-in" aria-label={t("pocket.kicker")} data-testid="task-loading">

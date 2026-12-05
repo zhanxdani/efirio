@@ -574,3 +574,35 @@ body {
 .idea-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--s-mute); margin-top: 6px; flex: none; }
 .idea-row[data-new="true"] .idea-dot { background: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .idea-orb[data-live="true"], .idea-caret { animation: none; } }
+
+/* The rear viewfinder (pocket Efi §7, §8): white corners, accent marks in their cells, a white sheet from below. */
+.rear-corners { position: absolute; inset: calc(env(safe-area-inset-top) + 84px) 22px 200px; z-index: 3; pointer-events: none; }
+.rear-corners::before, .rear-corners::after, .rear-corners i::before, .rear-corners i::after {
+  content: ""; position: absolute; width: 26px; height: 26px; border: 3px solid rgba(255, 255, 255, 0.95);
+}
+.rear-corners::before { left: 0; top: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 10px; }
+.rear-corners::after { right: 0; top: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 10px; }
+.rear-corners i::before { left: 0; bottom: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 10px; }
+.rear-corners i::after { right: 0; bottom: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 10px; }
+.rear-pin {
+  position: absolute; z-index: 4; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 12px 0 8px; border-radius: 999px; background: var(--accent); color: var(--on-accent);
+  font-weight: 700; font-size: 14px; white-space: nowrap; box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.5);
+}
+.rear-pin::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--on-accent); }
+.rear-hint {
+  position: absolute; left: 22px; right: 22px; top: 42%; z-index: 4; text-align: center; font-size: 16px; font-weight: 600;
+  line-height: 1.4; color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+.rear-sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; background: #fff; color: var(--ink);
+  border-radius: 30px 30px 0 0; padding: 14px 20px calc(env(safe-area-inset-bottom) + 22px);
+  box-shadow: 0 -20px 40px -20px rgba(0, 0, 0, 0.5);
+}
+.rear-grab { width: 40px; height: 5px; border-radius: 3px; background: #d9d1e4; margin: 0 auto 14px; }
+.rear-say { background: var(--accent-soft); border-radius: 18px 18px 18px 6px; padding: 12px 14px; font-size: 15px; line-height: 1.45; }
+.rear-field {
+  display: flex; align-items: center; gap: 8px; height: 50px; border-radius: 16px; background: var(--surface);
+  padding: 0 14px; font-size: 16px; font-weight: 600; margin: 14px 0;
+}
+.rear-field small { color: var(--ink-3); font-weight: 500; font-size: 13px; }

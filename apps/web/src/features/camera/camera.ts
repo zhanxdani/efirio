@@ -93,18 +93,32 @@ function toJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", quality));
 }
 
-/** The current frame as JPEG (long side ≤ 768 px, quality 0.7, ≤ 150 KB), or null when the camera is off. */
-export async function captureFrame(): Promise<Blob | null> {
+/** The current frame as JPEG (long side ≤ 768 px, quality 0.7, ≤ 150 KB), or null when the camera is off.
+ *  With `aspect` (width / height) the middle of the frame is cut to it first, and with `mirror` it is flipped
+ *  left to right: as the studio mirror shows it. */
+export async function captureFrame(opts: { aspect?: number; mirror?: boolean } = {}): Promise<Blob | null> {
   const { on } = useCamera.getState();
   const v = video;
   if (!on || !v || v.videoWidth === 0) return null;
-  const { w, h } = fitSize(v.videoWidth, v.videoHeight);
+  let sw = v.videoWidth;
+  let sh = v.videoHeight;
+  if (opts.aspect && opts.aspect > 0) {
+    if (sw / sh > opts.aspect) sw = sh * opts.aspect;
+    else sh = sw / opts.aspect;
+  }
+  const sx = (v.videoWidth - sw) / 2;
+  const sy = (v.videoHeight - sh) / 2;
+  const { w, h } = fitSize(sw, sh);
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const g = canvas.getContext("2d");
   if (!g) return null;
-  g.drawImage(v, 0, 0, w, h);
+  if (opts.mirror) {
+    g.translate(w, 0);
+    g.scale(-1, 1);
+  }
+  g.drawImage(v, sx, sy, sw, sh, 0, 0, w, h);
   for (const q of [FRAME_QUALITY, 0.55, 0.4]) {
     const blob = await toJpeg(canvas, q);
     if (blob && blob.size <= FRAME_MAX_BYTES) return blob;

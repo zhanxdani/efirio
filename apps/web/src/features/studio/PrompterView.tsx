@@ -9,7 +9,7 @@ import { useStudio } from "./store";
 /** The reading line, as a share of the prompter's height. */
 export const READ_LINE = 0.38;
 
-const mmss = (ms: number) => {
+export const mmss = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };

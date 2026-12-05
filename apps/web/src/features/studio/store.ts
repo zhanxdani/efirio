@@ -31,6 +31,8 @@ export interface TakeResult {
 export interface CheckState {
   state: "idle" | "running" | "done" | "failed";
   result: FrameCheck | null;
+  /** Why it failed: the hourly limit, or anything else. */
+  error?: "rate_limited" | "failed";
 }
 
 interface StudioState {

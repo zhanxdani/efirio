@@ -8,9 +8,12 @@ import { startCamera, stopCamera, useCamera } from "../camera/camera";
 import { useContent } from "../content/store";
 import { useStage } from "../stage/store";
 import { session, setWalkie, useVoice } from "../voice/controller";
+import { FrameCheckView } from "./FrameCheckView";
+import { runFrameCheck } from "./frameCheck";
 import { Mirror } from "./Mirror";
 import { PrompterView } from "./PrompterView";
 import { useStudio } from "./store";
+import { TakeDoneView } from "./TakeDoneView";
 import { useStudioLoop } from "./useStudioLoop";
 
 // Microphone changes are queued, so a pause and a start never overlap; each one reads the wanted state when it runs.
@@ -34,7 +37,15 @@ function useStudioLifecycle(walkie: boolean): void {
     if (script) useStudio.getState().openFor(script, Date.now());
     // The prompter needs every phrase: no walkie-talkie in the studio (the profile's choice comes back on exit).
     setWalkie(false);
-    if (useStudio.getState().settings.camera) void startCamera();
+    // With the camera on the studio opens on «Проверь кадр» and checks at once; no camera — straight to the prompter.
+    if (useStudio.getState().settings.camera) {
+      void startCamera().then((ok) => {
+        const s = useStudio.getState();
+        if (!s.open || s.phase !== "check") return;
+        if (ok) void runFrameCheck({ settle: true });
+        else s.startTake(Date.now());
+      });
+    }
     syncMic();
 
     const unStudio = useStudio.subscribe((s, prev) => {
@@ -43,7 +54,12 @@ function useStudioLifecycle(walkie: boolean): void {
       if (s.settings.camera !== prev.settings.camera) {
         if (s.settings.camera) void startCamera();
         else stopCamera();
+        if (!s.settings.camera && s.phase === "check") s.startTake(Date.now()); // the check needs the camera
       }
+    });
+    const unCamera = useCamera.subscribe((c, prev) => {
+      const s = useStudio.getState();
+      if (c.error && !prev.error && s.open && s.phase === "check") s.startTake(Date.now());
     });
     // The session paused by itself (60 s of silence, a hidden tab): the take pauses too, so space goes on.
     const unVoice = useVoice.subscribe((v, prev) => {
@@ -72,6 +88,7 @@ function useStudioLifecycle(walkie: boolean): void {
       gone = true;
       unStudio();
       unVoice();
+      unCamera();
       document.removeEventListener("visibilitychange", onVisible);
       useStudio.getState().close();
       syncMic();
@@ -95,27 +112,6 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
   );
 }
 
-/** Until «Проверь кадр» and «Дубль снят» get their own screens: the least that lets a take start and go again. */
-function PhaseCard() {
-  const { t } = useTranslation();
-  const phase = useStudio((s) => s.phase);
-  const result = useStudio((s) => s.result);
-  if (phase === "done" && result) {
-    const sec = Math.floor(result.totalMs / 1000);
-    return (
-      <div className="studio-card studio-card-center">
-        <p className="t-title">{t("studio.done.title", { n: result.take, time: `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}` })}</p>
-        <button type="button" className="studio-toggle" onClick={() => useStudio.getState().againTake(Date.now())}>{t("studio.done.again")}</button>
-      </div>
-    );
-  }
-  return (
-    <div className="studio-card studio-card-center">
-      <button type="button" className="studio-toggle" onClick={() => useStudio.getState().startTake(Date.now())}>{t("studio.start_take")}</button>
-    </div>
-  );
-}
-
 export function StudioScreen({ walkie }: { walkie: boolean }) {
   const { t } = useTranslation();
   useStudioLifecycle(walkie);
@@ -136,7 +132,7 @@ export function StudioScreen({ walkie }: { walkie: boolean }) {
 
   const prompter = (
     <section className="studio-main" data-testid="prompter" aria-label={t("studio.steps")}>
-      {phase === "prompt" ? <PrompterView /> : <PhaseCard />}
+      {phase === "prompt" ? <PrompterView /> : phase === "check" ? <FrameCheckView /> : <TakeDoneView />}
     </section>
   );
   const mirror = <Mirror />;
@@ -157,7 +153,10 @@ export function StudioScreen({ walkie }: { walkie: boolean }) {
           type="button"
           className="studio-toggle studio-check"
           disabled={!settings.camera || camError !== null || phase === "check"}
-          onClick={() => useStudio.setState({ phase: "check", paused: false })}
+          onClick={() => {
+            useStudio.setState({ phase: "check", paused: false });
+            void runFrameCheck({ settle: !useCamera.getState().on });
+          }}
         >
           {t("studio.check")}
         </button>

@@ -26,6 +26,8 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         viewport: { width: 1280, height: 860 },
         launchOptions: {
+          // a Chromium other than Playwright's own (a container with a preinstalled browser): E2E_CHROMIUM=/path
+          ...(process.env.E2E_CHROMIUM ? { executablePath: process.env.E2E_CHROMIUM } : {}),
           args: [
             "--use-fake-ui-for-media-stream",
             "--use-fake-device-for-media-stream",

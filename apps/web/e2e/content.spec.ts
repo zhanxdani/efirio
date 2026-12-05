@@ -64,9 +64,15 @@ test("«Отправь в Телеграм» delivers today's scripts to the bot
 });
 
 test("the teleprompter follows voice, arrows and taps; in shoot mode the model is not called (F-42, F-43)", async ({ page }) => {
+  // on a phone: on a laptop the shoot scene opens the studio (studio.spec.ts)
+  await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.request.post(`${API}/dev/content?preset=today`);
-  await page.getByRole("button", { name: /^Сегодня/ }).first().click();
+  const toToday = async () => {
+    await page.getByRole("button", { name: "Меню" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Сегодня/ }).click();
+  };
+  await toToday();
   await page.getByTestId("scene-today").getByRole("button", { name: "Начать съёмку" }).click();
   const step = page.getByTestId("shoot-step");
   await expect(step).toHaveText("Шаг 1 из 5 · хук");
@@ -97,5 +103,6 @@ test("the teleprompter follows voice, arrows and taps; in shoot mode the model i
   await page.request.post(`${API}/dev/transcript?text=${encodeURIComponent("снято")}`);
   await expect(page.getByTestId("scene-shoot").getByRole("button", { name: "снят", exact: true })).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("shot-list")).toContainText("снят");
+  await toToday();
+  await expect(page.getByTestId("scene-today").getByTestId("topic").first()).toContainText("снят");
 });

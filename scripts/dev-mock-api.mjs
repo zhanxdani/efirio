@@ -8,6 +8,9 @@
 // for /functions/v1/tts, which answers with a short silent mp3. For tests:
 //   POST /dev/transcript?text=...            -> what the mock recognizer hears next
 //   POST /dev/voice-left?s=0                 -> seconds of voice left today (0 -> limit)
+//   POST /dev/shoot-left?s=0                 -> seconds of studio reading left today (0 -> limit_shoot)
+// Laptop studio: mode=shoot with pos aligns the heard phrase with the script (as voice-turn does) and answers
+// `position`, otherwise a command; multipart app-actions frame_check answers the mock checker's «Проверь кадр».
 //   GET  /dev/turns                          -> what each turn carried (audio seconds, frame bytes, transcript)
 // Ration (stage 2): the norm and «сколько можно» come from the server's own supabase/functions/_shared/ration.ts
 // (loaded with Node's type stripping), so the numbers here are the server's numbers.
@@ -21,6 +24,8 @@ const R = await import(new URL("../supabase/functions/_shared/ration.ts", import
 // Stage 3: the same mock writer and teleprompter commands as the Deno functions (content.ts and shoot.ts).
 const W = await import(new URL("../supabase/functions/_shared/content.ts", import.meta.url).href);
 const SH = await import(new URL("../supabase/functions/_shared/shoot.ts", import.meta.url).href);
+const SW = await import(new URL("../supabase/functions/_shared/script-words.ts", import.meta.url).href);
+const FC = await import(new URL("../supabase/functions/_shared/frame-check.ts", import.meta.url).href);
 // Stage 4: the same fixtures as SERVICES_MODE=mock (research.ts): three test accounts, a missing and a closed one.
 const RS = await import(new URL("../supabase/functions/_shared/research.ts", import.meta.url).href);
 
@@ -37,6 +42,8 @@ const session = () => ({ access_token: token(), refresh_token: "mock-refresh", t
 const profile = { id: USER.id, display_name: "Айгерим", first_name: "Айгерим", assistant_name: "Эфи", accent: "fuchsia", tone: "friendly", timezone: "Asia/Bishkek", voice_key: "v1", walkie_mode: false };
 let transcriptNext = process.env.MOCK_TRANSCRIPT ?? "что у меня в руках";
 let voiceLeft = 360;
+const SHOOT_SECONDS = 1200; // settings.daily_shoot_seconds (migration 0018)
+let shootLeft = SHOOT_SECONDS;
 const ttsQueue = new Map();
 const turns = [];
 
@@ -489,6 +496,11 @@ http.createServer(async (req, res) => {
     const parts = multipart(await readBody(req), req.headers["content-type"]);
     const name = parts.name?.data.toString("utf8").trim();
     const frame = parts.frame?.data;
+    if (parts.action?.data.toString() === "frame_check") {
+      if (!frame || frame[0] !== 0xff || frame[1] !== 0xd8) return send(res, 400, { error: { code: "invalid", message: "frame" } });
+      const r = await FC.createMockFrameChecker().check();
+      return send(res, 200, { check: r.value });
+    }
     if (parts.action?.data.toString() !== "location_save" || !name || !frame || frame[0] !== 0xff) return send(res, 400, { error: { code: "invalid", message: "bad location" } });
     const l = saveLocation(name, frame);
     return send(res, 200, { location: locationCards().find((c) => c.id === l.id), locations: locationCards() });
@@ -564,6 +576,7 @@ http.createServer(async (req, res) => {
   if (path === "/dev/approve") { approved = true; return send(res, 200, { ok: true }); }
   if (path === "/dev/transcript") { transcriptNext = url.searchParams.get("text") ?? ""; return send(res, 200, { transcript: transcriptNext }); }
   if (path === "/dev/voice-left") { voiceLeft = Number(url.searchParams.get("s") ?? 360); return send(res, 200, { voiceLeft }); }
+  if (path === "/dev/shoot-left") { shootLeft = Number(url.searchParams.get("s") ?? SHOOT_SECONDS); return send(res, 200, { shootLeft }); }
   if (path === "/dev/turns") return send(res, 200, turns);
   if (path === "/dev/telegram") return send(res, 200, tgSent);
   if (path === "/dev/job-events") return send(res, 200, jobEvents);
@@ -584,7 +597,7 @@ http.createServer(async (req, res) => {
     }
     return send(res, 200, researchView());
   }
-  if (path === "/dev/reset") { competitors = []; videos = []; runs = []; turns.length = 0; messages.length = 0; ttsQueue.clear(); topics = []; scripts = []; jobs = []; locations = []; photos.clear(); tgSent.length = 0; jobEvents.length = 0; voiceLeft = 360; profile.walkie_mode = false; transcriptNext = "что у меня в руках"; rationPreset("empty"); return send(res, 200, { ok: true }); }
+  if (path === "/dev/reset") { competitors = []; videos = []; runs = []; turns.length = 0; messages.length = 0; ttsQueue.clear(); topics = []; scripts = []; jobs = []; locations = []; photos.clear(); tgSent.length = 0; jobEvents.length = 0; voiceLeft = 360; shootLeft = SHOOT_SECONDS; profile.walkie_mode = false; transcriptNext = "что у меня в руках"; rationPreset("empty"); return send(res, 200, { ok: true }); }
 
   if (path === "/functions/v1/tts" && req.method === "POST") {
     const { id, warm } = JSON.parse((await readBody(req)).toString() || "{}");
@@ -618,17 +631,26 @@ http.createServer(async (req, res) => {
     if (CAP0) { sse(res, "error", { code: "cap_reached", until: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString().slice(0, 10) }); return res.end(); }
     if (audio) {
       if (seconds === null) { sse(res, "error", { code: "stt_failed" }); return res.end(); }
-      if (voiceLeft <= 0) { sse(res, "error", { code: "limit_voice" }); return res.end(); }
-      voiceLeft = Math.max(0, voiceLeft - seconds);
+      const shooting = parts.mode?.data.toString() === "shoot";
+      // studio reading counts toward its own 20 minutes, a conversation toward the voice minutes
+      if (shooting ? shootLeft <= 0 : voiceLeft <= 0) { sse(res, "error", { code: shooting ? "limit_shoot" : "limit_voice" }); return res.end(); }
+      if (shooting) shootLeft = Math.max(0, shootLeft - seconds);
+      else voiceLeft = Math.max(0, voiceLeft - seconds);
       text = transcriptNext;
-      if (parts.mode?.data.toString() === "shoot") {
-        // F-43: only the commands; no model, nothing spoken, nothing stored
-        const cmd = SH.matchCommand(text);
-        turns.push({ via: "voice", mode: "shoot", seconds, audioBytes: audio.length, frameBytes: 0, text, command: cmd });
-        if (cmd) sse(res, "command", { name: cmd });
+      if (shooting) {
+        // F-43: Efi is silent. Reading first: a phrase of the script moves the studio prompter (as voice-turn's
+        // alignPhrase); otherwise the commands. Nothing spoken, nothing stored.
         const sid = Number(parts.script_id?.data.toString());
-        if (cmd === "shot" && sid) { const x = scripts.find((y) => y.id === sid); if (x) x.status = "shot"; }
-        sse(res, "done", { message_id: null, timings: {}, voice_seconds_left: Math.round(voiceLeft) });
+        const posRaw = parts.pos?.data.toString();
+        const pos = posRaw !== undefined && posRaw !== "" && Number.isInteger(Number(posRaw)) ? Number(posRaw) : null;
+        const x = sid ? scripts.find((y) => y.id === sid) : null;
+        const position = x && pos !== null ? SH.alignPhrase(SW.scriptWords(x).words.map(SW.normalizeWord), text, pos) : null;
+        const cmd = position === null ? SH.matchCommand(text) : null;
+        turns.push({ via: "voice", mode: "shoot", seconds, audioBytes: audio.length, frameBytes: 0, text, pos, position, command: cmd });
+        if (position !== null) sse(res, "position", { word: position });
+        if (cmd) sse(res, "command", { name: cmd });
+        if (cmd === "shot" && x) x.status = "shot";
+        sse(res, "done", { message_id: null, timings: {}, voice_seconds_left: Math.round(shootLeft) });
         return res.end();
       }
       sse(res, "transcript", { text });

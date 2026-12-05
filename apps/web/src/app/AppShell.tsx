@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../features/auth/AuthProvider";
 import { useProfile } from "../features/auth/useProfile";
@@ -20,6 +20,8 @@ import { useSkyPhase } from "../shared/lib/sky";
 import { stopCamera } from "../features/camera/camera";
 import { session, setWalkie } from "../features/voice/controller";
 import { StudioScreen } from "../features/studio/StudioScreen";
+import { PhoneRecorder } from "../features/pocket/PhoneRecorder";
+import { canRecord } from "../features/pocket/recorder";
 import { useStudio } from "../features/studio/store";
 import { DESKTOP_QUERY, useMediaQuery } from "./useMediaQuery";
 
@@ -41,6 +43,11 @@ export function AppShell() {
   const hasScript = useContent((s) => s.script !== null);
   // The laptop studio (design §1): the shoot scene with a script, full screen, on a laptop only.
   const studio = desktop && scene === "shoot" && hasScript;
+  // The phone recorder (pocket Efi §4): the same scene on a phone, the camera full screen. No camera, no access or no
+  // MediaRecorder — the old prompter (F-42) with a toast; the next visit to the scene tries again.
+  const [noCamera, setNoCamera] = useState(false);
+  const wantRecorder = !desktop && scene === "shoot" && hasScript;
+  const recorderOk = canRecord() && !noCamera;
   useHistory();
   useRationSync();
   useContentSync();
@@ -108,6 +115,13 @@ export function AppShell() {
     };
   }, []);
 
+  useEffect(() => {
+    if (scene !== "shoot") setNoCamera(false);
+  }, [scene]);
+  useEffect(() => {
+    if (wantRecorder && !recorderOk) useStage.getState().showToast(t("toast.no_recorder"));
+  }, [wantRecorder, recorderOk, t]);
+
   // Walkie-talkie mode is a profile setting (F-19).
   const walkie = profile.data?.walkie_mode ?? false;
   useEffect(() => {
@@ -132,6 +146,14 @@ export function AppShell() {
       <div className={`relative h-full ${phase === "night" ? "night" : ""}`}>
         <Sky phase={phase} wide />
         <StudioScreen walkie={walkie} />
+      </div>
+    );
+  }
+
+  if (wantRecorder && recorderOk) {
+    return (
+      <div className="relative h-dvh">
+        <PhoneRecorder walkie={walkie} onUnavailable={() => setNoCamera(true)} />
       </div>
     );
   }

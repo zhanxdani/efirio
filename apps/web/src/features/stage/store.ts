@@ -36,7 +36,14 @@ export function registerTaskStarter(kind: TaskCard["kind"], start: (card: TaskCa
   starters[kind] = start;
 }
 
-export const useStage = create<StageState>((set) => ({
+/** A screen that would lose something by leaving (the phone recorder's unsaved take) holds the scene: false keeps it,
+ *  and the screen asks first. */
+let leaveGuard: ((next: Scene) => boolean) | null = null;
+export function setLeaveGuard(guard: ((next: Scene) => boolean) | null): void {
+  leaveGuard = guard;
+}
+
+export const useStage = create<StageState>((set, get) => ({
   scene: "today",
   inFrame: false,
   pause: null,
@@ -47,6 +54,7 @@ export const useStage = create<StageState>((set) => ({
   // The task scene is the phone's (pocket Efi §1): on a laptop it is today. Opening it shows the task card.
   setScene: (scene) => {
     const s: Scene = scene === "task" && isDesktopNow() ? "today" : scene;
+    if (s !== get().scene && leaveGuard && !leaveGuard(s)) return;
     set(s === "task" ? { scene: s, menuOpen: false, pocketView: "card" } : { scene: s, menuOpen: false });
   },
   setInFrame: (inFrame) => set({ inFrame }),

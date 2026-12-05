@@ -24,7 +24,17 @@ class Room {
   }
 }
 
-function makeSession(room: Room, turn: (n: number, onSay: (s: Say) => void) => Promise<TurnResult>) {
+interface Quiet {
+  on: boolean;
+  send: (audio: Float32Array) => Promise<TurnResult>;
+}
+
+function makeSession(
+  room: Room,
+  turn: (n: number, onSay: (s: Say) => void) => Promise<TurnResult>,
+  quiet: Quiet = { on: false, send: () => Promise.resolve({ limit: false, unauthorized: false }) },
+) {
+  const unauthorized: number[] = [];
   const statuses: VoiceStatus[] = [];
   const pauses: number[] = [];
   let turnNo = 0;
@@ -84,11 +94,13 @@ function makeSession(room: Room, turn: (n: number, onSay: (s: Say) => void) => P
     onStatus: (s) => statuses.push(s),
     onMicError: () => {},
     onPause: () => pauses.push(Date.now()),
-    onUnauthorized: () => {},
+    onUnauthorized: () => void unauthorized.push(1),
+    isQuiet: () => quiet.on,
+    sendQuiet: (a) => quiet.send(a),
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
   };
-  return { session: new VoiceSession(deps), statuses, pauses, turns: () => turnNo };
+  return { session: new VoiceSession(deps), statuses, pauses, unauthorized, turns: () => turnNo };
 }
 
 const answer = (n: number, onSay: (s: Say) => void): Promise<TurnResult> => {
@@ -246,5 +258,82 @@ describe("voice session (SPEC §4.4)", () => {
     expect(session.status).toBe("listening");
     room.sound(); // without a VAD nothing is picked up by itself
     expect(turns()).toBe(1);
+  });
+
+  describe("quiet mode (laptop studio: the prompter listens while the blogger reads)", () => {
+    it("a phrase goes to sendQuiet, not runTurn; the session keeps listening and the VAD keeps running", async () => {
+      const room = new Room();
+      const sent: Float32Array[] = [];
+      const { session, statuses, turns } = makeSession(room, answer, {
+        on: true,
+        send: (a) => (sent.push(a), Promise.resolve({ limit: false, unauthorized: false })),
+      });
+      await session.press();
+      room.sound(2);
+      await settle(0);
+      expect(sent.length).toBe(1);
+      expect(sent[0]!.length).toBe(32000);
+      expect(turns()).toBe(0);
+      expect(statuses).not.toContain("thinking");
+      expect(session.status).toBe("listening");
+      expect(room.vadRunning).toBe(true);
+    });
+
+    it("a second phrase goes out while the first still waits for its answer", async () => {
+      const room = new Room();
+      let calls = 0;
+      const { session } = makeSession(room, answer, { on: true, send: () => (calls++, new Promise(() => {})) });
+      await session.press();
+      room.sound();
+      await settle(0);
+      room.sound();
+      await settle(0);
+      expect(calls).toBe(2);
+      expect(session.status).toBe("listening");
+    });
+
+    it("an unauthorized answer stops the session and signs out", async () => {
+      const room = new Room();
+      const { session, unauthorized } = makeSession(room, answer, {
+        on: true,
+        send: () => Promise.resolve({ limit: false, unauthorized: true }),
+      });
+      await session.press();
+      room.sound();
+      await settle(0);
+      expect(session.status).toBe("off");
+      expect(unauthorized.length).toBe(1);
+      expect(room.closed).toBe(1);
+    });
+
+    it("every phrase restarts the autopause clock (F-18)", async () => {
+      const room = new Room();
+      const { session } = makeSession(room, answer, {
+        on: true,
+        send: () => Promise.resolve({ limit: false, unauthorized: false }),
+      });
+      await session.press();
+      await settle(AUTOPAUSE_MS - 1000);
+      room.sound();
+      await settle(AUTOPAUSE_MS - 1000);
+      expect(session.status).toBe("listening");
+      await settle(2000);
+      expect(session.status).toBe("paused");
+    });
+
+    it("with isQuiet false everything is as before", async () => {
+      const room = new Room();
+      let quietCalls = 0;
+      const { session, turns } = makeSession(room, answer, {
+        on: false,
+        send: () => (quietCalls++, Promise.resolve({ limit: false, unauthorized: false })),
+      });
+      await session.press();
+      room.sound();
+      await settle(0);
+      expect(turns()).toBe(1);
+      expect(quietCalls).toBe(0);
+      expect(session.status).toBe("speaking");
+    });
   });
 });

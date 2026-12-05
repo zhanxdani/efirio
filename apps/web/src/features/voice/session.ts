@@ -4,6 +4,8 @@
 // - F-17: while the assistant thinks or speaks the microphone does not listen; a press interrupts.
 // - F-18: 60 s without a phrase -> pause; a hidden tab -> pause at once.
 // - F-19: walkie-talkie mode records only while the wave or Space is held, no VAD.
+// - Laptop studio: in quiet mode a phrase goes out without a turn of its own; the session keeps listening, so the
+//   prompter hears every phrase the blogger reads and nothing is said back.
 import type { Say } from "./player";
 
 export type VoiceStatus =
@@ -71,6 +73,10 @@ export interface SessionDeps<A> {
   /** The session paused (F-18, F-26: the camera goes off too). */
   onPause(): void;
   onUnauthorized(): void;
+  /** True while the phrase should go out quietly (the prompter is reading along). */
+  isQuiet(): boolean;
+  /** A quiet phrase: no thinking, no speaking; only `unauthorized` in the answer changes the session. */
+  sendQuiet(audio: Float32Array): Promise<TurnResult>;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(id: unknown): void;
 }
@@ -171,6 +177,18 @@ export class VoiceSession<A> {
   private onSpeechEnd(audio: Float32Array): void {
     // Only a phrase heard while listening counts: never one that overlaps our own speech (F-17).
     if (this.status !== "listening" || this.walkie) return;
+    if (this.deps.isQuiet()) {
+      this.armIdle();
+      void this.deps.sendQuiet(audio).then(
+        async (r) => {
+          if (!r.unauthorized || !this.active) return;
+          await this.stop();
+          this.deps.onUnauthorized();
+        },
+        () => {}, // the quiet turn reports its own errors
+      );
+      return;
+    }
     void this.send(audio);
   }
 

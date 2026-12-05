@@ -8,9 +8,10 @@ import { runTurn } from "../conversation/turn";
 import { useContent } from "../content/store";
 import { useChat } from "../conversation/store";
 import { useStage } from "../stage/store";
+import { useStudio } from "../studio/store";
 import { encodeWav, HoldRecorder, openMic, readLevel } from "./audio";
 import { SpeechPlayer } from "./player";
-import { VoiceSession } from "./session";
+import { SAMPLE_RATE, VoiceSession } from "./session";
 import type { AudioIo, Vad, VoiceStatus } from "./session";
 
 // @ricky0123/vad-web 0.0.31, docs checked 16.11.2026: options are *Ms (not *Frames); model "v5" must be named
@@ -35,9 +36,26 @@ interface LiveAudio {
 interface VoiceState {
   status: VoiceStatus;
   walkie: boolean;
+  /** The shoot voice limit (20 min a day) is used up: phrases stop going out until the shoot scene opens again. */
+  shootLimited: boolean;
 }
 
-export const useVoice = create<VoiceState>(() => ({ status: "off", walkie: false }));
+export const useVoice = create<VoiceState>(() => ({ status: "off", walkie: false, shootLimited: false }));
+
+/** A quiet shoot phrase sends only its last seconds: enough to find it in the script or hear a command. */
+export const SHOOT_TAIL_SECONDS = 5;
+
+// A new visit to the shoot scene tries the voice again (the server says if the limit still holds).
+useStage.subscribe((s, prev) => {
+  if (s.scene === "shoot" && prev.scene !== "shoot") useVoice.setState({ shootLimited: false });
+});
+
+function shootLimitReached(): void {
+  if (useVoice.getState().shootLimited) return;
+  useVoice.setState({ shootLimited: true });
+  // The studio shows it on its own screen; the phone prompter gets a toast.
+  if (!useStudio.getState().open) useStage.getState().showToast(i18n.t("toast.shoot_limit"));
+}
 
 let player: SpeechPlayer | null = null;
 let audio: LiveAudio | null = null;
@@ -121,14 +139,43 @@ export const session = new VoiceSession<LiveAudio>({
         return say.id !== null; // the player shows the subtitle when the sentence sounds
       },
     }, i18n.t);
+    if (out.shootLimit) shootLimitReached();
     return { limit: out.limit, unauthorized: out.unauthorized };
+  },
+  // The shoot scene listens quietly: the phone prompter takes commands, the laptop studio also follows the words.
+  isQuiet: () => useStage.getState().scene === "shoot",
+  async sendQuiet(samples) {
+    if (useVoice.getState().shootLimited) return { limit: false, unauthorized: false };
+    const max = SHOOT_TAIL_SECONDS * SAMPLE_RATE;
+    const tail = samples.length > max ? samples.subarray(samples.length - max) : samples;
+    const studio = useStudio.getState();
+    const scriptId = (studio.open ? studio.script?.id : useContent.getState().script?.id) ?? null;
+    const follow = studio.open
+      ? (() => {
+        const mark = studio.phraseMark();
+        return {
+          pos: studio.wordIndex(),
+          onPosition: (w: number) => useStudio.getState().applyPosition(w, mark),
+          onCommand: (n: Parameters<typeof studio.command>[0]) => {
+            useStudio.getState().command(n, Date.now());
+            return true;
+          },
+        };
+      })()
+      : {};
+    const out = await runTurn({ audio: encodeWav(tail), mode: "shoot", scriptId, ...follow }, i18n.t);
+    if (out.shootLimit) shootLimitReached();
+    return { limit: false, unauthorized: out.unauthorized };
   },
   onStatus: (status) => useVoice.setState({ status }),
   onMicError: (e) => {
     const denied = e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError");
     useStage.getState().showToast(i18n.t(denied ? "voice.mic_denied" : "voice.mic_unavailable"));
   },
-  onPause: () => stopCamera(),
+  // The studio keeps its mirror when the voice pauses; elsewhere the camera goes off with the session (F-26).
+  onPause: () => {
+    if (!useStudio.getState().open) stopCamera();
+  },
   onUnauthorized: () => void supabase().auth.signOut(),
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
@@ -147,8 +194,20 @@ export function voiceLevel(): number {
   return 0;
 }
 
+/** 0..1: the microphone alone, for the studio prompter (it moves while the blogger speaks). */
+export function micLevel(): number {
+  const s = useVoice.getState().status;
+  if ((s === "listening" || s === "recording") && audio) return readLevel(audio.mic, levelBuf);
+  return 0;
+}
+
 /** A background job has finished (§7.5): the assistant says so — aloud while the session listens, else as text. */
 export async function announceJob(jobId: number): Promise<void> {
+  // While shooting nothing is said aloud (F-43): the news comes as text.
+  if (useStage.getState().scene === "shoot") {
+    await runTurn({ event: { event: "job_done", job_id: jobId } }, i18n.t);
+    return;
+  }
   const spoken = await session.speak((signal, onSay) =>
     runTurn({
       event: { event: "job_done", job_id: jobId, voice: true },

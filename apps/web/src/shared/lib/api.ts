@@ -1,6 +1,7 @@
 // Calls to our Edge Functions (SPEC §9).
 import { functionHeaders, functionsUrl } from "./supabase";
 import { parseSse, type SseEvent } from "./sse";
+import type { FrameCheck } from "../../types/db";
 
 export interface DeviceStart {
   public_id: string;
@@ -48,7 +49,9 @@ export const authExchange = (token: string) => postJson<{ session: Session }>("a
 
 export type TurnEvent =
   | { type: "transcript"; data: { text: string } }
-  | { type: "command"; data: { name: "next" | "back" | "stop" | "shot" } }
+  | { type: "command"; data: { name: ShootCommand } }
+  /** The phrase was found in the script (laptop studio): the word the blogger is reading now. */
+  | { type: "position"; data: { word: number } }
   | { type: "scene"; data: { scene: string; data: Record<string, unknown> } }
   | { type: "say"; data: { id: string | null; seq: number; text: string } }
   | { type: "status"; data: { text: string } }
@@ -56,6 +59,8 @@ export type TurnEvent =
   | { type: "tag"; data: { label: string } }
   | { type: "error"; data: { code: string; until?: string; message?: string } }
   | { type: "done"; data: { message_id: number | null; timings: Record<string, number>; voice_seconds_left: number } };
+
+export type ShootCommand = "next" | "back" | "stop" | "shot" | "again";
 
 export interface TurnInput {
   /** Typed text, or `audio` (WAV 16 kHz mono) for a spoken turn. */
@@ -68,6 +73,8 @@ export interface TurnInput {
   /** mode=shoot (F-43): only the teleprompter commands; script_id is marked shot on «снято». */
   mode?: "talk" | "shoot";
   scriptId?: number | null;
+  /** The word the laptop prompter shows (mode=shoot): the server aligns the phrase near it. */
+  pos?: number | null;
   scene: string | null;
   token: string;
   signal?: AbortSignal;
@@ -75,7 +82,7 @@ export interface TurnInput {
 
 function toTurnEvent(ev: SseEvent): TurnEvent | null {
   switch (ev.type) {
-    case "transcript": case "command": case "scene": case "say": case "status": case "toast": case "tag": case "error": case "done":
+    case "transcript": case "command": case "position": case "scene": case "say": case "status": case "toast": case "tag": case "error": case "done":
       return ev as TurnEvent;
     default:
       return null;
@@ -92,6 +99,7 @@ export async function* voiceTurn(input: TurnInput): AsyncGenerator<TurnEvent> {
   if (input.mode === "shoot") {
     form.set("mode", "shoot");
     if (input.scriptId) form.set("script_id", String(input.scriptId));
+    if (input.pos !== undefined && input.pos !== null) form.set("pos", String(input.pos));
   }
   if (input.scene) form.set("scene", input.scene);
   let res: Response;
@@ -177,4 +185,20 @@ export async function saveLocationAction<T>(name: string, frame: Blob, token: st
   const body = (await res.json().catch(() => null)) as (T & { error?: { code?: string; message?: string } }) | null;
   if (!res.ok || !body) throw new ApiError(body?.error?.code ?? "unknown", body?.error?.message ?? res.statusText, res.status);
   return body;
+}
+
+/** frame_check (laptop studio, «Проверь кадр»): one frame as multipart, the answer is the check. */
+export async function frameCheckAction(frame: Blob, token: string | null): Promise<FrameCheck> {
+  const form = new FormData();
+  form.set("action", "frame_check");
+  form.set("frame", frame, "frame.jpg");
+  let res: Response;
+  try {
+    res = await fetch(functionsUrl("app-actions"), { method: "POST", headers: functionHeaders(token ?? undefined), body: form });
+  } catch {
+    throw new ApiError("network", "network error", 0);
+  }
+  const body = (await res.json().catch(() => null)) as { check?: FrameCheck; error?: { code?: string; message?: string } } | null;
+  if (!res.ok || !body?.check) throw new ApiError(body?.error?.code ?? "unknown", body?.error?.message ?? res.statusText, res.status);
+  return body.check;
 }

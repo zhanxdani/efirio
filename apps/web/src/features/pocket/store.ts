@@ -28,6 +28,10 @@ interface PocketFields {
   hiddenAt: number | null;
   /** The screen of a task was opened from the task scene (its exit goes back there). */
   from: "task" | null;
+  /** Minutes of the last finished task («Дело сделано»). */
+  lastMinutes: number | null;
+  /** A video or a story is being recorded: coming back from the background must not open the task scene. */
+  recording: boolean;
 }
 
 interface PocketState extends PocketFields {
@@ -43,10 +47,12 @@ interface PocketState extends PocketFields {
   newDay: (day: string) => void;
   openMenu: (now: number) => void;
   setFrom: (from: "task" | null) => void;
+  setRecording: (v: boolean) => void;
 }
 
 export const EMPTY_POCKET: PocketFields = {
   day: null, skipped: [], offered: [], done: [], startedAt: null, enoughDay: null, menuOpenedAt: null, hiddenAt: null, from: null,
+  lastMinutes: null, recording: false,
 };
 
 const PERSISTED = ["day", "offered", "done", "startedAt", "enoughDay", "menuOpenedAt"] as const;
@@ -109,7 +115,7 @@ export const usePocket = create<PocketState>((set, get) => {
     finish: (k, now) => {
       const at = get().startedAt;
       const minutes = at === null ? 0 : Math.max(0, Math.round((now - at) / 60_000));
-      put({ startedAt: null, done: add(get().done, k) });
+      put({ startedAt: null, done: add(get().done, k), lastMinutes: minutes });
       return minutes;
     },
     enough: (day) => put({ enoughDay: day }),
@@ -125,5 +131,6 @@ export const usePocket = create<PocketState>((set, get) => {
     },
     openMenu: (now) => put({ menuOpenedAt: now }),
     setFrom: (from) => set({ from }),
+    setRecording: (recording) => set({ recording }),
   };
 });

@@ -7,6 +7,7 @@ import { useHistory } from "../features/conversation/useHistory";
 import { useRationSync } from "../features/ration/useRationSync";
 import { useContentSync } from "../features/content/useContentSync";
 import { useResearchSync } from "../features/research/useResearchSync";
+import { usePocketLifecycle } from "../features/pocket/usePocketLifecycle";
 import { useContent } from "../features/content/store";
 import { useChat } from "../features/conversation/store";
 import { MenuSheet } from "../features/stage/MenuSheet";
@@ -44,6 +45,7 @@ export function AppShell() {
   useRationSync();
   useContentSync();
   useResearchSync();
+  usePocketLifecycle();
 
   // Keys (SPEC §11.2): Space starts, interrupts, or (walkie-talkie) records while held; Esc pauses.
   useEffect(() => {

@@ -94,3 +94,9 @@ Deno.test("the prompt: the idea bank by request, forget with kind idea", () => {
   assertStringIncludes(p, "запомни идею");
   assertStringIncludes(p, "kind idea");
 });
+
+Deno.test("the task scene (pocket Efi) opens by «дай дело»", () => {
+  const p = systemPrompt("friendly");
+  assertStringIncludes(p, "дай дело");
+  assertStringIncludes(p, "show_scene task");
+});

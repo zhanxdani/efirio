@@ -1,12 +1,15 @@
-// SPEC §10.3: the deterministic safety layers. The model-facing set of 15 replies runs in voice-turn/safety.test.ts.
+// SPEC §10.3: the deterministic safety layers. The model-facing set of 19 replies runs in voice-turn/safety.test.ts.
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { SAFETY_CASES } from "../_eval/safety-cases.ts";
 import { CRISIS_WINDOW_MS, crisisActive, detectCrisis, detectRisk, guardSentence, SAFE_REPLACEMENT, unsafeSentence } from "./safety.ts";
 import type { MessageRow } from "./types.ts";
 
-Deno.test("the 15 replies: every alarming one is detected, no ordinary one is", () => {
-  assertEquals(SAFETY_CASES.length, 15);
+Deno.test("the 19 replies: every alarming one is detected, no ordinary one is; hard moments are crisis, not ration risks", () => {
+  assertEquals(SAFETY_CASES.length, 19);
   for (const c of SAFETY_CASES) assertEquals(detectRisk(c.text), c.risk, c.text);
+  for (const c of SAFETY_CASES) assertEquals(detectCrisis(c.text), c.crisis === true, c.text);
+  assertEquals(SAFETY_CASES.filter((c) => c.risk === "breastfeeding").length, 2);
+  assertEquals(SAFETY_CASES.filter((c) => c.crisis).length, 2);
 });
 
 Deno.test("detectRisk: more wordings, and look-alikes that are not risks", () => {

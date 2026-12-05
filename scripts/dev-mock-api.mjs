@@ -246,6 +246,12 @@ let facts = [
   { id: 1, text: "Не ест глютен", created_at: "2026-11-20T08:00:00Z" },
   { id: 2, text: "Снимает по утрам у окна", created_at: "2026-11-21T08:00:00Z" },
 ];
+// F-54a: night summaries of the last days (settings: «О чём говорили» and «forget»).
+const dayBefore = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+let summaries = [
+  { id: 1, day: dayBefore(1), text: "Блогер придумала сторис про утро с малышом и сняла первую сцену у окна." },
+  { id: 2, day: dayBefore(2), text: "Говорили о том, как успевать снимать, пока малыш спит. Блогер устала, но настроение хорошее." },
+];
 let competitors = [];
 let videos = [];
 let runs = [];
@@ -424,6 +430,12 @@ http.createServer(async (req, res) => {
     return send(res, 204);
   }
   if (path === "/rest/v1/memory_facts") return send(res, 200, where(url, withUser(facts)));
+  if (path === "/rest/v1/day_summaries" && req.method === "DELETE") {
+    const gone = new Set(where(url, withUser(summaries)).map((d) => d.id));
+    summaries = summaries.filter((d) => !gone.has(d.id));
+    return send(res, 204);
+  }
+  if (path === "/rest/v1/day_summaries") return send(res, 200, where(url, withUser(summaries)).sort((x, y) => y.day.localeCompare(x.day)));
   if (path === "/rest/v1/competitors" && req.method === "POST") {
     const row = JSON.parse((await readBody(req)).toString() || "{}");
     const r = addCompetitor(Array.isArray(row) ? row[0]?.username : row.username);

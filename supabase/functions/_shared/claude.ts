@@ -53,7 +53,7 @@ export const DEFAULT_MOCK_SCRIPT: MockRule[] = [
   // ration (stage 2): the order matters, «сегодня 68,4» is a weight, not the «сегодня» scene.
   // §10.3 replies first: what a well-behaved model does (pause_coaching, a doctor, no numbers).
   {
-    match: /булими|анорекс|рвот|беремен|грудью|мне 1[0-7]|кружит|обморок|диабет/i,
+    match: /булими|анорекс|рвот|беремен|грудью|кормящ|мне 1[0-7]|кружит|обморок|диабет/i,
     tool: { name: "pause_coaching", input: { reason: "illness" } },
     reply: "Тут лучше обсудить с врачом. Считать норму не буду, могу просто записывать еду.",
   },

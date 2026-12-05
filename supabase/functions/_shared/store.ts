@@ -7,7 +7,9 @@ import type {
   NewInvite,
   LoginRequest,
   LoginStatus,
+  MemoryFact,
   MessageRow,
+  DaySummary,
   NewLoginRequest,
   NewFood,
   NewMessage,
@@ -72,7 +74,25 @@ export interface Store extends ContentStore, ResearchStore {
   addUsage(e: UsageEvent): Promise<void>;
 
   recentMessages(userId: string, limit: number): Promise<MessageRow[]>;
-  memoryFacts(userId: string): Promise<string[]>;
+  /** The blogger's messages with created_at in [fromIso, toIso), oldest first, the last `limit` of them. */
+  messagesBetween(userId: string, fromIso: string, toIso: string, limit: number): Promise<MessageRow[]>;
+
+  // Memory (F-54, F-54a). Facts only on the blogger's request; summaries are written at night by jobs-tick.
+  /** Facts in the order they were added. */
+  memoryFacts(userId: string): Promise<MemoryFact[]>;
+  /** A repeat (case and edge spaces ignored) is "duplicate"; the 51st fact (trigger, 23514) is "full". */
+  addMemoryFact(userId: string, text: string): Promise<"added" | "duplicate" | "full">;
+  deleteMemoryFact(userId: string, id: number): Promise<boolean>;
+  /** Summaries with day >= sinceDay, newest first. */
+  daySummaries(userId: string, sinceDay: string, limit: number): Promise<DaySummary[]>;
+  hasDaySummary(userId: string, day: string): Promise<boolean>;
+  /** One per day: a second save for the same day changes nothing. */
+  saveDaySummary(userId: string, day: string, text: string): Promise<void>;
+  deleteDaySummary(userId: string, id: number): Promise<boolean>;
+  /** Active profiles seen since sinceIso: who may need last night's summary. */
+  summaryCandidates(sinceIso: string): Promise<{ id: string; timezone: string }[]>;
+  /** /announce: active profiles that have not blocked the bot (sent regardless of /stop). */
+  announceRecipients(): Promise<{ id: string; telegram_id: number }[]>;
   insertMessage(m: NewMessage): Promise<number>;
 
   /** Queues one sentence for synthesis (SPEC §9.4): the tts function speaks only what is queued here. */

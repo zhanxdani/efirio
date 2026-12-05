@@ -116,7 +116,7 @@ Deno.test("the system prompt is cached and the state block is not; tools stream 
     },
   };
   const { deps, store } = await setup({ llm });
-  store.facts.set("u1", ["не ест глютен"]);
+  store.facts.set("u1", [{ id: 1, text: "не ест глютен" }]);
   await events(await turn(deps, "привет всем", { scene: "ration" }));
   const req = seen as unknown as LlmRequest;
   assertEquals(req.model, "claude-haiku-5-5");

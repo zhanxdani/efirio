@@ -24,7 +24,9 @@ import type {
   NewInvite,
   LoginRequest,
   LoginStatus,
+  MemoryFact,
   MessageRow,
+  DaySummary,
   NewLoginRequest,
   NewFood,
   NewMessage,
@@ -81,7 +83,8 @@ export class MemoryStore implements Store {
   logins: LoginRequest[] = [];
   usage: (UsageEvent & { created_at: string })[] = [];
   messages: (NewMessage & { id: number; created_at: string })[] = [];
-  facts = new Map<string, string[]>();
+  facts = new Map<string, MemoryFact[]>();
+  summaries: (DaySummary & { user_id: string })[] = [];
   tts: TtsRow[] = [];
   nutrition = new Map<string, NutritionRow>();
   food: (FoodRow & { user_id: string; day: string; deleted_at: string | null })[] = [];
@@ -318,8 +321,65 @@ export class MemoryStore implements Store {
     const rows = this.messages.filter((m) => m.user_id === userId).slice(-limit);
     return Promise.resolve(rows.map((m) => ({ id: m.id, role: m.role, text: m.text, created_at: m.created_at })));
   }
-  memoryFacts(userId: string) {
-    return Promise.resolve(this.facts.get(userId) ?? []);
+  messagesBetween(userId: string, fromIso: string, toIso: string, limit: number): Promise<MessageRow[]> {
+    const from = Date.parse(fromIso), to = Date.parse(toIso);
+    const rows = this.messages.filter((m) => {
+      const t = Date.parse(m.created_at);
+      return m.user_id === userId && t >= from && t < to;
+    }).slice(-limit);
+    return Promise.resolve(rows.map((m) => ({ id: m.id, role: m.role, text: m.text, created_at: m.created_at })));
+  }
+
+  memoryFacts(userId: string): Promise<MemoryFact[]> {
+    return Promise.resolve((this.facts.get(userId) ?? []).map((f) => ({ ...f })));
+  }
+  addMemoryFact(userId: string, text: string): Promise<"added" | "duplicate" | "full"> {
+    const list = this.facts.get(userId) ?? [];
+    const key = text.trim().toLowerCase();
+    if (list.some((f) => f.text.trim().toLowerCase() === key)) return Promise.resolve("duplicate");
+    if (list.length >= 50) return Promise.resolve("full"); // the memory_facts_cap trigger
+    this.facts.set(userId, [...list, { id: ++this.seq, text: text.trim() }]);
+    return Promise.resolve("added");
+  }
+  deleteMemoryFact(userId: string, id: number): Promise<boolean> {
+    const list = this.facts.get(userId) ?? [];
+    const rest = list.filter((f) => f.id !== id);
+    this.facts.set(userId, rest);
+    return Promise.resolve(rest.length < list.length);
+  }
+  daySummaries(userId: string, sinceDay: string, limit: number): Promise<DaySummary[]> {
+    const rows = this.summaries.filter((d) => d.user_id === userId && d.day >= sinceDay)
+      .sort((a, b) => b.day.localeCompare(a.day)).slice(0, limit);
+    return Promise.resolve(rows.map(({ id, day, text }) => ({ id, day, text })));
+  }
+  hasDaySummary(userId: string, day: string): Promise<boolean> {
+    return Promise.resolve(this.summaries.some((d) => d.user_id === userId && d.day === day));
+  }
+  saveDaySummary(userId: string, day: string, text: string): Promise<void> {
+    // unique (user_id, day) ... on conflict do nothing
+    if (!this.summaries.some((d) => d.user_id === userId && d.day === day)) {
+      this.summaries.push({ id: ++this.seq, user_id: userId, day, text });
+    }
+    return Promise.resolve();
+  }
+  deleteDaySummary(userId: string, id: number): Promise<boolean> {
+    const before = this.summaries.length;
+    this.summaries = this.summaries.filter((d) => !(d.id === id && d.user_id === userId));
+    return Promise.resolve(this.summaries.length < before);
+  }
+  summaryCandidates(sinceIso: string): Promise<{ id: string; timezone: string }[]> {
+    const since = Date.parse(sinceIso);
+    return Promise.resolve(
+      this.profiles.filter((p) => {
+        const seen = this.lastSeen.get(p.id);
+        return p.status === "active" && seen !== undefined && Date.parse(seen) >= since;
+      }).map((p) => ({ id: p.id, timezone: p.timezone })),
+    );
+  }
+  announceRecipients(): Promise<{ id: string; telegram_id: number }[]> {
+    return Promise.resolve(
+      this.profiles.filter((p) => p.status === "active" && !p.bot_blocked).map((p) => ({ id: p.id, telegram_id: p.telegram_id })),
+    );
   }
   insertMessage(m: NewMessage) {
     const id = ++this.seq;

@@ -211,7 +211,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     };
     const contextP = Promise.all([
       deps.store.recentMessages(userId, HISTORY_LIMIT),
-      deps.store.memoryFacts(userId),
+      deps.store.memoryFacts(userId).then((fs) => fs.map((f) => f.text)), // the state block still takes plain texts
       loadView(rationCtx),
       todayView(contentCtx),
     ]);

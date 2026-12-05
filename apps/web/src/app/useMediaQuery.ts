@@ -16,3 +16,6 @@ export function useMediaQuery(query: string): boolean {
 
 /** The laptop layout starts at 1024 px (SPEC N-2). */
 export const DESKTOP_QUERY = "(min-width: 1024px)";
+
+/** The QR code is shown only where there is a mouse and room for it: a laptop; a phone gets the Telegram button (05.12.2026). */
+export const LAPTOP_LOGIN_QUERY = "(min-width: 1024px) and (pointer: fine)";

@@ -16,18 +16,19 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 flex flex-col justify-end">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 bg-black/45" onClick={onClose} aria-hidden="true" />
       <div
         ref={ref}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative sheet-in bg-panel text-ink rounded-t-[28px] max-h-[85dvh] flex flex-col outline-none pb-[env(safe-area-inset-bottom)]"
+        className="relative sheet-in bg-panel text-ink rounded-t-[28px] max-h-[85dvh] flex flex-col outline-none pb-[env(safe-area-inset-bottom)] shadow-[0_-20px_40px_-20px_rgba(28,21,48,0.35)]"
       >
-        <header className="flex items-center justify-between px-5 pt-4 pb-2">
-          <h2 className="font-semibold">{title}</h2>
-          <button type="button" aria-label={t("chat.close")} onClick={onClose} className="w-11 h-11 -mr-3 inline-flex items-center justify-center rounded-[12px] hover:bg-surface">
+        <i className="mx-auto mt-2 w-10 h-1 rounded-full bg-surface-2" aria-hidden="true" />
+        <header className="flex items-center justify-between px-5 pt-2 pb-2">
+          <h2 className="font-display font-extrabold text-[18px] tracking-[-0.02em]">{title}</h2>
+          <button type="button" aria-label={t("chat.close")} onClick={onClose} className="w-11 h-11 -mr-2 inline-flex items-center justify-center rounded-full bg-surface hover:bg-surface-2">
             <X size={20} strokeWidth={1.75} />
           </button>
         </header>

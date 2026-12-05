@@ -8,15 +8,16 @@ const BARS = 11;
 // Resting silhouette of the 11 bars (px); `level` (0..1, microphone or playback volume) scales it.
 const SHAPE = [10, 16, 22, 14, 26, 32, 26, 14, 22, 16, 10];
 
+// At rest the button wears the landing's ring; while it listens or speaks it is filled with the accent.
 const SURFACE: Record<WaveState, string> = {
-  idle: "bg-stage-2 text-s-ink wave-idle",
-  listening: "bg-accent text-on-accent",
-  thinking: "bg-stage-2 text-accent wave-thinking",
-  speaking: "bg-accent text-on-accent",
-  paused: "bg-stage-2 text-s-mute",
-  shoot: "bg-stage-2 text-s-ink",
-  limit: "bg-stage-2 text-s-ink",
-  error: "bg-stage-2 text-s-ink border-2 border-s-danger",
+  idle: "bg-stage-2 text-s-ink wave-idle wave-ring",
+  listening: "bg-accent text-on-accent b3d-accent",
+  thinking: "bg-stage-2 text-accent wave-thinking wave-ring",
+  speaking: "bg-accent text-on-accent b3d-accent",
+  paused: "bg-stage-2 text-s-mute b3d-dark",
+  shoot: "bg-stage-2 text-s-ink b3d-dark",
+  limit: "bg-stage-2 text-s-ink b3d-dark",
+  error: "bg-stage-2 text-s-ink border-2 border-s-danger b3d-dark",
 };
 
 const barHeight = (i: number, level: number) => Math.max(4, Math.round(SHAPE[i]! * (0.25 + 0.75 * level)));
@@ -78,7 +79,7 @@ export function VoiceWave({ state, getLevel, onPress, hold, labelOverride }: Pro
       onClick={hold ? (e) => e.detail === 0 && onPress() : onPress}
       {...holdHandlers}
       aria-label={`${t("voice.button")}: ${label}`}
-      className={`h-14 flex-1 min-w-0 rounded-full inline-flex items-center justify-center gap-3 px-4 select-none touch-none ${SURFACE[state]}`}
+      className={`h-14 flex-1 min-w-0 rounded-full inline-flex items-center justify-center gap-2 px-3 min-[360px]:gap-3 min-[360px]:px-4 select-none touch-none ${SURFACE[state]}`}
     >
       {state === "shoot" ? (
         <Square size={20} strokeWidth={1.75} aria-hidden="true" />
@@ -102,7 +103,7 @@ export function VoiceWave({ state, getLevel, onPress, hold, labelOverride }: Pro
           })}
         </span>
       )}
-      <span className="t-small font-medium truncate">{label}</span>
+      <span className="t-small font-semibold truncate">{label}</span>
     </button>
   );
 }

@@ -14,6 +14,8 @@ import { PlanPanel } from "../features/stage/PlanPanel";
 import { Stage } from "../features/stage/Stage";
 import { useStage } from "../features/stage/store";
 import { Sheet } from "../shared/ui/Sheet";
+import { Sky } from "../shared/ui/Sky";
+import { useSkyPhase } from "../shared/lib/sky";
 import { stopCamera } from "../features/camera/camera";
 import { session, setWalkie } from "../features/voice/controller";
 import { DESKTOP_QUERY, useMediaQuery } from "./useMediaQuery";
@@ -22,10 +24,12 @@ function isTyping(el: EventTarget | null): boolean {
   return el instanceof HTMLElement && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
 }
 
-/** Two layouts of the «Вертикаль» shell: laptop (3 columns) and phone (the stage is the screen). */
+/** Two layouts on the landing's sky (decision of 05.12.2026): laptop (3 columns, a phone-sized stage in the middle)
+ *  and phone (the header on the sky, the stage below it). */
 export function AppShell() {
   const { t } = useTranslation();
   const desktop = useMediaQuery(DESKTOP_QUERY);
+  const phase = useSkyPhase();
   const profile = useProfile();
   const { status } = useAuth();
   const chatOpen = useStage((s) => s.chatOpen);
@@ -91,23 +95,33 @@ export function AppShell() {
 
   if (desktop) {
     return (
-      <div className="h-full grid grid-cols-[272px_1fr_340px] bg-page">
-        <PlanPanel timezone={timezone} />
-        <main className="stage-col min-w-0 min-h-0 flex items-center justify-center">
-          <Stage assistantName={name} userName={userName} variant="card" />
-        </main>
-        <aside className="bg-panel border-l border-line min-h-0" aria-label={t("chat.title")}>
-          <ConversationPanel />
-        </aside>
+      <div className={`relative h-full ${phase === "night" ? "night" : ""}`}>
+        <Sky phase={phase} wide />
+        <div className="relative z-10 h-full grid grid-cols-[clamp(256px,22vw,304px)_1fr_clamp(300px,26vw,372px)]">
+          <div className="min-h-0 flex py-4 pl-4">
+            <PlanPanel timezone={timezone} />
+          </div>
+          <main className="stage-col min-w-0 min-h-0 flex items-center justify-center">
+            <Stage assistantName={name} userName={userName} variant="card" />
+          </main>
+          <div className="min-h-0 flex py-4 pr-4">
+            <aside className="panel-card flex-1 min-h-0 overflow-hidden" aria-label={t("chat.title")}>
+              <ConversationPanel />
+            </aside>
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="h-dvh bg-stage flex justify-center">
-      <main className="h-full w-full max-w-[520px]">
-        <Stage assistantName={name} userName={userName} variant="full" />
-      </main>
+    <div className={`relative h-dvh ${phase === "night" ? "night" : ""}`}>
+      <Sky phase={phase} wide={false} />
+      <div className="relative z-10 h-full flex justify-center">
+        <main className="h-full w-full max-w-[520px] flex flex-col pt-[env(safe-area-inset-top)]">
+          <Stage assistantName={name} userName={userName} variant="full" />
+        </main>
+      </div>
       <MenuSheet />
       <Sheet open={chatOpen} onClose={() => setChatOpen(false)} title={t("chat.title")}>
         <div className="h-[60dvh] -mx-5"><ConversationPanel showHeader={false} /></div>

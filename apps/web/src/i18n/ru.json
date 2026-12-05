@@ -1,11 +1,15 @@
 {
   "app": {
-    "name": "lefiria",
+    "name": "Lefiria",
     "config_missing": "Приложение не настроено: нет адреса Supabase. Заполни VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY."
   },
   "auth": {
     "title": "Вход в Lefiria",
     "subtitle": "Открой Telegram и подтверди вход кодом.",
+    "subtitle_phone": "Подтверди вход в Telegram — это пара секунд.",
+    "step_open": "Нажми кнопку ниже — откроется бот",
+    "step_pick": "В боте выбери код",
+    "step_back": "Вернись сюда — войдёшь сам",
     "code_label": "Код на экране",
     "open_telegram": "Войти через Telegram",
     "qr_alt": "QR-код для входа через Telegram",
@@ -20,7 +24,8 @@
     "embedded_title": "Открой в Safari или Chrome",
     "embedded_text": "Во встроенном браузере не работают камера и микрофон.",
     "copy": "Скопировать адрес",
-    "copied": "Адрес скопирован"
+    "copied": "Адрес скопирован",
+    "qr_note": "На компьютере здесь будет QR-код: его удобно сканировать телефоном."
   },
   "nav": {
     "today": "Сегодня",

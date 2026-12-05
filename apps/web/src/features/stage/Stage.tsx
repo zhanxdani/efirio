@@ -32,15 +32,16 @@ export function Stage({ assistantName, userName = "", variant }: { assistantName
   const wave = waveState(status, !!pause, busy, shooting);
   const phone = variant === "full";
 
-  return (
+  const name = assistantName || t("stage.assistant_fallback");
+  const card = (
     <div
-      data-testid="stage"
-      className={`on-stage relative bg-stage text-s-ink flex flex-col overflow-hidden ${phone ? "h-full w-full" : "stage-card"} ${inFrame ? "in-frame" : ""}`}
+      data-testid={phone ? undefined : "stage"}
+      className={`on-stage relative bg-stage text-s-ink flex flex-col overflow-hidden ${phone ? "flex-1 min-h-0 rounded-t-[30px]" : "stage-card"} ${inFrame ? "in-frame" : ""}`}
     >
       {shooting
         ? <StoryBar total={stepsOf(script!).length} done={step} current={step} />
         : <StoryBar total={today?.total || 3} done={today?.shot ?? 0} />}
-      <StageHeader name={assistantName || t("stage.assistant_fallback")} showMenu={phone} />
+      {!phone && <StageHeader name={name} onSky={false} />}
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">
         <SceneView userName={userName} />
       </div>
@@ -66,7 +67,7 @@ export function Stage({ assistantName, userName = "", variant }: { assistantName
           aria-pressed={cameraOn}
           data-testid="camera-button"
           onClick={() => void toggleCamera()}
-          className="relative w-14 h-14 rounded-[12px] bg-stage-2 inline-flex items-center justify-center hover:bg-stage-3 shrink-0"
+          className="b3d relative w-14 h-14 rounded-[16px] bg-stage-2 inline-flex items-center justify-center hover:bg-stage-3 shrink-0"
         >
           {cameraOn ? <CameraOff size={22} strokeWidth={1.75} /> : <Camera size={22} strokeWidth={1.75} />}
           {cameraOn && <i className="absolute top-2 right-2 w-2 h-2 rounded-full bg-accent" aria-hidden="true" />}
@@ -83,13 +84,21 @@ export function Stage({ assistantName, userName = "", variant }: { assistantName
             type="button"
             aria-label={t("chat.keyboard")}
             onClick={() => setChatOpen(true)}
-            className="w-14 h-14 rounded-[12px] bg-stage-2 inline-flex items-center justify-center hover:bg-stage-3 shrink-0"
+            className="b3d w-14 h-14 rounded-[16px] bg-stage-2 inline-flex items-center justify-center hover:bg-stage-3 shrink-0"
           >
             <Keyboard size={22} strokeWidth={1.75} />
           </button>
         )}
       </div>
       <Toast />
+    </div>
+  );
+  if (!phone) return card;
+  // Phone (decision of 05.12.2026): the header and the memory chips stand on the sky, the dark stage below them.
+  return (
+    <div data-testid="stage" className="h-full w-full flex flex-col">
+      <StageHeader name={name} onSky />
+      {card}
     </div>
   );
 }

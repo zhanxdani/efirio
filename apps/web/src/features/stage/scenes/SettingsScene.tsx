@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useProfile, useSetAccent, useSetWalkie } from "../../auth/useProfile";
 import { AccentPicker } from "../../settings/AccentPicker";
 import { isAccent } from "../../../types/db";
-import { readStoredAccent } from "../../../shared/lib/accent";
+import { DEFAULT_ACCENT, readStoredAccent } from "../../../shared/lib/accent";
 import { NutritionForm } from "../../ration/forms";
 import { AccountSection } from "../../settings/AccountSection";
 import { ContentProfileForm } from "../../settings/ContentProfileForm";
@@ -16,7 +16,7 @@ export function SettingsScene() {
   const setAccent = useSetAccent();
   const setWalkie = useSetWalkie();
   const walkie = profile.data?.walkie_mode ?? false;
-  const current = isAccent(profile.data?.accent) ? profile.data!.accent : readStoredAccent() ?? "lime";
+  const current = isAccent(profile.data?.accent) ? profile.data!.accent : readStoredAccent() ?? DEFAULT_ACCENT;
   const name = profile.data?.display_name ?? profile.data?.first_name ?? "";
   const nutrition = useRation((s) => s.profile);
   const coaching = useRation((s) => s.view?.coaching ?? true);

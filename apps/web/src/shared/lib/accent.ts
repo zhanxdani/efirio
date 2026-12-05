@@ -4,6 +4,9 @@ import { type Accent, isAccent } from "../../types/db";
 
 export const ACCENT_STORAGE_KEY = "efirio.accent";
 
+/** Fuchsia, as on the landing (decision of 05.12.2026; profiles.accent has the same default). */
+export const DEFAULT_ACCENT: Accent = "fuchsia";
+
 export function readStoredAccent(): Accent | null {
   try {
     const v = localStorage.getItem(ACCENT_STORAGE_KEY);
@@ -24,7 +27,7 @@ export function applyAccent(accent: Accent, root: HTMLElement = document.documen
 
 /** Run before the first render. */
 export function initAccent(): Accent {
-  const accent = readStoredAccent() ?? "lime";
+  const accent = readStoredAccent() ?? DEFAULT_ACCENT;
   document.documentElement.setAttribute("data-accent", accent);
   return accent;
 }

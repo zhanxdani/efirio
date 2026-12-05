@@ -47,10 +47,17 @@ export function NavList({ withValues }: { withValues: boolean }) {
                   if (s === scene && (s === "today" || s === "scripts")) void refreshContent([s]);
                   setScene(s);
                 }}
-                className={`w-full min-h-[44px] px-3 rounded-[12px] flex items-center justify-between text-left ${current ? "bg-surface font-semibold" : "hover:bg-surface"}`}
+                className={`w-full min-h-[46px] px-3 rounded-[14px] flex items-center justify-between gap-2 text-left ${current ? "bg-accent-soft font-bold" : "font-medium hover:bg-surface"}`}
               >
                 <span>{t(`nav.${s}`)}</span>
-                {withValues && s !== "settings" && <span className="t-small text-ink-3 tnum" data-testid={`nav-value-${s}`}>{value(s)}</span>}
+                {withValues && s !== "settings" && (
+                  <span
+                    className={`text-[12px] leading-4 font-semibold rounded-full px-2.5 py-1 tnum whitespace-nowrap ${current ? "bg-panel text-ink" : "bg-surface text-ink-2"}`}
+                    data-testid={`nav-value-${s}`}
+                  >
+                    {value(s)}
+                  </span>
+                )}
               </button>
             </li>
           );

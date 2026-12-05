@@ -51,8 +51,8 @@ export default defineConfig({
         orientation: "any",
         start_url: "/",
         scope: "/",
-        theme_color: "#0E0E10",
-        background_color: "#0E0E10",
+        theme_color: "#FFB0C8",
+        background_color: "#FFB0C8",
         icons: [
           { src: "icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "icon-512.png", sizes: "512x512", type: "image/png" },

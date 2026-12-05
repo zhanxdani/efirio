@@ -11,13 +11,13 @@ function BubbleView({ b }: { b: Bubble }) {
     return (
       <li className="self-end max-w-[85%]">
         <span className="sr-only">{t("chat.you")}: </span>
-        <p className="bg-ink text-white rounded-[16px] rounded-br-[6px] px-4 py-2 t-body whitespace-pre-wrap break-words">{b.text}</p>
+        <p className="bg-ink text-white rounded-[20px] rounded-br-[6px] px-4 py-2.5 t-body whitespace-pre-wrap break-words">{b.text}</p>
       </li>
     );
   }
   return (
     <li className="self-start max-w-[85%]">
-      <p className={`rounded-[16px] rounded-bl-[6px] px-4 py-2 t-body whitespace-pre-wrap break-words ${b.error ? "bg-surface text-danger flex gap-2 items-start" : "bg-surface text-ink"}`}>
+      <p className={`rounded-[20px] rounded-bl-[6px] px-4 py-2.5 t-body whitespace-pre-wrap break-words ${b.error ? "bg-surface text-danger flex gap-2 items-start" : "bg-accent-soft text-ink"}`}>
         {b.error && <AlertCircle size={18} strokeWidth={1.75} className="mt-[3px] shrink-0" aria-hidden="true" />}
         <span>{b.text || "…"}</span>
       </p>
@@ -46,7 +46,7 @@ export function ConversationPanel({ showHeader = true }: { showHeader?: boolean 
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      {showHeader && <h2 className="px-5 pt-5 pb-3 font-semibold">{t("chat.title")}</h2>}
+      {showHeader && <h2 className="px-5 pt-5 pb-3 font-display font-extrabold text-[18px] tracking-[-0.02em]">{t("chat.title")}</h2>}
       <ol role="log" aria-live="polite" aria-label={t("chat.title")} className="flex-1 min-h-0 overflow-y-auto px-5 py-2 flex flex-col gap-2">
         {bubbles.length === 0 && <li className="t-small text-ink-3">{t("chat.empty")}</li>}
         {bubbles.map((b) => <BubbleView key={b.id} b={b} />)}
@@ -62,19 +62,19 @@ export function ConversationPanel({ showHeader = true }: { showHeader?: boolean 
             placeholder={t("chat.placeholder")}
             aria-label={t("chat.placeholder")}
             autoComplete="off"
-            className="flex-1 min-h-[44px] rounded-[12px] border border-line bg-panel px-3 text-ink placeholder:text-ink-3"
+            className="flex-1 min-w-0 min-h-[48px] rounded-full border border-line bg-surface px-4 text-ink placeholder:text-ink-3"
           />
           <button
             type="submit"
             disabled={busy || [...draft.trim()].length < 2}
             aria-label={t("chat.send")}
-            className="w-11 h-11 rounded-[12px] bg-ink text-white inline-flex items-center justify-center disabled:opacity-40"
+            className="b3d b3d-accent w-12 h-12 rounded-full bg-accent text-on-accent inline-flex items-center justify-center shrink-0 disabled:opacity-40"
           >
-            <ArrowUp size={20} strokeWidth={1.75} />
+            <ArrowUp size={20} strokeWidth={2.4} />
           </button>
         </form>
       )}
-      {!inFrame && <p className="px-5 pb-4 t-small text-ink-3 hidden lg:block">{t("chat.hint")}</p>}
+      {!inFrame && <p className="px-5 pb-4 t-small text-ink-3 text-center hidden lg:block">{t("chat.hint")}</p>}
     </div>
   );
 }

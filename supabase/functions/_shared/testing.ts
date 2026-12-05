@@ -118,7 +118,7 @@ export class MemoryStore implements Store {
       assistant_name: "Эфи",
       voice_key: "v1",
       tone: "friendly",
-      accent: "lime",
+      accent: "fuchsia", // the DB default since 05.12.2026
       niche: null,
       blog_tone: null,
       ig_username: null,

@@ -108,12 +108,12 @@ export function TodayScene({ name }: { name: string }) {
           </p>
           <ul className="flex flex-col">
             {today!.topics.map((topic) => (
-              <li key={topic.id} className="grid grid-cols-[14px_minmax(0,1fr)] gap-x-[14px] py-[14px] border-b border-stage-line" data-testid="topic">
+              <li key={topic.id} className="grid grid-cols-[14px_minmax(0,1fr)] gap-x-[14px] py-3 border-b border-stage-line last:border-b-0" data-testid="topic">
                 <span className="row-span-3 mt-0.5"><TopicMark color={topic.color} /></span>
                 <h3 className="font-semibold text-[17px] leading-6">{topic.title}</h3>
                 <p className="text-[15px] leading-[22px] text-s-ink-2">{topic.why}</p>
                 {topic.script && (
-                  <button type="button" onClick={() => void openScript(topic.script!.id)} className="text-left t-small text-s-ink-3 mt-1 min-h-[28px] hover:text-s-ink">
+                  <button type="button" onClick={() => void openScript(topic.script!.id)} className="justify-self-start mt-1.5 inline-flex items-center min-h-[28px] px-2.5 rounded-full bg-stage-2 text-left t-small text-s-ink-2 hover:text-s-ink hover:bg-stage-3">
                     {t("content.script_line", { sec: topic.script.duration_sec, status: t(statusKey(topic.script.status)) })}
                   </button>
                 )}

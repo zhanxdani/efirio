@@ -21,7 +21,8 @@ export function MemoryChip() {
       // a 32 px pill inside a 44 px tap area (N-7)
       className="inline-flex items-center min-h-[44px] -my-1.5"
     >
-      <span className="inline-flex items-center h-8 px-3 rounded-full bg-stage-2 t-small text-s-ink-2 tnum">
+      <span className="sky-chip inline-flex items-center gap-1.5 h-8 px-3 rounded-full t-small font-semibold tnum">
+        <i className="w-2 h-2 rounded-full bg-accent" aria-hidden="true" />
         {t("ration.chip", { left: p(view.remaining) })}
       </span>
     </button>

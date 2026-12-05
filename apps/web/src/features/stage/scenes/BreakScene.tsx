@@ -8,8 +8,8 @@ export function BreakScene({ pause }: { pause: BreakKind }) {
   const cap = pause.kind === "cap";
   return (
     <section className="px-5 pt-4 pb-6 flex flex-col gap-3 scene-in" aria-label={t("break.paused_title")} role="status">
-      <h1 className="t-display" style={{ fontSize: 40, lineHeight: "44px" }}>
-        {cap ? t("break.title", { date: pause.until ? formatDayMonth(pause.until) : "…" }) : t("break.paused_title")}
+      <h1 className="t-display" style={{ fontSize: 34, lineHeight: "38px" }}>
+        {cap ? t("break.title", { date: pause.until ? formatDayMonth(pause.until).replace(" ", "\u00a0") : "…" /* «1 января» stays on one line */ }) : t("break.paused_title")}
       </h1>
       <p className="t-body text-s-ink-2">{cap ? t("break.cap") : t("break.paused")}</p>
       <p className="t-small text-s-ink-3">{t("break.today_note")}</p>

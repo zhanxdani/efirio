@@ -5,6 +5,8 @@ select no_plan();
 
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'a@t.local'), ('00000000-0000-0000-0000-00000000000b', 'b@t.local');
 insert into profiles (id, telegram_id) values ('00000000-0000-0000-0000-00000000000a', 1001), ('00000000-0000-0000-0000-00000000000b', 1002);
+select col_default_is('profiles', 'accent', 'fuchsia'::text, 'a new profile gets the landing pink (05.12.2026)');
+select is((select accent from profiles where id = '00000000-0000-0000-0000-00000000000b'), 'fuchsia', 'and a fresh row has it');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
 select is((select count(*)::int from profiles), 1, 'A sees only the own profile');

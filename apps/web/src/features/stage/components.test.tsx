@@ -52,7 +52,7 @@ describe("SceneView", () => {
   it("cap_reached shows «Перерыв до 1 декабря» instead of the scene", () => {
     useStage.setState({ scene: "ration", pause: { kind: "cap", until: "2026-12-01" } });
     render(<SceneView />);
-    expect(screen.getByRole("heading", { name: "Перерыв до 1 декабря" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Перерыв до 1\u00a0декабря" })).toBeTruthy(); // no break between day and month
     expect(screen.queryByText("Заполни профиль рациона.")).toBeNull();
   });
 });

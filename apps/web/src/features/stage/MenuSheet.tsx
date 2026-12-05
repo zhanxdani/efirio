@@ -18,7 +18,7 @@ export function MenuSheet() {
         type="button"
         aria-pressed={inFrame}
         onClick={() => setInFrame(!inFrame)}
-        className="mt-3 w-full min-h-[44px] px-3 rounded-[12px] flex items-center justify-between hover:bg-surface"
+        className="mt-3 w-full min-h-[46px] px-3 rounded-[14px] flex items-center justify-between font-medium bg-surface hover:bg-surface-2"
       >
         <span className="inline-flex items-center gap-2"><Eye size={18} strokeWidth={1.75} aria-hidden="true" />{t("plan.in_frame")}</span>
         <span className="t-small text-ink-3">{inFrame ? t("plan.in_frame_on") : t("plan.in_frame_off")}</span>

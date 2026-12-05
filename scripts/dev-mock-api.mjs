@@ -34,7 +34,7 @@ const USER = { id: "00000000-0000-0000-0000-0000000000aa", aud: "authenticated",
 const token = () => `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USER.id, role: "authenticated", aud: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 })}.mock`;
 const session = () => ({ access_token: token(), refresh_token: "mock-refresh", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: USER });
 
-const profile = { id: USER.id, display_name: "Айгерим", first_name: "Айгерим", assistant_name: "Эфи", accent: "lime", tone: "friendly", timezone: "Asia/Bishkek", voice_key: "v1", walkie_mode: false };
+const profile = { id: USER.id, display_name: "Айгерим", first_name: "Айгерим", assistant_name: "Эфи", accent: "fuchsia", tone: "friendly", timezone: "Asia/Bishkek", voice_key: "v1", walkie_mode: false };
 let transcriptNext = process.env.MOCK_TRANSCRIPT ?? "что у меня в руках";
 let voiceLeft = 360;
 const ttsQueue = new Map();

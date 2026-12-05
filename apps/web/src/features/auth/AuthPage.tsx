@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { authExchange } from "../../shared/lib/api";
+import { Send } from "lucide-react";
+import { LAPTOP_LOGIN_QUERY, useMediaQuery } from "../../app/useMediaQuery";
+import { authExchange, type DeviceStart } from "../../shared/lib/api";
 import { isEmbeddedBrowser, lacksMediaDevices } from "../../shared/lib/embedded";
 import { qrMatrix, qrPath } from "../../shared/lib/qr";
+import { useSkyPhase } from "../../shared/lib/sky";
 import { Button } from "../../shared/ui/Button";
+import { Logo } from "../../shared/ui/Logo";
+import { Sky } from "../../shared/ui/Sky";
 import { DELETED_FLAG } from "../settings/AccountSection";
 import { useAuth } from "./AuthProvider";
 import { useLoginFlow } from "./useLoginFlow";
@@ -14,6 +19,7 @@ function tokenFromHash(hash: string): string | null {
   return m ? m[1]! : null;
 }
 
+/** Login on the landing's sky (decision of 05.12.2026): heading on the sky, a white card, the Telegram button. */
 export function AuthPage() {
   const { status } = useAuth();
   const token = useMemo(() => tokenFromHash(window.location.hash), []);
@@ -32,16 +38,23 @@ export function AuthPage() {
       // nothing to clear
     }
   }, []);
+  const phase = useSkyPhase();
+  const laptop = useMediaQuery(LAPTOP_LOGIN_QUERY);
   const { t } = useTranslation();
   if (status === "signed_in") return <Navigate to="/" replace />;
   return (
-    <main className="min-h-full bg-page flex items-center justify-center p-4">
-      <div className="w-full max-w-[420px] rounded-[28px] bg-stage text-s-ink p-6 on-stage">
-        <p className="font-display font-semibold text-[20px] tracking-[-0.02em] mb-6">{t("app.name")}</p>
-        {deleted && <p className="t-body mb-4" role="status">{t("settings.deleted")}</p>}
-        {token ? <LinkExchange token={token} /> : <DeviceLogin />}
-      </div>
-    </main>
+    <div className={`relative min-h-dvh ${phase === "night" ? "night" : ""}`}>
+      <Sky phase={phase} wide={laptop} />
+      <main className="relative z-10 min-h-dvh mx-auto w-full max-w-[440px] flex flex-col px-5 pt-[calc(env(safe-area-inset-top)+20px)] pb-[calc(env(safe-area-inset-bottom)+20px)] lg:justify-center">
+        <div className="on-sky">
+          <Logo className="text-[22px]" />
+          <h1 className="font-display font-extrabold text-[34px] leading-[1.08] tracking-[-0.03em] mt-6 short:text-[28px] short:mt-4">{t("auth.title")}</h1>
+          {!token && <p className="t-body opacity-85 mt-3 short:mt-2">{t(laptop ? "auth.subtitle" : "auth.subtitle_phone")}</p>}
+        </div>
+        {deleted && <p className="panel-card t-body text-ink p-4 mt-5" role="status">{t("settings.deleted")}</p>}
+        {token ? <LinkExchange token={token} /> : <DeviceLogin laptop={laptop} />}
+      </main>
+    </div>
   );
 }
 
@@ -66,13 +79,14 @@ function LinkExchange({ token }: { token: string }) {
     };
   }, [token, signInWithSession, navigate]);
 
-  return failed ? (
-    <div role="alert">
-      <h1 className="t-title mb-2">{t("auth.title")}</h1>
-      <p className="t-body text-s-ink-2">{t("auth.link_failed")}</p>
+  return (
+    <div className="panel-card text-ink p-5 mt-6">
+      {failed ? (
+        <p role="alert" className="t-body">{t("auth.link_failed")}</p>
+      ) : (
+        <p className="t-body text-ink-2" role="status">{t("auth.exchanging")}</p>
+      )}
     </div>
-  ) : (
-    <p className="t-body text-s-ink-2" role="status">{t("auth.exchanging")}</p>
   );
 }
 
@@ -80,11 +94,11 @@ function EmbeddedHint() {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   return (
-    <section className="rounded-[16px] bg-stage-2 p-4 mb-5" aria-label={t("auth.embedded_title")}>
-      <h2 className="font-semibold mb-1">{t("auth.embedded_title")}</h2>
-      <p className="t-small text-s-ink-2 mb-3">{t("auth.embedded_text")}</p>
+    <section className="panel-card text-ink p-4 mt-5" aria-label={t("auth.embedded_title")}>
+      <h2 className="font-bold mb-1">{t("auth.embedded_title")}</h2>
+      <p className="t-small text-ink-2 mb-3">{t("auth.embedded_text")}</p>
       <Button
-        variant="secondary"
+        variant="light"
         onClick={() => {
           void navigator.clipboard?.writeText(window.location.origin).then(() => setCopied(true)).catch(() => {});
         }}
@@ -95,7 +109,65 @@ function EmbeddedHint() {
   );
 }
 
-function DeviceLogin() {
+function CodeBlock({ start }: { start: DeviceStart }) {
+  const { t } = useTranslation();
+  return (
+    <div className="text-center">
+      <p className="t-small text-ink-3">{t("auth.code_label")}</p>
+      <p
+        className="font-display font-extrabold text-[64px] leading-none tracking-[0.04em] tnum mt-1.5 short:text-[52px]"
+        aria-label={`${t("auth.code_label")}: ${start.match_code}`}
+      >
+        {start.match_code}
+      </p>
+    </div>
+  );
+}
+
+function Steps({ code }: { code: string }) {
+  const { t } = useTranslation();
+  const steps = [t("auth.step_open"), t("auth.step_pick"), t("auth.step_back")];
+  return (
+    <ol className="flex flex-col gap-3 mt-5 short:gap-2 short:mt-4">
+      {steps.map((text, i) => (
+        <li key={i} className="flex gap-3 items-start t-body">
+          <span
+            aria-hidden
+            className="flex-none grid place-items-center w-[26px] h-[26px] rounded-full bg-accent-soft text-accent-edge font-display font-extrabold text-[13px]"
+          >
+            {i + 1}
+          </span>
+          <span>
+            {text}
+            {i === 1 && <strong className="font-bold"> {code}</strong>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Waiting() {
+  const { t } = useTranslation();
+  return (
+    <p className="on-sky t-small opacity-85 flex items-center justify-center gap-2 mt-4" role="status">
+      <i aria-hidden className="live-halo w-2 h-2 rounded-full bg-accent" />
+      {t("auth.waiting")}
+    </p>
+  );
+}
+
+function TelegramButton({ href }: { href: string }) {
+  const { t } = useTranslation();
+  return (
+    <Button as="a" variant="ink" href={href} target="_blank" rel="noopener noreferrer" className="w-full mt-5 short:mt-4 text-[17px]">
+      <Send aria-hidden size={20} strokeWidth={2.4} />
+      {t("auth.open_telegram")}
+    </Button>
+  );
+}
+
+function DeviceLogin({ laptop }: { laptop: boolean }) {
   const { t } = useTranslation();
   const { signInWithSession } = useAuth();
   const navigate = useNavigate();
@@ -106,39 +178,42 @@ function DeviceLogin() {
   const embedded = isEmbeddedBrowser() || lacksMediaDevices();
 
   const start = state.phase === "waiting" ? state.start : null;
-  const matrix = useMemo(() => (start ? qrMatrix(start.tg_link) : null), [start]);
+  // The QR code is for a laptop only: on a phone there is nothing to point a camera at (05.12.2026).
+  const matrix = useMemo(() => (start && laptop ? qrMatrix(start.tg_link) : null), [start, laptop]);
 
   return (
     <>
-      <h1 className="t-title mb-1">{t("auth.title")}</h1>
-      <p className="t-body text-s-ink-2 mb-5">{t("auth.subtitle")}</p>
       {embedded && <EmbeddedHint />}
 
-      {start && matrix ? (
-        <div className="flex flex-col items-center gap-5">
-          <div className="text-center">
-            <p className="t-small text-s-ink-3 mb-1">{t("auth.code_label")}</p>
-            <p className="t-display tnum" aria-label={`${t("auth.code_label")}: ${start.match_code}`}>{start.match_code}</p>
+      {start ? (
+        <>
+          <div className="panel-card text-ink p-5 mt-6 short:p-4 short:mt-4">
+            <CodeBlock start={start} />
+            {matrix ? (
+              <div className="flex flex-col items-center gap-3 mt-5 short:mt-3">
+                <svg
+                  role="img"
+                  aria-label={t("auth.qr_alt")}
+                  viewBox={`-2 -2 ${matrix.length + 4} ${matrix.length + 4}`}
+                  className="w-[200px] h-[200px] short:w-[160px] short:h-[160px] rounded-[16px] bg-white border border-line"
+                  shapeRendering="crispEdges"
+                >
+                  <path d={qrPath(matrix)} fill="#1c1530" />
+                </svg>
+                <p className="t-small text-ink-2 text-center">{t("auth.scan")}</p>
+              </div>
+            ) : (
+              <Steps code={start.match_code} />
+            )}
           </div>
-          <svg
-            role="img"
-            aria-label={t("auth.qr_alt")}
-            viewBox={`-2 -2 ${matrix.length + 4} ${matrix.length + 4}`}
-            className="w-[200px] h-[200px] rounded-[16px] bg-white"
-            shapeRendering="crispEdges"
-          >
-            <path d={qrPath(matrix)} fill="#111111" />
-          </svg>
-          <p className="t-small text-s-ink-3 text-center">{t("auth.scan")}</p>
-          <Button as="a" href={start.tg_link} target="_blank" rel="noopener noreferrer" className="w-full">
-            {t("auth.open_telegram")}
-          </Button>
-          <p className="t-small text-s-ink-3" role="status">{t("auth.waiting")}</p>
-        </div>
+          <TelegramButton href={start.tg_link} />
+          <Waiting />
+          {!laptop && <p className="on-sky t-small opacity-80 text-center mt-auto pt-8">{t("auth.qr_note")}</p>}
+        </>
       ) : state.phase === "starting" ? (
-        <p className="t-body text-s-ink-2" role="status">{t("scene.loading")}</p>
+        <p className="panel-card text-ink-2 t-body p-5 mt-6" role="status">{t("scene.loading")}</p>
       ) : (
-        <div role="alert" className="flex flex-col gap-4">
+        <div role="alert" className="panel-card text-ink p-5 mt-6 flex flex-col gap-4">
           <p className="t-body">
             {state.phase === "denied" ? t("auth.denied") : state.phase === "expired" ? t("auth.expired") : t("auth.start_failed")}
           </p>

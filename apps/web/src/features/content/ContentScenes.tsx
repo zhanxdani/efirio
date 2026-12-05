@@ -7,6 +7,7 @@ import { Button } from "../../shared/ui/Button";
 import type { ScriptCard, TopicColor } from "../../types/db";
 import { captureFrame, useCamera } from "../camera/camera";
 import { useStage } from "../stage/store";
+import { IdeasBlock } from "./IdeasBlock";
 import {
   fetchScript,
   markShot,
@@ -170,6 +171,7 @@ export function ScriptsScene() {
         {next && <Button onClick={() => void openShoot(next.id)}>{t("content.start_shoot")}</Button>}
         {cards.length > 0 && <Button variant="secondary" onClick={() => void toTelegram([], t)}>{t("content.to_telegram")}</Button>}
       </div>
+      <IdeasBlock />
     </section>
   );
 }

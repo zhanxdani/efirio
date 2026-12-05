@@ -242,10 +242,12 @@ export async function markStoryShot(id: number): Promise<void> {
   await refreshContent(["today"]);
 }
 
-/** Deleting an own idea is a plain RLS delete; the list is read again. */
+/** Deleting an own idea is a plain RLS delete; the row leaves the list at once and the list is read again. */
 export async function deleteIdea(id: number): Promise<void> {
   const { error } = await supabase().from("ideas").delete().eq("id", id);
   if (error) throw error;
+  const ideas = useContent.getState().ideas;
+  if (ideas) useContent.getState().setIdeas(ideas.filter((i) => i.id !== id)); // gone at once, before the reread
   await refreshContent(["ideas"]);
 }
 

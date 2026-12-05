@@ -29,6 +29,9 @@ export interface TurnRequest {
   signal?: AbortSignal;
   /** Spoken answers: every `say` goes here. Return true when the player will show the subtitle itself. */
   onSay?: (say: Say) => boolean;
+  /** «Идея в копилку» (pocket Efi §6): the phrase goes to the idea bank as said; no conversation, nothing in the chat,
+   *  errors only in the outcome (the idea screen says them). */
+  idea?: boolean;
 }
 
 export interface TurnOutcome {
@@ -39,6 +42,10 @@ export interface TurnOutcome {
   unauthorized: boolean;
   /** The shoot voice limit is used up (20 min a day): prompter commands go on by keys. */
   shootLimit: boolean;
+  /** An idea turn: what went into the bank. */
+  idea: { id: number; text: string; duplicate: boolean } | null;
+  /** The last error code of the turn (`network` or `unknown` when it did not get through). */
+  error: string | null;
 }
 
 const SILENT_ERRORS = new Set(["empty", "not_ready"]);
@@ -46,10 +53,11 @@ const SILENT_ERRORS = new Set(["empty", "not_ready"]);
 export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutcome> {
   const chat = useChat.getState();
   const stage = useStage.getState();
-  const out: TurnOutcome = { ok: false, limit: false, unauthorized: false, shootLimit: false };
+  const out: TurnOutcome = { ok: false, limit: false, unauthorized: false, shootLimit: false, idea: null, error: null };
   const voice = !!req.audio;
   const shoot = req.mode === "shoot";
-  if (!voice && !req.event) chat.addUser(req.text ?? "");
+  const idea = req.idea === true;
+  if (!voice && !req.event && !idea) chat.addUser(req.text ?? "");
   chat.setBusy(true);
   useCamera.getState().setTag(null);
   let assistantId: string | null = null;
@@ -62,7 +70,7 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
 
     for await (const ev of voiceTurn({
       text: req.text, audio: req.audio, frame: req.frame, event: req.event, mode: req.mode, scriptId: req.scriptId,
-      pos: req.pos, scene: stage.scene, token, signal: req.signal,
+      pos: req.pos, scene: stage.scene, token, signal: req.signal, idea: idea || undefined,
     })) {
       switch (ev.type) {
         case "command": {
@@ -81,6 +89,9 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
         }
         case "position":
           req.onPosition?.(ev.data.word);
+          break;
+        case "idea":
+          out.idea = ev.data;
           break;
         case "transcript":
           if (ev.data.text.trim().length >= 2) useChat.getState().addUser(ev.data.text);
@@ -127,6 +138,7 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
           useStage.getState().showToast(t(`toast.${ev.data.key}`, { ...(ev.data.params ?? {}), defaultValue: t("chat.error.unknown") }));
           break;
         case "error":
+          out.error = ev.data.code;
           if (ev.data.code === "cap_reached" || ev.data.code === "paused") {
             // The «Перерыв» screen is the answer: close the chat sheet so it is seen.
             useStage.getState().setPause(ev.data.code === "paused" ? { kind: "paused" } : { kind: "cap", until: ev.data.until ?? null });
@@ -137,7 +149,9 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
             out.shootLimit = true;
           } else if (ev.data.code === "limit_voice") {
             out.limit = true;
-            useChat.getState().addError(t("chat.error.limit_voice"));
+            if (!idea) useChat.getState().addError(t("chat.error.limit_voice"));
+          } else if (idea) {
+            // the idea screen says it under its circle
           } else if (ev.data.code === "stt_failed" && voice) {
             useStage.getState().showToast(t("toast.stt_failed"));
           } else if (!((voice || req.event) && SILENT_ERRORS.has(ev.data.code))) {
@@ -161,7 +175,9 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
   } catch (e) {
     if (e instanceof ApiError && e.code === "unauthorized") out.unauthorized = true;
     else if (!(e instanceof DOMException && e.name === "AbortError") && !req.signal?.aborted) {
-      useChat.getState().addError(t(e instanceof ApiError && e.code === "network" ? "chat.error.network" : "chat.error.unknown"));
+      const network = e instanceof ApiError && e.code === "network";
+      out.error = network ? "network" : "unknown";
+      if (!idea) useChat.getState().addError(t(network ? "chat.error.network" : "chat.error.unknown"));
     }
   } finally {
     if (assistantId) useChat.getState().finishAssistant(assistantId);

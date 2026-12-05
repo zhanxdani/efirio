@@ -5,6 +5,7 @@ import { fetchTts, warmUp } from "../../shared/lib/api";
 import { supabase } from "../../shared/lib/supabase";
 import { captureFrame, stopCamera } from "../camera/camera";
 import { runTurn } from "../conversation/turn";
+import type { TurnOutcome } from "../conversation/turn";
 import { useContent } from "../content/store";
 import { useChat } from "../conversation/store";
 import { useStage } from "../stage/store";
@@ -58,6 +59,29 @@ function shootLimitReached(): void {
   useVoice.setState({ shootLimited: true });
   // The studio shows it on its own screen; the phone prompter gets a toast.
   if (!useStudio.getState().open) useStage.getState().showToast(i18n.t("toast.shoot_limit"));
+}
+
+/** What became of a phrase on the idea screen (pocket Efi §6). */
+export type IdeaResult = { id: number; text: string; duplicate: boolean } | { error: "empty" | "ideas_full" | "failed" };
+
+/** The idea screen waits for a phrase: the next one goes to the idea bank, not into a conversation. */
+let ideaWaiting: ((r: IdeaResult) => void) | null = null;
+/** The walkie-talkie choice to give back when the idea screen lets the microphone go. */
+let walkieBeforeIdea: boolean | null = null;
+
+/** Opening and letting go of the idea screen's microphone, one after another (a quick «Написать» → «Сказать голосом»
+ *  must not give the walkie-talkie back after the new start). */
+let ideaMic: Promise<void> = Promise.resolve();
+function queueIdeaMic(job: () => Promise<void>): Promise<void> {
+  const next = ideaMic.then(job, job);
+  ideaMic = next.catch(() => {});
+  return next;
+}
+
+function ideaResult(out: TurnOutcome): IdeaResult {
+  if (out.idea) return out.idea;
+  if (out.error === "empty" || out.error === "ideas_full") return { error: out.error };
+  return { error: "failed" };
 }
 
 let player: SpeechPlayer | null = null;
@@ -128,6 +152,8 @@ const io: AudioIo<LiveAudio> = {
 export const session = new VoiceSession<LiveAudio>({
   io,
   async runTurn(samples, signal, onSay) {
+    const idea = ideaWaiting;
+    if (idea) return ideaTurn(idea, samples, signal);
     // The teleprompter is open (F-43): only commands, no frame, the model is not called.
     const shoot = useStage.getState().scene === "shoot";
     const frame = shoot ? null : await captureFrame();
@@ -195,6 +221,64 @@ export const session = new VoiceSession<LiveAudio>({
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
 });
+
+/** A phrase on the idea screen: no frame, nothing spoken. Once the idea is in (or cannot be), the microphone closes;
+ *  a phrase too short to hear keeps it listening for the idea. */
+async function ideaTurn(idea: (r: IdeaResult) => void, samples: Float32Array, signal: AbortSignal) {
+  const out = await runTurn({ audio: encodeWav(samples), idea: true, signal }, i18n.t);
+  const result = { limit: out.limit, unauthorized: out.unauthorized };
+  if (ideaWaiting !== idea || out.unauthorized) return result; // left the screen meanwhile, or signing out
+  const r = ideaResult(out);
+  if ("error" in r && r.error === "empty" && !out.limit) {
+    idea(r);
+    return result;
+  }
+  ideaWaiting = null;
+  // A pause cancels the turn, so the session goes straight to «paused»; a used-up limit is the session's to show.
+  if (!out.limit) void session.pause();
+  idea(r);
+  return result;
+}
+
+/** The idea screen (pocket Efi §6): the session listens at once, without a word from Efi, in VAD mode (the blogger just
+ *  stops talking); the first phrase goes to the idea bank. False when the microphone did not open. */
+export async function listenForIdea(onIdea: (r: IdeaResult) => void): Promise<boolean> {
+  ideaWaiting = onIdea;
+  let ok = false;
+  await queueIdeaMic(async () => {
+    if (ideaWaiting !== onIdea) return; // the screen was left meanwhile
+    walkieBeforeIdea ??= useVoice.getState().walkie;
+    await setWalkie(false);
+    if (ideaWaiting !== onIdea) return;
+    if (session.status === "thinking" || session.status === "speaking") await session.interrupt();
+    ok = await session.start();
+  });
+  if (!ok && ideaWaiting === onIdea) ideaWaiting = null;
+  return ok;
+}
+
+/** The idea screen lets the microphone go: a session still waiting for the idea pauses; the walkie-talkie choice
+ *  comes back. */
+export function cancelIdea(): Promise<void> {
+  const waiting = ideaWaiting !== null;
+  ideaWaiting = null;
+  return queueIdeaMic(async () => {
+    if (waiting && session.active) await session.pause();
+    const back = walkieBeforeIdea;
+    walkieBeforeIdea = null;
+    if (back !== null) await setWalkie(back);
+  });
+}
+
+/** The same idea turn, typed («Написать»): no microphone. */
+export async function sendIdeaText(text: string, onIdea: (r: IdeaResult) => void): Promise<void> {
+  const out = await runTurn({ text, idea: true }, i18n.t);
+  if (out.unauthorized) {
+    void supabase().auth.signOut();
+    return;
+  }
+  onIdea(ideaResult(out));
+}
 
 /** Resolves once the session has taken it (a listening session pauses for the change). */
 export function setWalkie(on: boolean): Promise<void> {

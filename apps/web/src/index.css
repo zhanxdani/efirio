@@ -558,3 +558,19 @@ body {
 @keyframes rec-ring { to { stroke-dashoffset: 0; } }
 .rec-link { align-self: center; padding: 8px 12px; font-size: 15px; font-weight: 600; color: var(--s-ink-2); text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .rec-ring circle { animation-duration: 15s; } }
+
+/* «Идея в копилку» (pocket Efi §6): the accent circle, and the idea rows of the box (the idea screen, «Сценарии»). */
+.idea-orb {
+  width: 150px; height: 150px; border-radius: 50%;
+  background: radial-gradient(circle, var(--accent) 0 40%, color-mix(in srgb, var(--accent) 40%, transparent) 41% 60%, transparent 61%);
+}
+.idea-orb[data-live="true"] { animation: idea-orb 1.6s ease-in-out infinite; }
+@keyframes idea-orb { 0%, 100% { transform: scale(0.92); } 50% { transform: scale(1.04); } }
+.idea-caret { display: inline-block; width: 2px; height: 22px; background: var(--accent); vertical-align: -4px; animation: idea-caret 1s steps(1) infinite; }
+@keyframes idea-caret { 50% { opacity: 0; } }
+.idea-list { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.idea-row { background: var(--stage-2); border-radius: 14px; padding: 11px 13px; font-size: 15px; line-height: 1.35; display: flex; gap: 10px; align-items: flex-start; }
+.idea-row[data-new="true"] { background: color-mix(in srgb, var(--accent) 22%, var(--stage-2)); }
+.idea-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--s-mute); margin-top: 6px; flex: none; }
+.idea-row[data-new="true"] .idea-dot { background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .idea-orb[data-live="true"], .idea-caret { animation: none; } }

@@ -35,6 +35,12 @@ import type { NutritionPatch, RationCtx } from "../_shared/ration-service.ts";
 import { researchView, startRun } from "../_shared/research-service.ts";
 import type { AuthService, Store } from "../_shared/store.ts";
 import type { ResearchServices } from "../voice-turn/handler.ts";
+import type { WriterResult } from "../_shared/content.ts";
+import { FRAME_CHECKS_PER_HOUR, FrameCheckError } from "../_shared/frame-check.ts";
+import type { FrameCheck, FrameChecker } from "../_shared/frame-check.ts";
+import { checkLimits } from "../_shared/limits.ts";
+import type { Profile } from "../_shared/types.ts";
+import { recordLlmUsage } from "../_shared/usage.ts";
 
 export interface ActionDeps {
   store: Store;
@@ -47,12 +53,14 @@ export interface ActionDeps {
   research?: ResearchServices;
   /** Auth users (stage 5): account_delete; without it the action answers not_available. */
   auth?: AuthService;
+  /** «Проверь кадр» (laptop studio): frame_check; without it the action answers not_available. */
+  frameChecker?: FrameChecker;
 }
 
 /** §9.5 actions of later stages: known, but not available yet. */
 const LATER = new Set(["onboarding_save"]);
 const MAX_BODY = 8_000;
-/** location_save carries a JPEG frame (≤ 150 KB, F-24) in multipart. */
+/** location_save and frame_check carry a JPEG frame (≤ 150 KB, F-24) in multipart. */
 const MAX_MULTIPART = 200_000;
 const MAX_FRAME = 150_000;
 
@@ -83,13 +91,17 @@ export async function handleAppActions(req: Request, deps: ActionDeps): Promise<
   };
 
   if (multipart) {
-    // The only multipart action: save the current frame as a place (F-40).
+    // Multipart actions carry the current frame: save it as a place (F-40) or check it before a take (studio).
     const form = await req.formData().catch(() => null);
-    if (!form || form.get("action") !== "location_save") return fail("bad_request", "multipart is only for location_save");
-    const name = validateLocationName(form.get("name"));
-    if (!name) return fail("invalid", "name must be 1..60 characters");
+    const action = form?.get("action");
+    if (!form || (action !== "location_save" && action !== "frame_check")) {
+      return fail("bad_request", "multipart is only for location_save and frame_check");
+    }
     const file = form.get("frame");
     const frame = file && typeof file !== "string" ? new Uint8Array(await file.arrayBuffer()) : null;
+    if (action === "frame_check") return await frameCheck(deps, profile, frame);
+    const name = validateLocationName(form.get("name"));
+    if (!name) return fail("invalid", "name must be 1..60 characters");
     if (!frame || frame.length > MAX_FRAME || !isJpeg(frame)) return fail("invalid", "frame must be a JPEG up to 150 KB");
     const r = await saveLocation(content, name, frame);
     if (!r.ok) return fail(r.code, "cannot save the place", r.code === "too_many" ? 409 : 400);
@@ -210,4 +222,26 @@ export async function handleAppActions(req: Request, deps: ActionDeps): Promise<
   }
   if (LATER.has(body.action)) return fail("not_available", `${body.action} arrives in a later stage`, 501);
   return fail("bad_action", "unknown action");
+}
+
+/** «Проверь кадр»: one frame to Haiku; paid (pause and cap), 12 an hour; the frame is neither stored nor logged. */
+async function frameCheck(deps: ActionDeps, profile: Profile, frame: Uint8Array | null): Promise<Response> {
+  if (!deps.frameChecker) return fail("not_available", "frame check is not available", 501);
+  if (!frame || frame.length > MAX_FRAME || !isJpeg(frame)) return fail("invalid", "frame must be a JPEG up to 150 KB");
+  const limit = await checkLimits(deps.store, profile, "paid", deps.now());
+  if (!limit.ok) return fail(limit.code, "paid calls are stopped", 429);
+  if (!(await deps.store.rateLimitHit(`frame_check:${profile.id}`, FRAME_CHECKS_PER_HOUR, 3600))) {
+    return fail("rate_limited", "too many frame checks this hour", 429);
+  }
+  let r: WriterResult<FrameCheck>;
+  try {
+    r = await deps.frameChecker.check(frame, profile.tone);
+  } catch (e) {
+    if (!(e instanceof FrameCheckError)) throw e;
+    console.error("frame_check", e.message);
+    return fail("check_failed", "the frame could not be checked", 502);
+  }
+  const settings = await deps.store.getSettings();
+  await recordLlmUsage(deps.store, profile.id, "llm_live", r.model, r.usage, settings.prices);
+  return json({ check: r.value });
 }

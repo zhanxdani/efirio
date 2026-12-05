@@ -3,7 +3,8 @@
 // Stage 3: script_request, script_revise, topics_request (background jobs: limits and usage live in startJob),
 // telegram_send, location_save (multipart: the frame). Stage 4: research_run (the first run or a manual one).
 // Stage 5: account_delete ({confirm: true}; the settings button, F-52, N-8). onboarding_save comes later.
-// Pocket Efi (§9, §10): place_check and food_photo (multipart: one rear-camera frame to Haiku; nothing stored).
+// Pocket Efi (§9, §10): place_check and food_photo (multipart: one rear-camera frame to Haiku; nothing stored);
+// voices and voice_preview (settings: the picked voices and a short line in one, queued for the tts function).
 import { deleteAccount } from "../_shared/account.ts";
 import { fail, json, preflight } from "../_shared/cors.ts";
 import type { ScriptWriter } from "../_shared/content.ts";
@@ -45,6 +46,7 @@ import { checkLimits } from "../_shared/limits.ts";
 import { PLACE_CHECKS_PER_HOUR, PlaceCheckError } from "../_shared/place-check.ts";
 import type { PlaceCheck, PlaceChecker } from "../_shared/place-check.ts";
 import { crisisActive } from "../_shared/safety.ts";
+import { previewLine, VOICE_PREVIEWS_PER_HOUR, voiceOptions } from "../_shared/voices.ts";
 import type { Profile } from "../_shared/types.ts";
 import { recordLlmUsage } from "../_shared/usage.ts";
 
@@ -204,6 +206,25 @@ export async function handleAppActions(req: Request, deps: ActionDeps): Promise<
       const r = await sendScripts(content, ids as number[]);
       if (!r.ok) return fail(r.code, "nothing was sent", r.code === "telegram_failed" ? 502 : 409);
       return json({ sent: r.sent });
+    }
+
+    case "voices": {
+      if (Object.keys(payload).length) return fail("invalid", "no fields expected");
+      return json({ voices: voiceOptions(await deps.store.getSettings()) });
+    }
+
+    case "voice_preview": {
+      // Only queued: the tts function speaks it and records the spend, as for answers.
+      const key = payload.voice_key;
+      if (Object.keys(payload).length !== 1 || typeof key !== "string") return fail("invalid", "payload must be {voice_key}");
+      if (!voiceOptions(await deps.store.getSettings()).some((v) => v.key === key)) return fail("invalid", "unknown voice");
+      const limit = await checkLimits(deps.store, profile, "voice", deps.now());
+      if (!limit.ok) return fail(limit.code, "voice is stopped", 429);
+      if (!(await deps.store.rateLimitHit(`voice_preview:${userId}`, VOICE_PREVIEWS_PER_HOUR, 3600))) {
+        return fail("rate_limited", "too many previews this hour", 429);
+      }
+      const id = await deps.store.enqueueTts({ user_id: userId, text: previewLine(profile.assistant_name), voice_key: key });
+      return json({ tts_id: id });
     }
 
     case "account_delete": {

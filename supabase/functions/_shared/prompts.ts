@@ -1,5 +1,6 @@
 // System prompt and per-turn state block (SPEC §7.4, §12.1). The prompt is Russian: the answers are spoken aloud.
-import type { Profile, Tone } from "./types.ts";
+import { addDays, localDay } from "./ration.ts";
+import type { DaySummary, MemoryFact, Profile, Tone } from "./types.ts";
 
 const TONES: Record<Tone, string> = {
   strict: "Характер: строгая подруга. Коротко, по делу, мягкий нажим («отложи и пошли снимать»), без грубости.",
@@ -50,7 +51,10 @@ export function systemPrompt(tone: Tone): string {
 
 export interface StateInput {
   profile: Pick<Profile, "assistant_name" | "display_name" | "first_name" | "niche" | "timezone">;
-  facts: string[];
+  /** Facts the blogger asked to remember, with ids for forget (F-54). */
+  facts: MemoryFact[];
+  /** The latest night summaries, newest first, with ids for forget (F-54a). */
+  summaries?: DaySummary[];
   openScene: string | null;
   now: Date;
   /** A camera frame is attached to this turn. */
@@ -63,6 +67,8 @@ export interface StateInput {
   content?: string;
   /** The blogger's words just named a §10.3 risk (Russian label): coaching was switched off this turn. */
   risk?: string | null;
+  /** The blogger spoke of not wanting to live or of harm within the last two hours (safety.ts, crisisActive). */
+  crisis?: boolean;
 }
 
 export function formatLocalTime(now: Date, timezone: string): string {
@@ -80,6 +86,17 @@ export function formatLocalTime(now: Date, timezone: string): string {
   }
 }
 
+/** «вчера», «позавчера», else «среда, 2 декабря»; both days are local YYYY-MM-DD. */
+export function summaryLabel(day: string, today: string): string {
+  if (day === addDays(today, -1)) return "вчера";
+  if (day === addDays(today, -2)) return "позавчера";
+  return new Intl.DateTimeFormat("ru-RU", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" })
+    .format(new Date(`${day}T12:00:00Z`));
+}
+
+export const CRISIS_LINE = "Блогеру сейчас очень тяжело: в любом характере отвечай бережно и тепло, без задач и шуток, не ставь " +
+  "диагнозов; предложи поговорить с врачом или близким человеком; если есть угроза жизни — позвонить 112. Ничего не запоминай.";
+
 /** The part of the context that changes every turn, so it is never cached. */
 export function stateBlock(s: StateInput): string {
   const address = s.profile.display_name ?? s.profile.first_name ?? "блогер";
@@ -87,11 +104,20 @@ export function stateBlock(s: StateInput): string {
     `Тебя зовут ${s.profile.assistant_name}. К блогеру обращайся: ${address}.`,
     `Сейчас у блогера: ${formatLocalTime(s.now, s.profile.timezone)}.`,
     `Ниша: ${s.profile.niche ?? "не указана"}.`,
-    s.facts.length ? `Что ты помнишь о блогере: ${s.facts.join("; ")}.` : "Фактов о блогере пока нет.",
+    s.facts.length
+      ? `Что ты помнишь о блогере (в скобках id для forget, вслух не называй): ${s.facts.map((f) => `[${f.id}] ${f.text}`).join("; ")}.`
+      : "Блогер пока ничего не просил запомнить.",
     `Открытая сцена: ${s.openScene ?? "нет"}.`,
     s.cameraOn ? "Камера включена: к реплике приложен текущий кадр." : "Камера выключена.",
     s.voice ? "Блогер говорит голосом: ответ прозвучит вслух." : "Блогер пишет текстом.",
   ];
+  if (s.summaries?.length) {
+    const today = localDay(s.now, s.profile.timezone);
+    lines.push(
+      "О чём говорили раньше (id для forget с kind day, вслух не называй):",
+      ...s.summaries.map((d) => `[${d.id}] ${summaryLabel(d.day, today)}: ${d.text}`),
+    );
+  }
   if (s.ration) lines.push(s.ration);
   if (s.content) lines.push(s.content);
   if (s.risk) {
@@ -100,5 +126,6 @@ export function stateBlock(s: StateInput): string {
         "не называй норму, остаток и «можно/нельзя», не обсуждай похудение.",
     );
   }
+  if (s.crisis) lines.push(CRISIS_LINE);
   return lines.join("\n");
 }

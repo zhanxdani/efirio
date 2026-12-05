@@ -1,10 +1,11 @@
 // Model tools (SPEC §7.3). Stage 0: show_scene; stage 1: tag_object; stage 2: the ration tools (ration-tools.ts);
-// stage 3: the content tools (content-tools.ts).
+// stage 3: the content tools (content-tools.ts); smarter Efi: remember / forget (memory-tools.ts).
 // Every tool executes on the server, input is validated against its schema before running (eager input streaming
 // may deliver truncated or invalid JSON).
 import { locationCards, scriptsView, todayView } from "./content-service.ts";
 import type { ContentCtx } from "./content-service.ts";
 import { CONTENT_TOOL_DEFS, CONTENT_TOOLS, runContentTool } from "./content-tools.ts";
+import { MEMORY_TOOL_DEFS, MEMORY_TOOLS, runMemoryTool } from "./memory-tools.ts";
 import { loadView } from "./ration-service.ts";
 import { researchView } from "./research-service.ts";
 import { RESEARCH_TOOL_DEFS, RESEARCH_TOOLS, runResearchTool } from "./research-tools.ts";
@@ -57,7 +58,9 @@ export const BASE_TOOL_DEFS: ToolDef[] = [
   },
 ];
 
-export const TOOL_DEFS: ToolDef[] = [...BASE_TOOL_DEFS, ...RATION_TOOL_DEFS, ...CONTENT_TOOL_DEFS, ...RESEARCH_TOOL_DEFS];
+export const TOOL_DEFS: ToolDef[] = [
+  ...BASE_TOOL_DEFS, ...RATION_TOOL_DEFS, ...CONTENT_TOOL_DEFS, ...RESEARCH_TOOL_DEFS, ...MEMORY_TOOL_DEFS,
+];
 
 /** What a tool may touch: the ration (stage 2) and, in a conversation turn, the content (stage 3). */
 export type ToolCtx = RationToolCtx & { content?: ContentCtx; research?: ResearchToolCtx };
@@ -86,6 +89,8 @@ export interface ToolState {
   tags?: string[];
   /** Coaching was switched off this turn (§10.3), by the server or by pause_coaching. */
   coachingPaused?: Risk | null;
+  /** The gentle mode is on (safety.ts, crisisActive): remember is refused. */
+  crisis?: boolean;
 }
 
 export function validateTagObject(input: unknown): { ok: true; label: string } | { ok: false; error: string } {
@@ -137,6 +142,7 @@ export function runTool(name: string, input: unknown, state: ToolState): ToolOut
 /** Runs any tool of the conversation model. The ration and content tools and show_scene read the store. */
 export async function executeTool(name: string, input: unknown, state: ToolState, ctx: ToolCtx): Promise<ToolOutcome> {
   if (RATION_TOOLS.has(name)) return await runRationTool(name, input, state, ctx);
+  if (MEMORY_TOOLS.has(name)) return await runMemoryTool(name, input, state, ctx);
   if (RESEARCH_TOOLS.has(name)) {
     if (!ctx.research) return { result: `Инструмент ${name} здесь недоступен.`, isError: true, events: [] };
     return await runResearchTool(name, input, state, ctx.research);

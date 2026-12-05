@@ -83,6 +83,13 @@ export const DEFAULT_MOCK_SCRIPT: MockRule[] = [
   { match: /начать съёмку|начинаем съёмку|начнём снимать/i, tool: { name: "start_shoot", input: {} }, reply: "Суфлёр открыт, я молчу." },
   { match: /подбери место|подобрать место/i, preface: "Смотрю места.", tool: { name: "get_locations", input: {} }, reply: "Мест пока нет: включи камеру и скажи «запомни это место»." },
   { match: /запомни это место/i, preface: "Запоминаю.", tool: { name: "save_location", input: { name: "кухня у окна" } }, reply: "Запомнила это место." },
+  // memory (smarter Efi)
+  {
+    match: /запомни,? (?:что|я|мне)|имей в виду/i,
+    tool: { name: "remember", input: (t: string) => ({ text: t.match(/(?:запомни|имей в виду),?\s*(?:что\s+)?(.+)$/i)?.[1] ?? t }) },
+    reply: "Запомнила.",
+  },
+  { match: /забудь/i, tool: { name: "forget", input: { kind: "fact", id: 1 } }, reply: "Забыла." },
   // research (stage 4)
   {
     match: /добавь\s+(?:конкурента\s+)?@?[a-z0-9._]+/i,

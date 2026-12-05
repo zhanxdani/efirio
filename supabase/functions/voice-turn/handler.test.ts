@@ -130,14 +130,14 @@ Deno.test("the system prompt is cached and the state block is not; tools stream 
     "show_scene", "tag_object", "get_ration", "log_food", "undo_food", "calc_allowance", "log_weight", "update_nutrition_profile",
     "pause_coaching", "get_today", "list_scripts", "open_script", "request_script", "revise_script", "get_locations",
     "show_locations", "save_location", "start_shoot", "send_to_telegram", "update_profile", "add_competitor", "remove_competitor",
-    "get_research", "run_research",
+    "get_research", "run_research", "remember", "forget",
   ]);
   assert(req.system[1]!.text.includes("Рацион: профиль не заполнен"));
   assert(req.tools.every((t) => t.eager_input_streaming));
   assertEquals(req.messages.at(-1), { role: "user", content: "привет всем" });
 });
 
-Deno.test("history: the last 12 messages go in, older ones do not", async () => {
+Deno.test("history: the last 20 messages go in, older ones do not", async () => {
   let seen: LlmRequest | null = null;
   const llm: LlmClient = {
     stream(req) {
@@ -146,13 +146,13 @@ Deno.test("history: the last 12 messages go in, older ones do not", async () => 
     },
   };
   const { deps, store } = await setup({ llm });
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 30; i++) {
     await store.insertMessage({ user_id: "u1", role: i % 2 === 0 ? "user" : "assistant", text: `m${i}`, via: "text" });
   }
   await events(await turn(deps, "новая реплика"));
   const msgs = (seen as unknown as LlmRequest).messages;
-  assertEquals(msgs.length, 13);
-  assertEquals(msgs[0], { role: "user", content: "m8" });
+  assertEquals(msgs.length, 21);
+  assertEquals(msgs[0], { role: "user", content: "m10" });
 });
 
 Deno.test("monthly_cap_usd = 0: the chat answers with the «break» error and the reset date (SPEC §15 stage 0)", async () => {

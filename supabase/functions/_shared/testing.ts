@@ -104,6 +104,9 @@ export class MemoryStore implements Store {
   lastSeen = new Map<string, string>();
   now = () => new Date();
   private seq = 0;
+  /** memory_facts and day_summaries have their own identity columns. */
+  private factSeq = 0;
+  private summarySeq = 0;
 
   getProfileByTelegramId(telegramId: number) {
     return Promise.resolve(this.profiles.find((p) => p.telegram_id === telegramId) ?? null);
@@ -338,7 +341,7 @@ export class MemoryStore implements Store {
     const key = text.trim().toLowerCase();
     if (list.some((f) => f.text.trim().toLowerCase() === key)) return Promise.resolve("duplicate");
     if (list.length >= 50) return Promise.resolve("full"); // the memory_facts_cap trigger
-    this.facts.set(userId, [...list, { id: ++this.seq, text: text.trim() }]);
+    this.facts.set(userId, [...list, { id: ++this.factSeq, text: text.trim() }]);
     return Promise.resolve("added");
   }
   deleteMemoryFact(userId: string, id: number): Promise<boolean> {
@@ -358,7 +361,7 @@ export class MemoryStore implements Store {
   saveDaySummary(userId: string, day: string, text: string): Promise<void> {
     // unique (user_id, day) ... on conflict do nothing
     if (!this.summaries.some((d) => d.user_id === userId && d.day === day)) {
-      this.summaries.push({ id: ++this.seq, user_id: userId, day, text });
+      this.summaries.push({ id: ++this.summarySeq, user_id: userId, day, text });
     }
     return Promise.resolve();
   }

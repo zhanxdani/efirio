@@ -14,10 +14,12 @@ import type { AssistantBlock, LlmClient, LlmMessage, ToolUseBlock, UserBlock } f
 import { LlmError } from "../_shared/claude.ts";
 import { decideLimits, voiceSecondsLeft } from "../_shared/limits.ts";
 import type { LimitKind } from "../_shared/limits.ts";
+import { SUMMARIES_IN_CONTEXT, SUMMARY_KEEP_DAYS } from "../_shared/day-summary.ts";
 import { stateBlock, systemPrompt } from "../_shared/prompts.ts";
+import { addDays, localDay } from "../_shared/ration.ts";
 import { loadView, pauseCoaching, rationLine } from "../_shared/ration-service.ts";
 import type { RationCtx } from "../_shared/ration-service.ts";
-import { detectRisk, guardSentence, RISK_LABEL } from "../_shared/safety.ts";
+import { crisisActive, detectRisk, guardSentence, RISK_LABEL } from "../_shared/safety.ts";
 import { isScene } from "../_shared/scenes.ts";
 import { SpeechError } from "../_shared/speech.ts";
 import type { SttProvider } from "../_shared/speech.ts";
@@ -35,7 +37,7 @@ import { isJpeg, parseWav } from "../_shared/wav.ts";
 export const MAX_TEXT = 500;
 export const MAX_TOOL_ROUNDS = 4;
 export const TURN_BUDGET_MS = 20_000;
-export const HISTORY_LIMIT = 12;
+export const HISTORY_LIMIT = 20;
 export const MAX_TOKENS = 700;
 export const MAX_AUDIO_BYTES = 1_500_000; // SPEC §9.3: WAV up to 1.5 MB
 export const MAX_AUDIO_SECONDS = 30;
@@ -211,7 +213,8 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     };
     const contextP = Promise.all([
       deps.store.recentMessages(userId, HISTORY_LIMIT),
-      deps.store.memoryFacts(userId).then((fs) => fs.map((f) => f.text)), // the state block still takes plain texts
+      deps.store.memoryFacts(userId),
+      deps.store.daySummaries(userId, addDays(localDay(deps.now(), profile.timezone), -SUMMARY_KEEP_DAYS), SUMMARIES_IN_CONTEXT),
       loadView(rationCtx),
       todayView(contentCtx),
     ]);
@@ -275,10 +278,12 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
 
     background.push(deps.store.patchProfile(userId, { last_seen_at: deps.now().toISOString() }).catch(() => {}));
 
-    const [history, facts, ration, today] = await contextP;
+    const [history, facts, summaries, ration, today] = await contextP;
     contentCtx.frame = frame;
     // §10.3: the blogger's own words name a risk -> neutral logging before the model says anything.
     const risk = detectRisk(text);
+    // §5 of the smarter-Efi design: hard words in this turn or in the loaded history of the last 2 hours.
+    const crisis = crisisActive(history, text, deps.now());
     if (risk && ration.coaching) {
       await pauseCoaching(rationCtx);
       ration.coaching = false;
@@ -292,6 +297,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
         text: stateBlock({
           profile,
           facts,
+          summaries,
           openScene: isScene(input.scene) ? input.scene : null,
           now: deps.now(),
           cameraOn: frame !== null,
@@ -299,6 +305,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
           ration: rationLine(ration),
           content: contentLine(today),
           risk: risk ? RISK_LABEL[risk] : null,
+          crisis,
         }),
       },
     ];
@@ -318,7 +325,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     let speak = voice && voiceIdFor(settings, voiceKey) !== null;
     if (voice && !speak) send("toast", { key: "voice_unavailable" });
 
-    const toolState: ToolState = { sceneShown: null, cameraOn: frame !== null, coachingPaused: risk };
+    const toolState: ToolState = { sceneShown: null, cameraOn: frame !== null, coachingPaused: risk, crisis };
     const toolLog: { name: string; ok: boolean }[] = risk ? [{ name: "safety_pause", ok: true }] : [];
     const usage: TokenUsage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
     const spoken: string[] = [];

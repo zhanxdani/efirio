@@ -111,6 +111,8 @@ export interface Voice {
 export interface Settings {
   monthly_cap_usd: number;
   daily_voice_seconds: number;
+  /** Reading aloud in the laptop studio, its own daily limit (migration 0018). */
+  daily_shoot_seconds: number;
   daily_text_messages: number;
   daily_script_jobs: number;
   paused: boolean;

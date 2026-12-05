@@ -1,5 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { checkLimits, nextMonthStart, voiceSecondsLeft } from "./limits.ts";
+import { checkLimits, decideLimits, nextMonthStart, shootSecondsLeft, voiceSecondsLeft } from "./limits.ts";
+import { DEFAULT_SETTINGS } from "./testing.ts";
 import { MemoryStore } from "./testing.ts";
 
 const profile = { id: "u1", timezone: "Asia/Bishkek" };
@@ -72,4 +73,25 @@ Deno.test("kind paid checks only the pause and the cap, not the user's own limit
   assertEquals((await checkLimits(store, p, "paid")).ok, true);
   store.settings.paused = true;
   assertEquals(await checkLimits(store, p, "paid"), { ok: false, code: "paused" });
+});
+
+Deno.test("the shoot limit (20 min a day) is its own: reading in the studio stops at 1200 s", () => {
+  const now = new Date("2026-12-05T10:00:00Z");
+  const settings = { ...DEFAULT_SETTINGS, daily_shoot_seconds: 1200 };
+  assertEquals(decideLimits(settings, 0, "shoot", 1200, now), { ok: false, code: "limit_shoot" });
+  assertEquals(decideLimits(settings, 0, "shoot", 1199, now), { ok: true });
+  assertEquals(decideLimits({ ...settings, paused: true }, 0, "shoot", 1200, now), { ok: false, code: "paused" });
+  assertEquals(decideLimits({ ...settings, monthly_cap_usd: 1 }, 1, "shoot", 1200, now), { ok: false, code: "cap_reached", until: "2027-01-01" });
+  assertEquals(decideLimits(settings, 0, "voice", 1200, now), { ok: false, code: "limit_voice" }); // voice keeps its 360 s
+});
+
+Deno.test("shoot seconds are counted apart from voice seconds", async () => {
+  const store = new MemoryStore();
+  await store.addUsage({ user_id: "u1", kind: "stt", units: { seconds: 40 }, cost_usd: 0 });
+  await store.addUsage({ user_id: "u1", kind: "stt", units: { seconds: 90, shoot: 1 }, cost_usd: 0 });
+  assertEquals(await store.voiceSecondsToday("u1"), 40);
+  assertEquals(await store.shootSecondsToday("u1"), 90);
+  assertEquals(await shootSecondsLeft(store, "u1"), 1110);
+  assertEquals(await voiceSecondsLeft(store, "u1"), 320);
+  assertEquals(await checkLimits(store, profile, "shoot"), { ok: true });
 });

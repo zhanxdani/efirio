@@ -149,6 +149,7 @@ export function supabaseStore(db: SupabaseClient): Store {
       return {
         monthly_cap_usd: n("monthly_cap_usd", 30),
         daily_voice_seconds: n("daily_voice_seconds", 360),
+        daily_shoot_seconds: n("daily_shoot_seconds", 1200),
         daily_text_messages: n("daily_text_messages", 100),
         daily_script_jobs: n("daily_script_jobs", 10),
         paused: m.get("paused") === true,
@@ -177,6 +178,10 @@ export function supabaseStore(db: SupabaseClient): Store {
     async voiceSecondsToday(userId) {
       const res = await db.rpc("voice_seconds_today", { uid: userId });
       return Number(must(res, "voice_seconds_today"));
+    },
+    async shootSecondsToday(userId) {
+      const res = await db.rpc("shoot_seconds_today", { uid: userId });
+      return Number(must(res, "shoot_seconds_today"));
     },
     async textMessagesToday(userId, _timezone) {
       const res = await db.rpc("text_messages_today", { uid: userId });

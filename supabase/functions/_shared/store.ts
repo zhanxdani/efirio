@@ -70,6 +70,8 @@ export interface Store extends ContentStore, ResearchStore {
   monthSpendByKind(): Promise<{ kind: string; usd: number }[]>;
   monthSpendUsd(): Promise<number>;
   voiceSecondsToday(userId: string): Promise<number>;
+  /** Seconds read aloud in the studio today (stt rows with units.shoot, shoot_seconds_today()). */
+  shootSecondsToday(userId: string): Promise<number>;
   textMessagesToday(userId: string, timezone: string): Promise<number>;
   addUsage(e: UsageEvent): Promise<void>;
 

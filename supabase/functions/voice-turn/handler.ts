@@ -12,7 +12,7 @@ import type { Analyzer, Collector, UrlTranscriber } from "../_shared/research.ts
 import type { Tg } from "../_shared/telegram.ts";
 import type { AssistantBlock, LlmClient, LlmMessage, ToolUseBlock, UserBlock } from "../_shared/claude.ts";
 import { LlmError } from "../_shared/claude.ts";
-import { decideLimits, voiceSecondsLeft } from "../_shared/limits.ts";
+import { decideLimits, shootSecondsLeft, voiceSecondsLeft } from "../_shared/limits.ts";
 import type { LimitKind } from "../_shared/limits.ts";
 import { SUMMARIES_IN_CONTEXT, SUMMARY_KEEP_DAYS } from "../_shared/day-summary.ts";
 import { stateBlock, systemPrompt } from "../_shared/prompts.ts";
@@ -206,7 +206,8 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     }
 
     // Limits in one round trip; the conversation context is read at the same time (free reads, used later).
-    const kind: LimitKind = voice ? "voice" : "text";
+    const shooting = voice && input.mode === "shoot";
+    const kind: LimitKind = shooting ? "shoot" : voice ? "voice" : "text";
     const rationCtx: RationCtx = { store: deps.store, userId, timezone: profile.timezone, tone: profile.tone, now: deps.now() };
     const contentCtx: ContentCtx = {
       store: deps.store, userId, profile, now: deps.now(), writer: deps.writer, tg: deps.tg, background: deps.background,
@@ -222,7 +223,11 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     const [settings, spent, used] = await Promise.all([
       deps.store.getSettings(),
       deps.store.monthSpendUsd(),
-      voice ? deps.store.voiceSecondsToday(userId) : deps.store.textMessagesToday(userId, profile.timezone),
+      shooting
+        ? deps.store.shootSecondsToday(userId)
+        : voice
+        ? deps.store.voiceSecondsToday(userId)
+        : deps.store.textMessagesToday(userId, profile.timezone),
     ]);
     const limit = decideLimits(settings, spent, kind, used, deps.now());
     if (!limit.ok) return sendError(limit.code, limit.until ? { until: limit.until } : {});
@@ -245,9 +250,12 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
         return sendError("stt_failed");
       }
       timings.stt_ms = Date.now() - sttStart;
-      // Recognition is paid by the second whatever it heard; the seconds also count toward the voice limit.
+      // Recognition is paid by the second whatever it heard; the seconds count toward the voice limit,
+      // or toward the shoot limit when read in the studio (units.shoot, migration 0018).
       const seconds = Math.round(wav.seconds * 100) / 100;
-      const sttUsage = deps.store.addUsage({ user_id: userId, kind: "stt", units: { seconds }, cost_usd: sttCostUsd(settings.prices, seconds) });
+      const sttUsage = deps.store.addUsage({
+        user_id: userId, kind: "stt", units: shooting ? { seconds, shoot: 1 } : { seconds }, cost_usd: sttCostUsd(settings.prices, seconds),
+      });
 
       text = heard.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
       if (input.mode === "shoot") {
@@ -259,7 +267,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
           await deps.store.updateScript(userId, input.scriptId, { status: "shot" }).catch(() => null);
         }
         await sttUsage;
-        send("done", { message_id: null, timings, voice_seconds_left: await voiceSecondsLeft(deps.store, userId) });
+        send("done", { message_id: null, timings, voice_seconds_left: await shootSecondsLeft(deps.store, userId) });
         return;
       }
       send("transcript", { text });

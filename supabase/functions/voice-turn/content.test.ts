@@ -164,6 +164,25 @@ Deno.test("teleprompter by voice: commands only, the model is never called, «с
   assertEquals(store.usage.filter((u) => u.kind === "stt").length, 4); // recognition is still paid and counted
 });
 
+Deno.test("the studio reads on its own 20 minutes: shoot seconds are marked and do not eat the voice limit", async () => {
+  const { deps, store } = await setup();
+  const done = (await events(await voice(deps, "моё утро начинается", { mode: "shoot" }))).find((e) => e.type === "done")!;
+  const stt = store.usage.filter((u) => u.kind === "stt");
+  assertEquals(stt.map((u) => u.units.shoot), [1]);
+  assertEquals(await store.voiceSecondsToday("u1"), 0);
+  assertEquals(done.data.voice_seconds_left, 1199); // 1200 - one second of reading
+});
+
+Deno.test("over the shoot limit the studio stops with limit_shoot, a conversation still goes", async () => {
+  const { deps, store } = await setup();
+  await store.addUsage({ user_id: "u1", kind: "stt", units: { seconds: 1200, shoot: 1 }, cost_usd: 0 });
+  const shoot = await events(await voice(deps, "дальше", { mode: "shoot" }));
+  assertEquals(shoot.map((e) => [e.type, e.data.code]), [["error", "limit_shoot"]]);
+  const talk = await events(await voice(deps, "привет, как дела"));
+  assert(talk.some((e) => e.type === "transcript"));
+  assert(!talk.some((e) => e.type === "error"));
+});
+
 Deno.test("«начать съёмку» opens the teleprompter with the first script not yet shot", async () => {
   const { deps, store, settle } = await setup();
   await events(await text(deps, "Что у нас на сегодня?"));

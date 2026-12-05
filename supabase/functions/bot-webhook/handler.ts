@@ -47,6 +47,8 @@ export const DELETE_CONFIRM_MIN = 10;
 export const ANNOUNCE_CONFIRM_MIN = 10;
 /** Текст рассылки: превью с заголовком должно уместиться в сообщение Telegram (4096). */
 export const ANNOUNCE_MAX = 3500;
+/** «Once per preview» is kept this long: the fixed window must not end inside the 10 minutes the button works. */
+export const ANNOUNCE_ONCE_SEC = 30 * 86_400;
 /** /cap и /limit: разумные границы, чтобы опечатка не открыла бюджет. */
 const CAP_MAX_USD = 1000;
 const VOICE_MIN_SEC = 60;
@@ -454,7 +456,7 @@ async function onAnnounceConfirm(cb: NonNullable<TgUpdate["callback_query"]>, mi
   if (!Number.isFinite(minute) || age < 0 || age > ANNOUNCE_CONFIRM_MIN || !text || !cb.message) {
     return await send(deps, chatId, T.announceExpired);
   }
-  if (!(await deps.store.rateLimitHit(`announce:${cb.message.message_id}`, 1, 3600))) return;
+  if (!(await deps.store.rateLimitHit(`announce:${cb.message.message_id}`, 1, ANNOUNCE_ONCE_SEC))) return;
   let sent = 0;
   let failed = 0;
   for (const r of await deps.store.announceRecipients()) {

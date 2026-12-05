@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
-import { ANNOUNCE_CONFIRM_MIN, ANNOUNCE_MAX, handleWebhook, parseCommand, processUpdate } from "./handler.ts";
+import { ANNOUNCE_CONFIRM_MIN, ANNOUNCE_MAX, ANNOUNCE_ONCE_SEC, handleWebhook, parseCommand, processUpdate } from "./handler.ts";
 import type { BotDeps } from "./handler.ts";
 import { FakeAuth, MemoryStore, RecordingTg } from "../_shared/testing.ts";
 import { TelegramError } from "../_shared/telegram.ts";
@@ -657,4 +657,21 @@ Deno.test("/announce: a button older than 10 minutes is stale; «Отмена» 
   await processUpdate(cbOn(OWNER, "ax", 78, text), deps);
   assertEquals(tg.last().text, T.announceCancelled);
   assertEquals(tg.sent.filter((m) => m.chatId === 5).length, 0);
+});
+
+Deno.test("/announce: «once» is held for 30 days, so a press around an hour or day boundary cannot send twice", async () => {
+  const { deps, tg, store } = setup({ owners: [OWNER] });
+  await blogger(deps, store, 5);
+  const windows: [string, number][] = [];
+  const hit = store.rateLimitHit.bind(store);
+  store.rateLimitHit = (key: string, max: number, sec: number) => {
+    windows.push([key, sec]);
+    return hit(key, max, sec);
+  };
+  const minute = Math.floor(deps.now().getTime() / 60_000);
+  tg.sent = [];
+  await processUpdate(cbOn(OWNER, `an:${minute}`, 79, "Разослать всем блогерам?\n\nПривет"), deps);
+  assertEquals(windows, [["announce:79", ANNOUNCE_ONCE_SEC]]);
+  assertEquals(ANNOUNCE_ONCE_SEC, 30 * 86_400);
+  assertEquals(tg.sent.filter((m) => m.chatId === 5).length, 1);
 });

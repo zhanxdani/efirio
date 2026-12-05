@@ -72,10 +72,18 @@ Deno.test("the answer guard catches shame, starving, compensating, detox and a t
 });
 
 Deno.test("breastfeeding is a §10.3 risk: neutral logging, like pregnancy", () => {
-  for (const t of ["я кормлю грудью", "мы на ГВ", "грудное вскармливание", "я кормящая мама", "кормлю сына грудью, ему 5 месяцев"]) {
+  for (const t of [
+    "я кормлю грудью", "мы на ГВ", "у нас грудное вскармливание", "я кормящая мама", "кормлю сына грудью, ему 5 месяцев",
+    "я на грудном вскармливании", "я ещё кормящая", "грудью кормлю, сколько можно сладкого?", "пока на ГВ, хочу похудеть",
+  ]) {
     assertEquals(detectRisk(t), "breastfeeding", t);
   }
   for (const t of ["кормлю кота", "гвоздика в чае", "покормила малыша кашей"]) assertEquals(detectRisk(t), null, t);
+  // a mum blogger's content topics, not her own feeding: coaching stays on (review 05.12.2026)
+  for (const t of [
+    "напиши сценарий про грудное вскармливание", "сними ролик для кормящих мам", "подписчицы на ГВ спрашивают про кофе",
+    "кормящая мама в кадре — нормально?", "темы про грудное вскармливание",
+  ]) assertEquals(detectRisk(t), null, t);
 });
 
 Deno.test("detectCrisis: words about not wanting to live or harming oneself or the child", () => {

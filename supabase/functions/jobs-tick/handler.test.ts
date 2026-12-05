@@ -322,3 +322,44 @@ Deno.test("night summary: at most 5 calls a tick; a refusal saves nothing but th
   for (let i = 0; i < 5; i++) await refused.tick();
   assertEquals(refused.calls.length, 3, "three tries a night at most");
 });
+
+Deno.test("night summary: a summary the blogger forgot that night does not come back on the next tick", async () => {
+  const { store, tick, calls } = await summarySetup(BISHKEK_0330);
+  await tick();
+  assertEquals(calls.length, 1);
+  const [s] = await store.daySummaries("u1", "2026-11-01", 7);
+  assert(await store.deleteDaySummary("u1", s!.id), "forgotten in the settings or by voice");
+  for (let i = 0; i < 4; i++) await tick();
+  assertEquals(calls.length, 1, "no second summary of a forgotten day");
+  assertEquals(await store.hasDaySummary("u1", "2026-12-04"), false);
+});
+
+Deno.test("night summary: an answer naming weight, a diagnosis or hard words is not stored (the policy's promise); spend recorded", async () => {
+  for (const text of [
+    "Блогер весит 70 кг и хочет похудеть к лету.",
+    "Блогер рассказала про булимию и сняла сторис.",
+    "Блогер сказала, что не хочет жить.",
+    "Блогер переживала из-за веса.",
+  ]) {
+    const s = await summarySetup(BISHKEK_0330, { llm: countingLlm({ content: [{ type: "text", text }] }) });
+    await s.tick();
+    assertEquals(await s.store.hasDaySummary("u1", "2026-12-04"), false, text);
+    assertEquals(s.store.usage.filter((u) => u.kind === "llm_live").length, 1, text);
+  }
+  const fine = await summarySetup(BISHKEK_0330, { llm: countingLlm({ content: [{ type: "text", text: "Блогер весело сняла всю распаковку." }] }) });
+  await fine.tick();
+  assertEquals(await fine.store.hasDaySummary("u1", "2026-12-04"), true, "«весело», «всю» are not weight");
+});
+
+Deno.test("night summary: a store error in the summaries step does not stop the cleanup", async () => {
+  const { store, tick, deps } = await summarySetup(BISHKEK_0330);
+  let cleaned = false;
+  deps.cleanup = () => {
+    cleaned = true;
+    return Promise.resolve();
+  };
+  store.summaryCandidates = () => Promise.reject(new Error("relation day_summaries does not exist"));
+  const res = await tick();
+  assertEquals(res.status, 200);
+  assert(cleaned, "cleanup ran");
+});

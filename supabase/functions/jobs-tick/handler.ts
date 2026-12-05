@@ -24,7 +24,7 @@ import { TelegramError } from "../_shared/telegram.ts";
 import { timingSafeEqual } from "../_shared/auth.ts";
 import { capNote } from "../_shared/bot-texts.ts";
 import { capLevel, recordLlmUsage } from "../_shared/usage.ts";
-import { SUMMARIES_PER_TICK, SUMMARY_INPUT_MESSAGES, SUMMARY_TRIES, summarizeDay } from "../_shared/day-summary.ts";
+import { SUMMARIES_PER_TICK, SUMMARY_INPUT_MESSAGES, SUMMARY_TRIES, SUMMARY_TRIES_WINDOW_SEC, summarizeDay } from "../_shared/day-summary.ts";
 import { detectCrisis } from "../_shared/safety.ts";
 import type { MessageRow, Prices } from "../_shared/types.ts";
 
@@ -46,6 +46,8 @@ const CAP_NOTE_WINDOW_SEC = 40 * 86_400;
 
 const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
+const triesKey = (userId: string, day: string) => `summary:${userId}:${day}`;
+
 /** One summary: the spend is recorded whatever the answer; a refusal, a cut or an error saves nothing. */
 async function summarizeOne(
   deps: TickDeps & { llm: LlmClient; model: string },
@@ -62,6 +64,8 @@ async function summarizeOne(
       return false;
     }
     await deps.store.saveDaySummary(userId, day, r.text);
+    // Spend the night's tries: a summary the blogger forgets before 05:00 is not written again.
+    for (let i = 0; i < SUMMARY_TRIES; i++) if (!(await deps.store.rateLimitHit(triesKey(userId, day), SUMMARY_TRIES, SUMMARY_TRIES_WINDOW_SEC))) break;
     return true;
   } catch (e) {
     console.error("day summary", e instanceof Error ? e.message : e);
@@ -83,7 +87,7 @@ async function nightSummaries(deps: TickDeps & { llm: LlmClient; model: string }
     if (await deps.store.hasDaySummary(c.id, day)) continue;
     if (calls.length >= SUMMARIES_PER_TICK) break;
     // A few looks a night per blogger: yesterday does not change, an error or a refusal is not paid for every minute.
-    if (!(await deps.store.rateLimitHit(`summary:${c.id}:${day}`, SUMMARY_TRIES, 86_400))) continue;
+    if (!(await deps.store.rateLimitHit(triesKey(c.id, day), SUMMARY_TRIES, SUMMARY_TRIES_WINDOW_SEC))) continue;
     const all = await deps.store.messagesBetween(c.id, localMidnightIso(lastSecond, c.timezone), toIso, SUMMARY_SCAN_MESSAGES);
     const said = all.filter((m) => m.role === "user");
     if (!said.length) continue;
@@ -223,7 +227,13 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
   }
 
   // 5. night summaries
-  if (deps.llm && deps.model) report.summaries = await nightSummaries({ ...deps, llm: deps.llm, model: deps.model }, now);
+  if (deps.llm && deps.model) {
+    // its own failure (a missing table, a store error) must not stop the cleanup below
+    report.summaries = await nightSummaries({ ...deps, llm: deps.llm, model: deps.model }, now).catch((e) => {
+      console.error("night summaries", e instanceof Error ? e.message : e);
+      return 0;
+    });
+  }
 
   // 3. cleanup
   await deps.cleanup?.().catch((e) => console.error("cleanup", e instanceof Error ? e.message : e));

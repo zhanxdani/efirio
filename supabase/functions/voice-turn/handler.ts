@@ -515,6 +515,11 @@ async function handleEvent(ev: TurnEvent, send: Send, deps: VoiceDeps, userId: s
     send("error", { code: "not_ready" });
     return;
   }
+  // Night topics (pocket Efi §8) are written while the blogger sleeps: no scene, no line, nothing spoken or kept.
+  if (job.payload.night === true) {
+    send("done", { message_id: null, timings: {}, voice_seconds_left: await left() });
+    return;
+  }
   const ctx: ContentCtx = { store: deps.store, userId, profile, now: deps.now(), writer: deps.writer, tg: deps.tg, background: deps.background };
   if (job.state === "done") {
     if (job.kind === "topics") send("scene", { scene: "today", data: { today: await todayView(ctx) } });

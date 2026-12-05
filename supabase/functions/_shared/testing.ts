@@ -316,7 +316,7 @@ export class MemoryStore implements Store {
 
   recentMessages(userId: string, limit: number): Promise<MessageRow[]> {
     const rows = this.messages.filter((m) => m.user_id === userId).slice(-limit);
-    return Promise.resolve(rows.map((m) => ({ id: m.id, role: m.role, text: m.text })));
+    return Promise.resolve(rows.map((m) => ({ id: m.id, role: m.role, text: m.text, created_at: m.created_at })));
   }
   memoryFacts(userId: string) {
     return Promise.resolve(this.facts.get(userId) ?? []);

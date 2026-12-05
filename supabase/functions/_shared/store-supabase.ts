@@ -186,7 +186,7 @@ export function supabaseStore(db: SupabaseClient): Store {
     },
 
     async recentMessages(userId, limit) {
-      const res = await db.from("messages").select("id, role, text").eq("user_id", userId)
+      const res = await db.from("messages").select("id, role, text, created_at").eq("user_id", userId)
         .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit);
       const rows = must(res, "recentMessages") as MessageRow[];
       return rows.reverse();

@@ -159,6 +159,7 @@ export interface MessageRow {
   id: number;
   role: "user" | "assistant";
   text: string;
+  created_at: string;
 }
 
 export interface NewMessage {

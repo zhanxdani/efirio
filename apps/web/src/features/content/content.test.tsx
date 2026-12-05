@@ -22,6 +22,8 @@ const today: TodayView = {
   writing: 1,
   shot: 1,
   total: 3,
+  stories: [],
+  topicsAt: null,
 };
 
 afterEach(cleanup);
@@ -34,6 +36,9 @@ describe("content on the client (SPEC §4.7, §4.8)", () => {
 
   it("scene data is read by shape; anything else is ignored", () => {
     expect(readContentScene("today", { today })).toEqual({ today });
+    // a server view without stories or topicsAt (older function) gets the empty defaults
+    const { stories: _s, topicsAt: _t, ...bare } = today;
+    expect(readContentScene("today", { today: bare })).toEqual({ today: { ...bare, stories: [], topicsAt: null } });
     expect(readContentScene("shoot", { script })).toEqual({ script });
     expect(readContentScene("today", { today: { topics: "нет" } })).toBeNull();
     expect(readContentScene("scripts", null)).toBeNull();

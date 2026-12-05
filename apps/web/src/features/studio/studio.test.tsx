@@ -77,7 +77,7 @@ const today: TodayView = {
   extra: [],
   writing: 0,
   shot: 1,
-  total: 3,
+  total: 3, stories: [], topicsAt: null,
 };
 
 const release = vi.fn(() => Promise.resolve());

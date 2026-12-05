@@ -28,7 +28,7 @@ const card = (id: number, status: ScriptCard["status"], topic_id: number | null)
 const today = (topicScripts: ScriptCard[], extra: ScriptCard[] = []): TodayView => ({
   day: "2026-12-05",
   topics: topicScripts.map((s, i) => ({ id: i + 1, title: `Тема ${i + 1}`, why: "", color: "a" as const, source: "niche" as const, script: s })),
-  extra, writing: 0, shot: 0, total: topicScripts.length + extra.length,
+  extra, writing: 0, shot: 0, total: topicScripts.length + extra.length, stories: [], topicsAt: null,
 });
 
 const S = () => useStudio.getState();

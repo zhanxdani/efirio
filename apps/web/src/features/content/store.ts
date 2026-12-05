@@ -4,7 +4,7 @@
 import { create } from "zustand";
 import { appAction, saveLocationAction } from "../../shared/lib/api";
 import { supabase } from "../../shared/lib/supabase";
-import type { JobLite, LocationCard, ScriptCard, ScriptFull, ScriptsView, TodayView, TopicView } from "../../types/db";
+import type { IdeaCard, JobLite, LocationCard, ScriptCard, ScriptFull, ScriptsView, StoryCard, TodayView, TopicView } from "../../types/db";
 import { localDay } from "../ration/store";
 import { splitBeat } from "../studio/words";
 
@@ -29,6 +29,8 @@ interface ContentState {
   /** The script open in `script` or `shoot`. */
   script: ScriptFull | null;
   locations: LocationCard[] | null;
+  /** The idea box (pocket Efi), newest first. */
+  ideas: IdeaCard[] | null;
   /** Jobs we started or saw pending: watched until done (§7.5). */
   jobs: JobLite[];
   /** Teleprompter position and when the current step started (for its timer). */
@@ -39,6 +41,7 @@ interface ContentState {
   setScripts: (v: ScriptsView) => void;
   setScript: (s: ScriptFull | null) => void;
   setLocations: (l: LocationCard[]) => void;
+  setIdeas: (i: IdeaCard[]) => void;
   watch: (j: JobLite) => void;
   goStep: (delta: number) => void;
   reset: () => void;
@@ -49,11 +52,16 @@ export const useContent = create<ContentState>((set) => ({
   scripts: null,
   script: null,
   locations: null,
+  ideas: null,
   jobs: [],
   step: 0,
   stepAt: Date.now(),
   owner: null,
-  setToday: (today) => {
+  setToday: (v) => {
+    // The server's view (scene events, app-actions) has no topicsAt: keep the one read under RLS for the same day.
+    const prev = useContent.getState().today;
+    const topicsAt = v.topicsAt ?? (prev && prev.day === v.day && v.topics.length ? prev.topicsAt : null);
+    const today: TodayView = { ...v, stories: v.stories ?? [], topicsAt };
     set({ today });
     for (const j of today.jobs ?? []) useContent.getState().watch(j);
   },
@@ -63,6 +71,7 @@ export const useContent = create<ContentState>((set) => ({
   },
   setScript: (script) => set((s) => (script?.id === s.script?.id ? { script } : { script, step: 0, stepAt: Date.now() })),
   setLocations: (locations) => set({ locations }),
+  setIdeas: (ideas) => set({ ideas }),
   watch: (j) => set((s) => (s.jobs.some((x) => x.id === j.id) ? {} : { jobs: [...s.jobs, j] })),
   goStep: (delta) =>
     set((s) => {
@@ -70,7 +79,7 @@ export const useContent = create<ContentState>((set) => ({
       const step = Math.min(max, Math.max(0, s.step + delta));
       return step === s.step ? {} : { step, stepAt: Date.now() };
     }),
-  reset: () => set({ today: null, scripts: null, script: null, locations: null, jobs: [], step: 0, owner: null }),
+  reset: () => set({ today: null, scripts: null, script: null, locations: null, ideas: null, jobs: [], step: 0, owner: null }),
 }));
 
 // --- RLS reads (manual navigation) -----------------------------------------------------------------
@@ -88,21 +97,28 @@ async function pendingJobs(userId: string): Promise<JobLite[]> {
 export async function fetchToday(userId: string, timezone: string): Promise<TodayView> {
   const day = localDay(new Date(), timezone);
   const db = supabase();
-  const [topics, scripts, jobs] = await Promise.all([
-    db.from("topics").select("id, title, why, color, source").eq("user_id", userId).eq("day", day).order("color"),
+  const [topics, scripts, stories, jobs] = await Promise.all([
+    db.from("topics").select("id, title, why, color, source, created_at").eq("user_id", userId).eq("day", day).order("color"),
     db.from("scripts").select(CARD_COLUMNS).eq("user_id", userId).eq("day", day).neq("status", "archived").order("id"),
+    db.from("stories").select("id, n, show, text, status").eq("user_id", userId).eq("day", day).order("n"),
     pendingJobs(userId),
   ]);
   if (topics.error) throw topics.error;
   if (scripts.error) throw scripts.error;
+  if (stories.error) throw stories.error;
   const cards = (scripts.data ?? []) as ScriptCard[];
-  const rows: TopicView[] = ((topics.data ?? []) as Omit<TopicView, "script">[]).map((t) => ({
+  const topicRows = (topics.data ?? []) as (Omit<TopicView, "script"> & { created_at: string })[];
+  const rows: TopicView[] = topicRows.map(({ created_at: _at, ...t }) => ({
     ...t, script: cards.find((c) => c.topic_id === t.id) ?? null,
   }));
+  const topicsAt = topicRows.map((t) => t.created_at).sort()[0] ?? null;
   const extra = cards.filter((c) => c.topic_id === null);
   const all = [...rows.map((r) => r.script).filter((c): c is ScriptCard => c !== null), ...extra];
   for (const j of jobs) useContent.getState().watch(j);
-  return { day, topics: rows, extra, writing: jobs.length, shot: all.filter((c) => c.status === "shot").length, total: all.length };
+  return {
+    day, topics: rows, extra, writing: jobs.length, shot: all.filter((c) => c.status === "shot").length, total: all.length,
+    stories: (stories.data ?? []) as StoryCard[], topicsAt,
+  };
 }
 
 export async function fetchScripts(userId: string): Promise<ScriptsView> {
@@ -142,8 +158,16 @@ export async function fetchLocations(userId: string): Promise<LocationCard[]> {
   return rows.map((r) => ({ id: r.id, name: r.name, note: r.note, photo_url: r.photo_path ? urls[r.photo_path] ?? null : null }));
 }
 
+/** The idea box, newest first (RLS: own ideas only). */
+export async function fetchIdeas(userId: string): Promise<IdeaCard[]> {
+  const { data, error } = await supabase().from("ideas").select("id, text, used_topic_id, created_at").eq("user_id", userId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as IdeaCard[];
+}
+
 /** Reloads what the open scene shows. Failures keep the last good data. */
-export async function refreshContent(what: ("today" | "scripts" | "locations")[]): Promise<void> {
+export async function refreshContent(what: ("today" | "scripts" | "locations" | "ideas")[]): Promise<void> {
   const owner = useContent.getState().owner;
   if (!owner) return;
   const s = useContent.getState();
@@ -152,6 +176,7 @@ export async function refreshContent(what: ("today" | "scripts" | "locations")[]
       if (w === "today") s.setToday(await fetchToday(owner.userId, owner.timezone));
       if (w === "scripts") s.setScripts(await fetchScripts(owner.userId));
       if (w === "locations") s.setLocations(await fetchLocations(owner.userId));
+      if (w === "ideas") s.setIdeas(await fetchIdeas(owner.userId));
     } catch {
       // the scene shows its error state only when it has nothing at all
     }
@@ -206,6 +231,31 @@ export async function markShot(id: number): Promise<void> {
   const s = useContent.getState();
   if (s.script?.id === id) s.setScript({ ...s.script, status: "shot" });
   await refreshContent(["today"]);
+}
+
+/** A story of the day is shot: the client may change only its status (RLS). */
+export async function markStoryShot(id: number): Promise<void> {
+  const { error } = await supabase().from("stories").update({ status: "shot" }).eq("id", id);
+  if (error) throw error;
+  const t = useContent.getState().today;
+  if (t) useContent.setState({ today: { ...t, stories: t.stories.map((x) => (x.id === id ? { ...x, status: "shot" } : x)) } });
+  await refreshContent(["today"]);
+}
+
+/** Deleting an own idea is a plain RLS delete; the list is read again. */
+export async function deleteIdea(id: number): Promise<void> {
+  const { error } = await supabase().from("ideas").delete().eq("id", id);
+  if (error) throw error;
+  await refreshContent(["ideas"]);
+}
+
+/** «Заходила сегодня» for the night topics (pocket Efi): at most once in 10 minutes on the server; errors are ignored. */
+export async function touchSeen(): Promise<void> {
+  try {
+    await supabase().rpc("touch_seen");
+  } catch {
+    // a missed mark only means no night topics for one day
+  }
 }
 
 // --- jobs (§7.5) ----------------------------------------------------------------------------------

@@ -99,6 +99,14 @@ export async function fetchRation(userId: string, timezone: string): Promise<{ v
   return { view, profile: p };
 }
 
+/** When the day's meals were logged (pocket Efi: «пора поесть?»): created_at of the entries that are not deleted. */
+export async function fetchMealTimes(userId: string, day: string): Promise<string[]> {
+  const { data, error } = await supabase().from("food_log").select("created_at").eq("user_id", userId).eq("day", day)
+    .is("deleted_at", null).order("created_at");
+  if (error) throw error;
+  return ((data ?? []) as { created_at: string }[]).map((r) => r.created_at);
+}
+
 /** Loads (or reloads) the ration; failures leave the last good view and set `error`. */
 export async function refreshRation(userId: string, timezone: string): Promise<void> {
   const s = useRation.getState();

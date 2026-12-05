@@ -19,7 +19,8 @@ export function SceneView({ userName = "" }: { userName?: string }) {
   if (s === "camera") return <Viewfinder />;
   // SPEC §10.3: the ration scene always carries «Это не медицинская рекомендация».
   if (s === "ration") return <RationScene />;
-  if (s === "today") return <TodayScene name={userName} />;
+  // TODO(spec): the pocket `task` scene gets its own view in task 9; until then it shows today.
+  if (s === "today" || s === "task") return <TodayScene name={userName} />;
   if (s === "scripts") return <ScriptsScene />;
   if (s === "script") return <ScriptScene />;
   if (s === "shoot") return <ShootScene />;

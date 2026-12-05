@@ -58,6 +58,8 @@ export type TurnEvent =
   | { type: "toast"; data: { key: string; params?: Record<string, string | number> } }
   | { type: "tag"; data: { label: string } }
   | { type: "error"; data: { code: string; until?: string; message?: string } }
+  /** An idea turn (pocket Efi): what went into the box; duplicate when the same idea was already there. */
+  | { type: "idea"; data: { id: number; text: string; duplicate: boolean } }
   | { type: "done"; data: { message_id: number | null; timings: Record<string, number>; voice_seconds_left: number } };
 
 export type ShootCommand = "next" | "back" | "stop" | "shot" | "again";
@@ -75,6 +77,8 @@ export interface TurnInput {
   scriptId?: number | null;
   /** The word the laptop prompter shows (mode=shoot): the server aligns the phrase near it. */
   pos?: number | null;
+  /** «Идея в копилку»: the phrase is saved as an idea, without a conversation turn. */
+  idea?: boolean;
   scene: string | null;
   token: string;
   signal?: AbortSignal;
@@ -82,7 +86,7 @@ export interface TurnInput {
 
 function toTurnEvent(ev: SseEvent): TurnEvent | null {
   switch (ev.type) {
-    case "transcript": case "command": case "position": case "scene": case "say": case "status": case "toast": case "tag": case "error": case "done":
+    case "transcript": case "command": case "position": case "scene": case "say": case "status": case "toast": case "tag": case "error": case "idea": case "done":
       return ev as TurnEvent;
     default:
       return null;
@@ -101,6 +105,7 @@ export async function* voiceTurn(input: TurnInput): AsyncGenerator<TurnEvent> {
     if (input.scriptId) form.set("script_id", String(input.scriptId));
     if (input.pos !== undefined && input.pos !== null) form.set("pos", String(input.pos));
   }
+  if (input.idea) form.set("idea", "1");
   if (input.scene) form.set("scene", input.scene);
   let res: Response;
   try {
@@ -201,4 +206,21 @@ export async function frameCheckAction(frame: Blob, token: string | null): Promi
   const body = (await res.json().catch(() => null)) as { check?: FrameCheck; error?: { code?: string; message?: string } } | null;
   if (!res.ok || !body?.check) throw new ApiError(body?.error?.code ?? "unknown", body?.error?.message ?? res.statusText, res.status);
   return body.check;
+}
+
+/** place_check and food_photo (pocket Efi): one rear-camera frame as multipart; errors come back as ApiError
+ *  (food_photo answers 422 not_food when there is no food in the frame). */
+export async function photoAction<T>(action: "place_check" | "food_photo", frame: Blob, token: string | null): Promise<T> {
+  const form = new FormData();
+  form.set("action", action);
+  form.set("frame", frame, "frame.jpg");
+  let res: Response;
+  try {
+    res = await fetch(functionsUrl("app-actions"), { method: "POST", headers: functionHeaders(token ?? undefined), body: form });
+  } catch {
+    throw new ApiError("network", "network error", 0);
+  }
+  const body = (await res.json().catch(() => null)) as (T & { error?: { code?: string; message?: string } }) | null;
+  if (!res.ok || !body) throw new ApiError(body?.error?.code ?? "unknown", body?.error?.message ?? res.statusText, res.status);
+  return body;
 }

@@ -266,11 +266,38 @@ export async function ensureTopics(ctx: ContentCtx): Promise<StartResult | null>
 }
 
 /** The «job_done» line (§7.5): what the assistant says when a background job has finished. */
+/** The line for a finished background job (§7.5). Several wordings, picked by the job id, so the same words do not
+ *  sound every time (smarter Efi, 05.12.2026). */
 export function jobDoneLine(job: JobRow): string {
-  if (job.state === "failed") return "Не получилось дописать сценарий. Попробуй ещё раз чуть позже.";
-  if (job.kind === "topics") return "Темы на сегодня готовы, к каждой есть сценарий.";
-  const title = typeof job.result?.title === "string" ? `«${job.result.title}» ` : "";
-  return job.kind === "revise" ? `Поправила сценарий ${title}— посмотри.` : `Сценарий ${title}готов.`;
+  const pick = (variants: string[]) => variants[Math.abs(job.id - 1) % variants.length]!;
+  if (job.state === "failed") {
+    return pick([
+      "Не получилось дописать сценарий. Попробуй ещё раз чуть позже.",
+      "Не получилось со сценарием, что-то сломалось. Давай попробуем ещё раз через минутку.",
+      "Не получилось в этот раз. Попроси ещё раз чуть позже, я перепишу.",
+    ]);
+  }
+  if (job.kind === "topics") {
+    return pick([
+      "Темы на сегодня готовы, к каждой есть сценарий.",
+      "Три темы на сегодня уже ждут, и к каждой готов сценарий.",
+      "Готово: темы на сегодня и сценарии к ним.",
+    ]);
+  }
+  const t = typeof job.result?.title === "string" ? `«${job.result.title}»` : "";
+  const title = t ? `${t} ` : "";
+  if (job.kind === "revise") {
+    return pick([
+      `Поправила сценарий ${title}— посмотри.`,
+      `Сценарий ${title}переписала, глянь.`,
+      `Готово, сценарий ${title}теперь по-новому.`,
+    ]);
+  }
+  return pick([
+    `Сценарий ${title}готов.`,
+    `Дописала сценарий ${title}— он готов.`,
+    `Готов новый сценарий${t ? ` ${t}` : ""}.`,
+  ]);
 }
 
 // --- Telegram (F-39, §13) ----------------------------------------------------------------------------

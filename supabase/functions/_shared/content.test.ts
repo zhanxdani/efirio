@@ -66,3 +66,17 @@ Deno.test("texts for Telegram (§13): script, digest by niche, job done", () => 
   assertEquals(jobDoneLine(job({ kind: "topics" })), "Темы на сегодня готовы, к каждой есть сценарий.");
   assert(jobDoneLine(job({ state: "failed" })).startsWith("Не получилось"));
 });
+
+Deno.test("job done lines vary by job id, so the same words do not sound every time", () => {
+  const job = (over: Partial<JobRow>): JobRow => ({
+    id: 1, user_id: "u", kind: "script", payload: {}, state: "done", result: { title: "Утро" }, error: null, created_at: "", updated_at: "", ...over,
+  });
+  for (const over of [{}, { kind: "topics" as const }, { kind: "revise" as const }, { state: "failed" as const }]) {
+    const lines = new Set([1, 2, 3, 4, 5, 6].map((id) => jobDoneLine(job({ ...over, id }))));
+    assert(lines.size >= 2, JSON.stringify(over));
+  }
+  for (const id of [1, 2, 3, 4, 5, 6]) {
+    assert(jobDoneLine(job({ id })).includes("«Утро»"), "the script title is said");
+    assert(jobDoneLine(job({ id, state: "failed" })).startsWith("Не получилось"));
+  }
+});

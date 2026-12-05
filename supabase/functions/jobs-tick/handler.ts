@@ -5,7 +5,11 @@
 // 3. Cleanup: expired tts_queue and login_requests (§9.6.5).
 // 4. Research (stage 4, §9.6.2): one step for every unfinished run; at 03:00–05:00 local a nightly run for each
 //    blogger with active competitors (once a day). The digest waits for today's run and then speaks about it.
+// 5. Night summaries (smarter Efi, F-54a): at 03:00–05:00 local, one short summary of the previous local day per
+//    blogger who talked (one Haiku call, at most 5 a tick, none while paused or over the cap, none for a day of hard
+//    words). They are cleaned up after 7 days with the rest (index.ts).
 // TODO(spec): the cap notifications (§9.6.4) arrive in stage 5.
+import type { LlmClient } from "../_shared/claude.ts";
 import { fail, json } from "../_shared/cors.ts";
 import type { ScriptWriter } from "../_shared/content.ts";
 import { digestText, localMidnightIso, QUEUED_STALE_MS, runJob, RUNNING_STALE_MS, startJob } from "../_shared/content-service.ts";
@@ -19,7 +23,10 @@ import type { Tg } from "../_shared/telegram.ts";
 import { TelegramError } from "../_shared/telegram.ts";
 import { timingSafeEqual } from "../_shared/auth.ts";
 import { capNote } from "../_shared/bot-texts.ts";
-import { capLevel } from "../_shared/usage.ts";
+import { capLevel, recordLlmUsage } from "../_shared/usage.ts";
+import { SUMMARIES_PER_TICK, SUMMARY_INPUT_MESSAGES, SUMMARY_TRIES, SUMMARY_TRIES_WINDOW_SEC, summarizeDay } from "../_shared/day-summary.ts";
+import { detectCrisis } from "../_shared/safety.ts";
+import type { MessageRow, Prices } from "../_shared/types.ts";
 
 export const STUCK_PER_TICK = 5;
 export const RUNS_PER_TICK = 10;
@@ -32,10 +39,63 @@ export const NIGHT_FROM = "03:00";
 export const NIGHT_TO = "05:00";
 /** The digest goes out within this window after digest_time; later that day it is skipped (no «Доброе утро» at night). */
 export const DIGEST_WINDOW_MIN = 120;
+/** The crisis check reads the whole day (not only what the summary reads). */
+const SUMMARY_SCAN_MESSAGES = 1000;
 /** A cap notification key lives longer than a month. */
 const CAP_NOTE_WINDOW_SEC = 40 * 86_400;
 
 const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+const triesKey = (userId: string, day: string) => `summary:${userId}:${day}`;
+
+/** One summary: the spend is recorded whatever the answer; a refusal, a cut or an error saves nothing. */
+async function summarizeOne(
+  deps: TickDeps & { llm: LlmClient; model: string },
+  userId: string,
+  day: string,
+  messages: MessageRow[],
+  prices: Prices,
+): Promise<boolean> {
+  try {
+    const r = await summarizeDay(deps.llm, deps.model, messages);
+    await recordLlmUsage(deps.store, userId, "llm_live", deps.model, r.usage, prices);
+    if (!r.text) {
+      console.warn("day summary: no text", userId, day);
+      return false;
+    }
+    await deps.store.saveDaySummary(userId, day, r.text);
+    // Spend the night's tries: a summary the blogger forgets before 05:00 is not written again.
+    for (let i = 0; i < SUMMARY_TRIES; i++) if (!(await deps.store.rateLimitHit(triesKey(userId, day), SUMMARY_TRIES, SUMMARY_TRIES_WINDOW_SEC))) break;
+    return true;
+  } catch (e) {
+    console.error("day summary", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
+/** Step 5: the summaries of yesterday for bloggers whose night it is now. Returns how many were saved. */
+async function nightSummaries(deps: TickDeps & { llm: LlmClient; model: string }, now: Date): Promise<number> {
+  const [settings, spent] = await Promise.all([deps.store.getSettings(), deps.store.monthSpendUsd()]);
+  if (settings.paused || settings.monthly_cap_usd <= 0 || spent >= settings.monthly_cap_usd) return 0;
+  const calls: Promise<boolean>[] = [];
+  for (const c of await deps.store.summaryCandidates(new Date(now.getTime() - 48 * 3600_000).toISOString())) {
+    const local = localTime(now, c.timezone);
+    if (local < NIGHT_FROM || local >= NIGHT_TO) continue;
+    const toIso = localMidnightIso(now, c.timezone);
+    const lastSecond = new Date(Date.parse(toIso) - 1000);
+    const day = localDay(lastSecond, c.timezone);
+    if (await deps.store.hasDaySummary(c.id, day)) continue;
+    if (calls.length >= SUMMARIES_PER_TICK) break;
+    // A few looks a night per blogger: yesterday does not change, an error or a refusal is not paid for every minute.
+    if (!(await deps.store.rateLimitHit(triesKey(c.id, day), SUMMARY_TRIES, SUMMARY_TRIES_WINDOW_SEC))) continue;
+    const all = await deps.store.messagesBetween(c.id, localMidnightIso(lastSecond, c.timezone), toIso, SUMMARY_SCAN_MESSAGES);
+    const said = all.filter((m) => m.role === "user");
+    if (!said.length) continue;
+    if (said.some((m) => detectCrisis(m.text))) continue; // §5: privacy over memory, no summary of that day at all
+    calls.push(summarizeOne(deps, c.id, day, all.slice(-SUMMARY_INPUT_MESSAGES), settings.prices));
+  }
+  return (await Promise.all(calls)).filter(Boolean).length;
+}
 
 export interface TickDeps {
   store: Store;
@@ -51,6 +111,9 @@ export interface TickDeps {
   cleanup?: () => Promise<void>;
   /** Competitor research (stage 4). */
   research?: { collector: Collector; transcriber: UrlTranscriber; analyzer: Analyzer; ownerIds: number[] };
+  /** Night summaries (F-54a): the conversation model. Without it the step is skipped. */
+  llm?: LlmClient;
+  model?: string;
 }
 
 /** «Доброе утро. Ночью разобрала N роликов…» (§13 `digest`). */
@@ -70,7 +133,7 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
   if (!deps.cronSecret || !timingSafeEqual(secret, deps.cronSecret)) return fail("unauthorized", "bad cron secret", 401);
 
   const now = deps.now();
-  const report = { rerun: 0, digests: 0, topics_started: 0, research_steps: 0, research_started: 0, cap_notes: 0 };
+  const report = { rerun: 0, digests: 0, topics_started: 0, research_steps: 0, research_started: 0, cap_notes: 0, summaries: 0 };
 
   // 0. the monthly cap: the owner hears at 50, 80 and 100 % once a month (F-58). rate_limit_hit serves as a
   //    once-only flag; the key carries the cap, so a raised cap notifies again when it is reached.
@@ -161,6 +224,15 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
     const r = await startJob(ctx, "topics", { day: today, digest: true });
     if (r.ok) report.topics_started++;
     else await deps.store.markDigestSent(c.id, today); // no topics today (limit or cap): no digest, no retries
+  }
+
+  // 5. night summaries
+  if (deps.llm && deps.model) {
+    // its own failure (a missing table, a store error) must not stop the cleanup below
+    report.summaries = await nightSummaries({ ...deps, llm: deps.llm, model: deps.model }, now).catch((e) => {
+      console.error("night summaries", e instanceof Error ? e.message : e);
+      return 0;
+    });
   }
 
   // 3. cleanup

@@ -17,6 +17,8 @@ interface ChatState {
   busy: boolean;
   /** Current assistant line for the subtitle (F-13). */
   subtitle: string;
+  /** Efi's finished answers in this session: the memory hint waits for the first one (design §2a). */
+  turns: number;
   setHistory: (b: Bubble[]) => void;
   addUser: (text: string) => string;
   startAssistant: () => string;
@@ -37,6 +39,7 @@ export const useChat = create<ChatState>((set) => ({
   bubbles: [],
   busy: false,
   subtitle: "",
+  turns: 0,
   setHistory: (bubbles) => set({ bubbles: trim(bubbles) }),
   addUser: (text) => {
     const id = nextId();
@@ -55,7 +58,10 @@ export const useChat = create<ChatState>((set) => ({
     })),
   setSubtitle: (subtitle) => set({ subtitle }),
   finishAssistant: (id) =>
-    set((s) => ({ bubbles: s.bubbles.flatMap((b) => (b.id !== id ? [b] : b.text ? [{ ...b, streaming: false }] : [])) })),
+    set((s) => ({
+      bubbles: s.bubbles.flatMap((b) => (b.id !== id ? [b] : b.text ? [{ ...b, streaming: false }] : [])),
+      turns: s.turns + 1,
+    })),
   addError: (text) =>
     set((s) => ({ bubbles: trim([...s.bubbles, { id: nextId(), role: "assistant", text, error: true }]), subtitle: text })),
   setBusy: (busy) => set({ busy }),

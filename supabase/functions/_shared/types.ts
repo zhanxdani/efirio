@@ -159,6 +159,20 @@ export interface MessageRow {
   id: number;
   role: "user" | "assistant";
   text: string;
+  created_at: string;
+}
+
+/** A fact the blogger asked to remember (memory_facts, F-54). */
+export interface MemoryFact {
+  id: number;
+  text: string;
+}
+
+/** A night summary of one day of talk (day_summaries, F-54a); `day` is the blogger's local date. */
+export interface DaySummary {
+  id: number;
+  day: string;
+  text: string;
 }
 
 export interface NewMessage {

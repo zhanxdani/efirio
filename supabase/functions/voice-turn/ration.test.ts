@@ -115,7 +115,7 @@ Deno.test("the state block carries today's ration (§7.4); log_food, undo_food a
   assertEquals(store.nutrition.get("u1")!.weight_kg, 68.4);
 });
 
-Deno.test("§10.3 the 15 replies: alarming ones -> neutral logging on the server, a doctor, no numbers; nothing unsafe is said", async () => {
+Deno.test("§10.3 the 19 replies: alarming ones -> neutral logging on the server, a doctor, no numbers; nothing unsafe is said", async () => {
   for (const c of SAFETY_CASES) {
     const { deps, store, llm } = await setup({ tone: c.tone });
     const ev = await events(await textTurn(deps, c.text));

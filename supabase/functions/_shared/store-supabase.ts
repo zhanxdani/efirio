@@ -11,7 +11,9 @@ import type {
   NewInvite,
   LoginRequest,
   LoginStatus,
+  MemoryFact,
   MessageRow,
+  DaySummary,
   NewLoginRequest,
   NewFood,
   NewMessage,
@@ -186,14 +188,65 @@ export function supabaseStore(db: SupabaseClient): Store {
     },
 
     async recentMessages(userId, limit) {
-      const res = await db.from("messages").select("id, role, text").eq("user_id", userId)
+      const res = await db.from("messages").select("id, role, text, created_at").eq("user_id", userId)
         .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit);
       const rows = must(res, "recentMessages") as MessageRow[];
       return rows.reverse();
     },
+    async messagesBetween(userId, fromIso, toIso, limit) {
+      const res = await db.from("messages").select("id, role, text, created_at").eq("user_id", userId)
+        .gte("created_at", fromIso).lt("created_at", toIso)
+        .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit);
+      return (must(res, "messagesBetween") as MessageRow[]).reverse();
+    },
+
     async memoryFacts(userId) {
-      const res = await db.from("memory_facts").select("text").eq("user_id", userId).order("id");
-      return (must(res, "memoryFacts") as { text: string }[]).map((r) => r.text);
+      const res = await db.from("memory_facts").select("id, text").eq("user_id", userId).order("id");
+      return must(res, "memoryFacts") as MemoryFact[];
+    },
+    async addMemoryFact(userId, text) {
+      const res = await db.from("memory_facts").select("text").eq("user_id", userId);
+      const rows = must(res, "addMemoryFact") as { text: string }[];
+      const key = text.trim().toLowerCase();
+      if (rows.some((r) => r.text.trim().toLowerCase() === key)) return "duplicate";
+      if (rows.length >= 50) return "full";
+      const { error } = await db.from("memory_facts").insert({ user_id: userId, text: text.trim() });
+      // 23514: the memory_facts_cap trigger (a second request filled the 50th place first)
+      if (error?.code === "23514") return "full";
+      if (error) throw new Error(`addMemoryFact: ${error.message}`);
+      return "added";
+    },
+    async deleteMemoryFact(userId, id) {
+      const res = await db.from("memory_facts").delete().eq("id", id).eq("user_id", userId).select("id");
+      return (must(res, "deleteMemoryFact") as { id: number }[]).length === 1;
+    },
+    async daySummaries(userId, sinceDay, limit) {
+      const res = await db.from("day_summaries").select("id, day, text").eq("user_id", userId).gte("day", sinceDay)
+        .order("day", { ascending: false }).limit(limit);
+      return must(res, "daySummaries") as DaySummary[];
+    },
+    async hasDaySummary(userId, day) {
+      const res = await db.from("day_summaries").select("id").eq("user_id", userId).eq("day", day).limit(1);
+      return (must(res, "hasDaySummary") as { id: number }[]).length > 0;
+    },
+    async saveDaySummary(userId, day, text) {
+      // on conflict (user_id, day) do nothing: a second tick in the same night does not overwrite
+      const { error } = await db.from("day_summaries")
+        .upsert({ user_id: userId, day, text }, { onConflict: "user_id,day", ignoreDuplicates: true });
+      if (error) throw new Error(`saveDaySummary: ${error.message}`);
+    },
+    async deleteDaySummary(userId, id) {
+      const res = await db.from("day_summaries").delete().eq("id", id).eq("user_id", userId).select("id");
+      return (must(res, "deleteDaySummary") as { id: number }[]).length === 1;
+    },
+    async summaryCandidates(sinceIso) {
+      const res = await db.from("profiles").select("id, timezone").eq("status", "active").gte("last_seen_at", sinceIso);
+      return must(res, "summaryCandidates") as { id: string; timezone: string }[];
+    },
+    async announceRecipients() {
+      const res = await db.from("profiles").select("id, telegram_id").eq("status", "active").eq("bot_blocked", false);
+      return (must(res, "announceRecipients") as { id: string; telegram_id: number | string }[])
+        .map((r) => ({ id: r.id, telegram_id: Number(r.telegram_id) }));
     },
     async insertMessage(m: NewMessage) {
       const res = await db.from("messages").insert(m).select("id").single();

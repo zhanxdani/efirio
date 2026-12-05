@@ -6,6 +6,7 @@ import { DEFAULT_ACCENT, readStoredAccent } from "../../../shared/lib/accent";
 import { NutritionForm } from "../../ration/forms";
 import { AccountSection } from "../../settings/AccountSection";
 import { ContentProfileForm } from "../../settings/ContentProfileForm";
+import { DaySummaries } from "../../settings/DaySummaries";
 import { MemoryFacts } from "../../settings/MemoryFacts";
 import { CompetitorsForm } from "../../research/ResearchScene";
 import { saveNutrition, useRation } from "../../ration/store";
@@ -77,6 +78,7 @@ export function SettingsScene() {
         <NutritionForm initial={nutrition} />
       </div>
       <MemoryFacts />
+      <DaySummaries />
       <AccountSection />
     </section>
   );

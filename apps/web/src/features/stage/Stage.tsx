@@ -9,13 +9,13 @@ import { stepsOf, useContent } from "../content/store";
 import type { VoiceStatus } from "../voice/session";
 import { SceneView } from "./scenes/SceneView";
 import { StageHeader, StoryBar } from "./StageHeader";
+import { StageSubtitle } from "./StageSubtitle";
 import { useStage } from "./store";
 import { VoiceWave, type WaveState } from "./VoiceWave";
 
 /** The 9:16 scene card: story bar, header, scene, subtitles and the wave (SPEC §11.1, §11.7). */
 export function Stage({ assistantName, userName = "", variant }: { assistantName: string; userName?: string; variant: "card" | "full" }) {
   const { t } = useTranslation();
-  const subtitle = useChat((s) => s.subtitle);
   const busy = useChat((s) => s.busy);
   const pause = useStage((s) => s.pause);
   const inFrame = useStage((s) => s.inFrame);
@@ -53,11 +53,7 @@ export function Stage({ assistantName, userName = "", variant }: { assistantName
         aria-label={t("chat.open")}
         tabIndex={phone ? 0 : -1}
       >
-        {subtitle ? (
-          <p className="subtitle" aria-live="polite"><span>{subtitle}</span></p>
-        ) : (
-          <p className="t-small text-s-ink-3">{t("chat.subtitle_empty")}</p>
-        )}
+        <StageSubtitle />
       </button>
 
       <div className="flex items-center gap-2 px-4 pb-4" style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>

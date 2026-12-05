@@ -18,7 +18,7 @@ export const T = {
   help:
     "Команды:\n/login — ссылка для входа\n/stop и /resume — уведомления\n/invite — позвать друга\n/logout_all — выйти на всех устройствах\n/delete — удалить аккаунт и все данные\n/help — эта подсказка\n\nВсё остальное — в приложении.",
   ownerHelp:
-    "Для основателя:\n/invite [заметка] — код на одного человека\n/invite_new [человек] [дней] [заметка] — код на несколько человек\n/requests — заявки в демо\n/users — кто внутри и сколько тратит\n/stats — расход за месяц\n/cap <доллары> — потолок расходов\n/limit <секунды> — голос в день на блогера\n/block <id> и /unblock <id> — закрыть и открыть доступ\n/pause_all и /resume_all — платные функции\n/research <id> — запустить разбор\n\n<id> — Telegram ID из /users или @username.",
+    "Для основателя:\n/invite [заметка] — код на одного человека\n/invite_new [человек] [дней] [заметка] — код на несколько человек\n/requests — заявки в демо\n/users — кто внутри и сколько тратит\n/stats — расход за месяц\n/cap <доллары> — потолок расходов\n/limit <секунды> — голос в день на блогера\n/block <id> и /unblock <id> — закрыть и открыть доступ\n/pause_all и /resume_all — платные функции\n/research <id> — запустить разбор\n/announce <текст> — сообщение всем блогерам (сначала покажу, как оно выглядит)\n\n<id> — Telegram ID из /users или @username.",
   stopped: "Уведомления выключены. Вернуть: /resume.",
   resumed: "Уведомления включены.",
   unknownCommand: "Не знаю такой команды. Подсказка: /help.",
@@ -41,6 +41,13 @@ export const T = {
   requestDecided: "Эта заявка уже решена.",
   requestUserInside: "Этот человек уже внутри.",
   ownerOnly: "Это может только основатель.",
+  announceUsage: "Напиши текст после команды: /announce Текст сообщения. До 3500 символов.",
+  announceAsk: (text: string) => `Разослать всем блогерам?\n\n${text}`,
+  announceYes: "Отправить всем",
+  announceNo: "Отмена",
+  announceDone: (sent: number, failed: number) => `Отправлено ${sent}, не доставлено ${failed}.`,
+  announceExpired: "Подтверждение устарело. Пришли /announce ещё раз.",
+  announceCancelled: "Рассылка отменена.",
   inviteCreated: (code: string, link: string, note: string | null, uses = 1, days = 7) =>
     `Новый код: ${code}\n${uses === 1 ? "Для одного человека" : `Для ${uses} человек`}, действует ${days} ${days % 10 === 1 && days % 100 !== 11 ? "день" : [2, 3, 4].includes(days % 10) && ![12, 13, 14].includes(days % 100) ? "дня" : "дней"}.${note ? `\nЗаметка: ${note}` : ""}\n\nСсылка: ${link}`,
   shareButton: "Переслать",

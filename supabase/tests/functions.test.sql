@@ -95,7 +95,17 @@ select is((select used_count from invites where code = 'OLDCODE2'), 0, 'invite: 
 set local role service_role;
 select is((select count(*)::int from generate_series(1, 12) g where rate_limit_hit('auth-start:9.9.9.9', 10, 60)), 10, 'rate limit: 10 hits pass, the rest do not');
 select is(rate_limit_hit('auth-start:8.8.8.8', 10, 60), true, 'rate limit: another key has its own window');
+-- windows longer than the hour of cleanup (night summaries: a day; cap notes: 40 days; /announce: 30 days)
+select is((select count(*)::int from generate_series(1, 5) g where rate_limit_hit('summary:u:2026-12-04', 3, 86400)), 3, 'a day window holds: 3 pass, the rest do not');
+select is((select count(*)::int from generate_series(1, 3) g where rate_limit_hit('cap:2026-12:50', 1, 3456000)), 1, 'a 40-day window holds: once');
+select is(rate_limit_hit('auth-start:7.7.7.7', 10, 60), true, 'a new key cleans up');
+select is((select hits from rate_limits where key = 'summary:u:2026-12-04'), 5, 'the day row survives the cleanup of another key');
 reset role;
+insert into rate_limits (key, window_start, hits, expires_at) values ('old', now() - interval '2 hours', 1, now() - interval '1 hour');
+set local role service_role;
+select is(rate_limit_hit('auth-start:6.6.6.6', 10, 60), true, 'another new key');
+reset role;
+select is((select count(*)::int from rate_limits where key = 'old'), 0, 'an expired row is cleaned up');
 
 select * from finish();
 rollback;

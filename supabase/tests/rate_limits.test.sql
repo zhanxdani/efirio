@@ -5,7 +5,7 @@ select no_plan();
 
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'a@t.local'), ('00000000-0000-0000-0000-00000000000b', 'b@t.local');
 insert into profiles (id, telegram_id) values ('00000000-0000-0000-0000-00000000000a', 1001), ('00000000-0000-0000-0000-00000000000b', 1002);
-insert into rate_limits (key, window_start, hits) values ('auth-start:1.1.1.1', now(), 1);
+insert into rate_limits (key, window_start, hits, expires_at) values ('auth-start:1.1.1.1', now(), 1, now() + interval '1 minute');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
 select throws_ok($$select * from rate_limits$$, '42501', null::text, 'user cannot read');

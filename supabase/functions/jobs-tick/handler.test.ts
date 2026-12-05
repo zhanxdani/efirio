@@ -204,3 +204,162 @@ Deno.test("the monthly cap (F-58): the owner hears at 50, 80 and 100 % once each
   assertEquals(tg.sent.length, 4);
   assert(tg.last().text.includes("половина потолка 60,00 $"), tg.last().text);
 });
+
+// --- night summaries (smarter Efi, F-54a) -----------------------------------------------------------------
+
+function countingLlm(result: Partial<import("../_shared/claude.ts").LlmResult> = {}) {
+  const calls: import("../_shared/claude.ts").LlmRequest[] = [];
+  const llm: import("../_shared/claude.ts").LlmClient = {
+    stream(req) {
+      calls.push(req);
+      return Promise.resolve({
+        content: [{ type: "text", text: "Блогер придумал сторис про утро." }], stopReason: "end_turn",
+        usage: { input_tokens: 900, output_tokens: 60 }, ...result,
+      } as import("../_shared/claude.ts").LlmResult);
+    },
+  };
+  return { llm, calls };
+}
+
+/** A blogger who talked yesterday (local), seen recently. */
+async function summarySetup(nowIso: string, opts: { timezone?: string; said?: [string, "user" | "assistant", string][]; llm?: ReturnType<typeof countingLlm> } = {}) {
+  const s = await setup(nowIso);
+  const c = opts.llm ?? countingLlm();
+  s.deps.llm = c.llm;
+  s.deps.model = "claude-haiku-5-5";
+  const p = (await s.store.getProfileById("u1"))!;
+  p.timezone = opts.timezone ?? "Asia/Bishkek";
+  for (const [at, role, text] of opts.said ?? [["2026-12-04T10:00:00Z", "user", "давай придумаем сторис про утро"], ["2026-12-04T10:00:05Z", "assistant", "Давай."]]) {
+    s.setNow(at);
+    await s.store.insertMessage({ user_id: "u1", role, text, via: "text" });
+  }
+  await s.store.patchProfile("u1", { last_seen_at: "2026-12-04T10:00:05Z" });
+  s.setNow(nowIso);
+  return { ...s, calls: c.calls };
+}
+
+// 21:30 UTC = 03:30 on 5 December in Bishkek: yesterday there is 4 December
+const BISHKEK_0330 = "2026-12-04T21:30:00Z";
+
+Deno.test("night summary: 03:30 local, yesterday's talk -> one call, the summary of the local day, usage as llm_live", async () => {
+  const { store, tick, calls } = await summarySetup(BISHKEK_0330);
+  const r = await (await tick()).json();
+  assertEquals(calls.length, 1);
+  assertEquals(r.summaries, 1);
+  assertEquals((await store.daySummaries("u1", "2026-11-01", 7)).map((d) => [d.day, d.text]), [["2026-12-04", "Блогер придумал сторис про утро."]]);
+  assertEquals(calls[0]!.model, "claude-haiku-5-5");
+  assert(JSON.stringify(calls[0]!.messages).includes("давай придумаем сторис"));
+  assertEquals(store.usage.filter((u) => u.kind === "llm_live" && u.user_id === "u1").length, 1);
+  await tick();
+  assertEquals(calls.length, 1, "the summary exists: no second call");
+});
+
+Deno.test("night summary: the day is the blogger's local one (New York)", async () => {
+  // 08:30 UTC = 03:30 in New York; 02:00 UTC on 5 December is 21:00 on 4 December there
+  const { store, tick, calls } = await summarySetup("2026-12-05T08:30:00Z", {
+    timezone: "America/New_York", said: [["2026-12-05T02:00:00Z", "user", "сняла ролик про ужин"]],
+  });
+  await tick();
+  assertEquals(calls.length, 1);
+  assertEquals((await store.daySummaries("u1", "2026-11-01", 7)).map((d) => d.day), ["2026-12-04"]);
+});
+
+Deno.test("night summary: nothing outside 03:00–05:00, with a summary already, or with only Efi's lines", async () => {
+  for (const at of ["2026-12-04T20:59:00Z", "2026-12-04T23:00:00Z"]) { // 02:59 and 05:00 local
+    const { tick, calls } = await summarySetup(at);
+    await tick();
+    assertEquals(calls.length, 0, at);
+  }
+  const done = await summarySetup(BISHKEK_0330);
+  await done.store.saveDaySummary("u1", "2026-12-04", "Уже есть.");
+  await done.tick();
+  assertEquals(done.calls.length, 0, "already summarized");
+  const efiOnly = await summarySetup(BISHKEK_0330, { said: [["2026-12-04T10:00:00Z", "assistant", "Сценарий «Утро» готов."]] });
+  await efiOnly.tick();
+  assertEquals(efiOnly.calls.length, 0, "only Efi spoke");
+  const before = await summarySetup(BISHKEK_0330, { said: [["2026-12-03T17:00:00Z", "user", "это было позавчера"]] });
+  await before.tick();
+  assertEquals(before.calls.length, 0, "nothing yesterday");
+});
+
+Deno.test("night summary: none when paid calls are paused or the cap is spent, none for a day of hard words", async () => {
+  const paused = await summarySetup(BISHKEK_0330);
+  paused.store.settings.paused = true;
+  await paused.tick();
+  assertEquals(paused.calls.length, 0, "paused");
+  const capped = await summarySetup(BISHKEK_0330);
+  capped.store.settings.monthly_cap_usd = 0;
+  await capped.tick();
+  assertEquals(capped.calls.length, 0, "cap");
+  const hard = await summarySetup(BISHKEK_0330, {
+    said: [["2026-12-04T10:00:00Z", "user", "давай темы"], ["2026-12-04T15:00:00Z", "user", "не хочу жить"]],
+  });
+  await hard.tick();
+  assertEquals(hard.calls.length, 0, "privacy over memory");
+  assertEquals(await hard.store.hasDaySummary("u1", "2026-12-04"), false);
+});
+
+Deno.test("night summary: at most 5 calls a tick; a refusal saves nothing but the spend, and is not retried endlessly", async () => {
+  const { store, tick, calls } = await summarySetup(BISHKEK_0330);
+  for (let i = 2; i <= 7; i++) {
+    const id = `u${i}`;
+    await store.createProfile({ id, telegram_id: 700 + i, tg_username: null, first_name: null, display_name: null, is_owner: false, invited_by: null, invite_code: null, locale: "ru" });
+    store.now = () => new Date("2026-12-04T11:00:00Z");
+    await store.insertMessage({ user_id: id, role: "user", text: "привет", via: "voice" });
+    await store.patchProfile(id, { last_seen_at: "2026-12-04T11:00:00Z" });
+  }
+  store.now = () => new Date(BISHKEK_0330);
+  await tick();
+  assertEquals(calls.length, 5);
+  await tick();
+  assertEquals(calls.length, 7, "the other two on the next tick");
+
+  const refused = await summarySetup(BISHKEK_0330, { llm: countingLlm({ stopReason: "refusal" }) });
+  await refused.tick();
+  assertEquals(refused.calls.length, 1);
+  assertEquals(await refused.store.hasDaySummary("u1", "2026-12-04"), false);
+  assertEquals(refused.store.usage.filter((u) => u.kind === "llm_live").length, 1);
+  for (let i = 0; i < 5; i++) await refused.tick();
+  assertEquals(refused.calls.length, 3, "three tries a night at most");
+});
+
+Deno.test("night summary: a summary the blogger forgot that night does not come back on the next tick", async () => {
+  const { store, tick, calls } = await summarySetup(BISHKEK_0330);
+  await tick();
+  assertEquals(calls.length, 1);
+  const [s] = await store.daySummaries("u1", "2026-11-01", 7);
+  assert(await store.deleteDaySummary("u1", s!.id), "forgotten in the settings or by voice");
+  for (let i = 0; i < 4; i++) await tick();
+  assertEquals(calls.length, 1, "no second summary of a forgotten day");
+  assertEquals(await store.hasDaySummary("u1", "2026-12-04"), false);
+});
+
+Deno.test("night summary: an answer naming weight, a diagnosis or hard words is not stored (the policy's promise); spend recorded", async () => {
+  for (const text of [
+    "Блогер весит 70 кг и хочет похудеть к лету.",
+    "Блогер рассказала про булимию и сняла сторис.",
+    "Блогер сказала, что не хочет жить.",
+    "Блогер переживала из-за веса.",
+  ]) {
+    const s = await summarySetup(BISHKEK_0330, { llm: countingLlm({ content: [{ type: "text", text }] }) });
+    await s.tick();
+    assertEquals(await s.store.hasDaySummary("u1", "2026-12-04"), false, text);
+    assertEquals(s.store.usage.filter((u) => u.kind === "llm_live").length, 1, text);
+  }
+  const fine = await summarySetup(BISHKEK_0330, { llm: countingLlm({ content: [{ type: "text", text: "Блогер весело сняла всю распаковку." }] }) });
+  await fine.tick();
+  assertEquals(await fine.store.hasDaySummary("u1", "2026-12-04"), true, "«весело», «всю» are not weight");
+});
+
+Deno.test("night summary: a store error in the summaries step does not stop the cleanup", async () => {
+  const { store, tick, deps } = await summarySetup(BISHKEK_0330);
+  let cleaned = false;
+  deps.cleanup = () => {
+    cleaned = true;
+    return Promise.resolve();
+  };
+  store.summaryCandidates = () => Promise.reject(new Error("relation day_summaries does not exist"));
+  const res = await tick();
+  assertEquals(res.status, 200);
+  assert(cleaned, "cleanup ran");
+});

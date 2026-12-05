@@ -60,12 +60,17 @@ export function createLiveLlm(opts: LiveLlmOptions = {}): LlmClient {
           ...(s.cache ? { cache_control: { type: "ephemeral" as const } } : {}),
         })),
         messages: toApiMessages(req.messages),
-        tools: req.tools.map((t) => ({
-          name: t.name,
-          description: t.description,
-          input_schema: t.input_schema,
-          eager_input_streaming: true,
-        })),
+        // A call without tools (the night summary) sends none.
+        ...(req.tools.length
+          ? {
+            tools: req.tools.map((t) => ({
+              name: t.name,
+              description: t.description,
+              input_schema: t.input_schema,
+              eager_input_streaming: true,
+            })),
+          }
+          : {}),
         // between_tools is newer than some SDK typings: the cast keeps the request shape the API documents.
         thinking: { type: thinking } as Anthropic.ThinkingConfigParam,
         output_config: { effort },

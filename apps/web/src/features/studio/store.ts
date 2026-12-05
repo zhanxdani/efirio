@@ -47,12 +47,15 @@ interface StudioState {
   takeStartedAt: number;
   stepMs: number[];
   result: TakeResult | null;
-  /** The last phrase mark handed out and the last one applied: late positions are dropped. */
+  /** The last phrase mark handed out and the last one applied: late positions are dropped, and so are positions of
+   *  phrases sent before a jump (a command, a key, a new take or script). */
   seq: number;
   lastSeq: number;
   check: CheckState;
-  /** The noise level measured in «Проверь кадр» (readLevel scale), for the speaking threshold. */
+  /** The noise level measured in «Проверь кадр» or at the start of the take (readLevel scale), for the threshold. */
   noise: number | null;
+  /** The levels heard so far while no noise is measured, and for how long. */
+  probe: { s: number; levels: number[] };
   /** The browser refused the microphone: the switch stays off. */
   micBlocked: boolean;
   openFor: (script: ScriptFull, now: number) => void;
@@ -73,10 +76,20 @@ interface StudioState {
   setNoise: (n: number) => void;
 }
 
-/** «Говорит»: the mic level over the noise with a margin (readLevel = min(1, rms × 6)). Tuned on the e2e phrase. */
+/** «Говорит»: the mic level over the noise with a margin (readLevel = min(1, rms × 6)). Tuned on the e2e phrase;
+ *  the ceiling keeps normal speech moving the text in a loud room. */
 export function speakThreshold(noise: number | null): number {
-  return noise === null ? 0.15 : Math.max(0.12, noise * 2);
+  return noise === null ? 0.15 : Math.min(0.35, Math.max(0.12, noise * 2));
 }
+
+/** The room's own level in what the microphone heard: its quiet tenth, so words said meanwhile do not raise it. */
+export function noiseFloor(levels: number[]): number {
+  const sorted = [...levels].sort((a, b) => a - b);
+  return sorted[Math.floor(0.1 * (sorted.length - 1))] ?? 0;
+}
+
+/** Without «Проверь кадр» the noise is measured over the first seconds the take hears (design §4). */
+export const NOISE_PROBE_S = 1.5;
 
 const EMPTY_WORDS: ScriptWords = { words: [], stepStarts: [], shows: [], labels: [] };
 const IDLE_CHECK: CheckState = { state: "idle", result: null };
@@ -96,6 +109,7 @@ const closed = {
   lastSeq: 0,
   check: IDLE_CHECK,
   noise: null,
+  probe: { s: 0, levels: [] as number[] },
   micBlocked: false,
 };
 
@@ -131,8 +145,8 @@ export const useStudio = create<StudioState>((set, get) => ({
   },
 
   startTake: (now) => {
-    const { w, settings } = get();
-    set(freshTake(w, settings.mult, now));
+    const { w, settings, seq } = get();
+    set({ ...freshTake(w, settings.mult, now), lastSeq: seq });
   },
 
   frame: (dt, level, now) => {
@@ -147,6 +161,11 @@ export const useStudio = create<StudioState>((set, get) => ({
     const k = currentStep(st.p, steps);
     stepMs[k] = (stepMs[k] ?? 0) + dt * 1000;
     set({ p, stepMs });
+    if (st.noise === null && st.settings.mic && level > 0) {
+      const probe = { s: st.probe.s + dt, levels: [...st.probe.levels, level] };
+      if (probe.s >= NOISE_PROBE_S) set({ noise: noiseFloor(probe.levels), probe: { s: 0, levels: [] } });
+      else set({ probe });
+    }
     if (isTakeOver(p, total)) get().finishTake(now);
   },
 
@@ -175,6 +194,7 @@ export const useStudio = create<StudioState>((set, get) => ({
       return;
     }
     if (st.phase !== "prompt") return;
+    set({ lastSeq: st.seq }); // a jump: what was said before it no longer places the text
     const steps = st.w.stepStarts;
     const total = st.w.words.length;
     switch (name) {
@@ -223,7 +243,7 @@ export const useStudio = create<StudioState>((set, get) => ({
   againTake: (now) => {
     const st = get();
     if (!st.script) return;
-    set({ take: st.take + 1, ...freshTake(st.w, st.settings.mult, now) });
+    set({ take: st.take + 1, ...freshTake(st.w, st.settings.mult, now), lastSeq: st.seq });
   },
 
   nextScript: async () => {
@@ -234,7 +254,7 @@ export const useStudio = create<StudioState>((set, get) => ({
     if (!full || !get().open) return;
     const w = scriptWords(full);
     useContent.getState().setScript(full);
-    set({ script: full, w, take: 1, seq: 0, lastSeq: 0, ...freshTake(w, get().settings.mult, Date.now()) });
+    set({ script: full, w, take: 1, lastSeq: get().seq, ...freshTake(w, get().settings.mult, Date.now()) });
   },
 
   setCheck: (check) => set({ check }),

@@ -12,7 +12,7 @@ vi.mock("../content/store", async (orig) => ({
 
 const { useContent } = await import("../content/store");
 const { DEFAULT_STUDIO_SETTINGS, loadStudioSettings } = await import("./settings");
-const { speakThreshold, useStudio } = await import("./store");
+const { noiseFloor, speakThreshold, useStudio } = await import("./store");
 
 const script = (id: number, status: ScriptFull["status"] = "ready"): ScriptFull => ({
   id, title: `Сценарий ${id}`, status, duration_sec: 30,
@@ -76,6 +76,34 @@ describe("studio store (laptop studio)", () => {
     expect(S().wordIndex()).toBe(16);
   });
 
+  it("a position sent before ←, «заново» or the next script does not move the text afterwards", async () => {
+    act(() => useContent.getState().setToday(today([card(1, "ready", 1), card(2, "ready", 2)], [])));
+    fetchScript.mockImplementation((id) => Promise.resolve(script(id)));
+    act(() => S().openFor(script(1), 0));
+    act(() => S().startTake(0));
+    act(() => S().applyPosition(19, S().phraseMark()));
+    // a flubbed line, then ←: the flubbed phrase's position comes back later and is dropped
+    const flubbed = S().phraseMark();
+    act(() => S().command("back", 1000));
+    const at = S().wordIndex();
+    act(() => S().applyPosition(27, flubbed));
+    expect(S().wordIndex()).toBe(at);
+    // «заново»: a late position of the old take
+    const old = S().phraseMark();
+    act(() => S().command("again", 2000));
+    act(() => S().applyPosition(16, old));
+    expect(S().wordIndex()).toBe(0);
+    // «Следующий»: a late position of the old script; a new phrase moves the text again
+    const before = S().phraseMark();
+    act(() => S().command("shot", 3000));
+    await act(() => S().nextScript());
+    expect(S().script?.id).toBe(2);
+    act(() => S().applyPosition(16, before));
+    expect(S().wordIndex()).toBe(0);
+    act(() => S().applyPosition(5, S().phraseMark()));
+    expect(S().wordIndex()).toBe(5);
+  });
+
   it("«снято» ends the take, marks the script shot; «заново» starts take 2 from the first word", () => {
     act(() => S().openFor(script(7), 0));
     act(() => S().startTake(1000));
@@ -117,6 +145,24 @@ describe("studio store (laptop studio)", () => {
     expect(speakThreshold(null)).toBe(0.15);
     expect(speakThreshold(0.02)).toBe(0.12);
     expect(speakThreshold(0.1)).toBe(0.2);
+  });
+
+  it("the threshold has a ceiling; the noise is the quiet part of what was heard, not its mean", () => {
+    expect(speakThreshold(0.3)).toBe(0.35); // loud room or talk during the check: normal speech still moves the text
+    // someone talked during the measurement: the pauses between words give the room's own level
+    expect(noiseFloor([0.02, 0.5, 0.6, 0.02, 0.55, 0.03, 0.5, 0.6, 0.02, 0.5])).toBe(0.02);
+    expect(noiseFloor([0.04])).toBe(0.04);
+  });
+
+  it("no noise measured (no frame check): the first 1.5 s of the take measure it", () => {
+    act(() => S().setSetting("camera", false));
+    act(() => S().openFor(script(1), 0));
+    expect(S().noise).toBeNull();
+    for (let i = 0; i < 10; i++) act(() => S().frame(0.1, 0.05, i * 100));
+    expect(S().noise).toBeNull(); // 1 s heard
+    for (let i = 10; i < 16; i++) act(() => S().frame(0.1, i % 2 ? 0.05 : 0.4, i * 100));
+    expect(S().noise).toBeCloseTo(0.05);
+    expect(speakThreshold(S().noise)).toBeCloseTo(0.12);
   });
 
   it("all words read and 2 s of silence: «Дубль снят»; the time of each step is counted", () => {

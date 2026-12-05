@@ -31,9 +31,11 @@ function StatusLine() {
   const blocked = useStudio((s) => s.micBlocked);
   const moving = useStudio((s) => !s.paused && s.p.quietS < HANGOVER_S);
   const limited = useVoice((s) => s.shootLimited);
+  const onBreak = useVoice((s) => s.onBreak);
   const text = paused ? t("studio.status_pause")
     : blocked ? t("studio.status_mic_blocked")
     : !mic ? t("studio.status_mic_off")
+    : onBreak ? t("studio.status_break")
     : limited ? t("studio.status_limit")
     : t("studio.status_listen");
   return (

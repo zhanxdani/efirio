@@ -24,6 +24,7 @@ vi.mock("../content/store", async (orig) => ({
 const { runTurn } = await import("./turn");
 const { useContent } = await import("../content/store");
 const { useChat } = await import("./store");
+const { useStage } = await import("../stage/store");
 
 const t = ((k: string) => k) as unknown as TFunction;
 const script: ScriptFull = {
@@ -84,6 +85,20 @@ describe("runTurn in shoot mode (laptop studio)", () => {
     const out = await runTurn({ audio, mode: "shoot", scriptId: 7 }, t);
     expect(out.shootLimit).toBe(true);
     expect(out.limit).toBe(false);
+  });
+
+  it("a background job finishing while shooting: the news and the data come, the shoot scene stays", async () => {
+    useStage.getState().setScene("shoot");
+    events = [
+      { type: "scene", data: { scene: "scripts", data: { scripts: { scripts: [], writing: 0 } } } },
+      { type: "say", data: { id: null, seq: 0, text: "Сценарии готовы." } },
+      done(100),
+    ];
+    await runTurn({ event: { event: "job_done", job_id: 3 } }, t);
+    expect(useStage.getState().scene).toBe("shoot");
+    expect(useContent.getState().scripts).toEqual({ scripts: [], writing: 0 });
+    expect(useContent.getState().script?.id).toBe(7);
+    expect(useChat.getState().bubbles.at(-1)?.text).toBe("Сценарии готовы.");
   });
 
   it("done in talk mode with no seconds left stays the voice limit", async () => {

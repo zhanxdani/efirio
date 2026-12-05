@@ -96,14 +96,17 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
               const r = readResearchScene(ev.data.data);
               if (r) useResearch.getState().set(r);
             }
+            // While shooting, the news of a background job (§7.5) brings its data and leaves the prompter in place.
+            const keep = !!req.event && useStage.getState().scene === "shoot";
             const content = readContentScene(ev.data.scene, ev.data.data);
             if (content) {
               const c = useContent.getState();
               if ("today" in content) c.setToday(content.today);
               if ("scripts" in content) c.setScripts(content.scripts);
-              if ("script" in content) c.setScript(content.script);
+              if ("script" in content && !keep) c.setScript(content.script);
               if ("locations" in content) c.setLocations(content.locations);
             }
+            if (keep) break;
             useStage.getState().setScene(ev.data.scene);
             useStage.getState().setChatOpen(false);
             // «посмотри на меня» (F-23): the camera scene means the camera.

@@ -20,6 +20,20 @@ Deno.test("alignPhrase: other speech, single words and an empty script do not mo
   assertEquals(alignPhrase([], "ставлю чайник", 0), null);
 });
 
+Deno.test("alignPhrase: short words scattered over the script are not reading; a command in such a phrase still works", () => {
+  // one- to three-letter words fit anywhere: «я», «не», «и», «вот» alone never move the text
+  assertEquals(alignPhrase(W, "я не", 3), null);
+  assertEquals(alignPhrase(W, "ну вот и я не знаю", 0), null);
+  assertEquals(alignPhrase(W, "и на и не", 20), null);
+  assertEquals(alignPhrase(W, "вот и я в шоке стоп", 0), null);
+  assertEquals(matchCommand("вот и я в шоке стоп"), "stop");
+  assertEquals(alignPhrase(W, "ой назад вот я и не", 20), null);
+  assertEquals(matchCommand("ой назад вот я и не"), "back");
+  // reading with a content word still follows
+  assertEquals(alignPhrase(W, "малыш ещё спит", 20), 27);
+  assertEquals(alignPhrase(W, "кофе и план", 27), 30);
+});
+
 Deno.test("alignPhrase: numbers in figures match numbers in words; the window is pos-30..pos+60", () => {
   const short = ["мое", "утро", "за", "30", "секунд"];
   assertEquals(alignPhrase(short, "моё утро за тридцать секунд", 0), 5);

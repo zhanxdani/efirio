@@ -38,16 +38,19 @@ interface VoiceState {
   walkie: boolean;
   /** The shoot voice limit (20 min a day) is used up: phrases stop going out until the shoot scene opens again. */
   shootLimited: boolean;
+  /** Lefiria is on a break (paused for everyone, the month's cap) while the studio is open: the same, and the studio
+   *  keeps the microphone so the text still follows the voice. */
+  onBreak: boolean;
 }
 
-export const useVoice = create<VoiceState>(() => ({ status: "off", walkie: false, shootLimited: false }));
+export const useVoice = create<VoiceState>(() => ({ status: "off", walkie: false, shootLimited: false, onBreak: false }));
 
 /** A quiet shoot phrase sends only its last seconds: enough to find it in the script or hear a command. */
 export const SHOOT_TAIL_SECONDS = 5;
 
 // A new visit to the shoot scene tries the voice again (the server says if the limit still holds).
 useStage.subscribe((s, prev) => {
-  if (s.scene === "shoot" && prev.scene !== "shoot") useVoice.setState({ shootLimited: false });
+  if (s.scene === "shoot" && prev.scene !== "shoot") useVoice.setState({ shootLimited: false, onBreak: false });
 });
 
 function shootLimitReached(): void {
@@ -145,7 +148,7 @@ export const session = new VoiceSession<LiveAudio>({
   // The shoot scene listens quietly: the phone prompter takes commands, the laptop studio also follows the words.
   isQuiet: () => useStage.getState().scene === "shoot",
   async sendQuiet(samples) {
-    if (useVoice.getState().shootLimited) return { limit: false, unauthorized: false };
+    if (useVoice.getState().shootLimited || useVoice.getState().onBreak) return { limit: false, unauthorized: false };
     const max = SHOOT_TAIL_SECONDS * SAMPLE_RATE;
     const tail = samples.length > max ? samples.subarray(samples.length - max) : samples;
     const studio = useStudio.getState();
@@ -165,7 +168,12 @@ export const session = new VoiceSession<LiveAudio>({
       : {};
     const out = await runTurn({ audio: encodeWav(tail), mode: "shoot", scriptId, ...follow }, i18n.t);
     if (out.shootLimit) shootLimitReached();
-    return { limit: false, unauthorized: out.unauthorized };
+    // A break: the phone prompter stops listening (its «Перерыв» shows); the studio stops sending and says why.
+    if (out.limit && useStudio.getState().open) {
+      useVoice.setState({ onBreak: true });
+      return { limit: false, unauthorized: out.unauthorized };
+    }
+    return { limit: out.limit, unauthorized: out.unauthorized };
   },
   onStatus: (status) => useVoice.setState({ status }),
   onMicError: (e) => {
@@ -188,9 +196,10 @@ export const session = new VoiceSession<LiveAudio>({
   clearTimer: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
 });
 
-export function setWalkie(on: boolean): void {
+/** Resolves once the session has taken it (a listening session pauses for the change). */
+export function setWalkie(on: boolean): Promise<void> {
   useVoice.setState({ walkie: on });
-  void session.setWalkie(on);
+  return session.setWalkie(on);
 }
 
 /** 0..1: the voice of the assistant while it speaks, the microphone otherwise (F-20). */

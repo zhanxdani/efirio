@@ -41,7 +41,7 @@ const fakeSession = {
   holdEnd: vi.fn(() => Promise.resolve()),
 };
 const setWalkie = vi.fn();
-const fakeVoice = create(() => ({ status: "off", walkie: false, shootLimited: false }));
+const fakeVoice = create(() => ({ status: "off", walkie: false, shootLimited: false, onBreak: false }));
 vi.mock("../voice/controller", () => ({
   session: fakeSession,
   setWalkie: (on: boolean) => setWalkie(on),
@@ -99,7 +99,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
   fakeSession.active = false;
-  fakeVoice.setState({ status: "off", shootLimited: false });
+  fakeVoice.setState({ status: "off", shootLimited: false, onBreak: false });
   useCamera.setState({ on: false, error: null, stream: null });
   Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: vi.fn(() => Promise.resolve({ release })) } });
   Object.defineProperty(document, "fullscreenElement", { configurable: true, value: null });
@@ -185,6 +185,9 @@ describe("laptop studio screen", () => {
     fireEvent.click(btn("Микрофон"));
     act(() => fakeVoice.setState({ shootLimited: true }));
     expect(screen.getByText("Голосовые команды на сегодня закончились — листай клавишами")).toBeTruthy();
+    act(() => fakeVoice.setState({ shootLimited: false, onBreak: true }));
+    expect(screen.getByText("Lefiria на перерыве — текст идёт за голосом, шаги листай клавишами")).toBeTruthy();
+    act(() => fakeVoice.setState({ onBreak: false }));
   });
 
   it("keys: arrows and the clicker's pages move steps, space pauses, up/down set the pace, Esc pauses", () => {

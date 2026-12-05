@@ -306,6 +306,19 @@ describe("voice session (SPEC §4.4)", () => {
       expect(room.closed).toBe(1);
     });
 
+    it("a limit answer (a pause for everyone, the month's cap) stops listening, as after a turn", async () => {
+      const room = new Room();
+      const { session } = makeSession(room, answer, {
+        on: true,
+        send: () => Promise.resolve({ limit: true, unauthorized: false }),
+      });
+      await session.press();
+      room.sound();
+      await settle(0);
+      expect(session.status).toBe("limit");
+      expect(room.closed).toBe(1);
+    });
+
     it("every phrase restarts the autopause clock (F-18)", async () => {
       const room = new Room();
       const { session } = makeSession(room, answer, {

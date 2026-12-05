@@ -90,10 +90,15 @@ function sameWord(a: string, b: string): boolean {
   return said !== null && NUMBERS[said.n]!.some((f) => f !== said.w && sameWord(f, said.w));
 }
 
+/** A word this long tells reading from talk: one- to three-letter words («я», «не», «и», «вот») fit anywhere. */
+const STRONG_LETTERS = 4;
+
 /**
  * Where the blogger is in the script after saying `heard`: the index of the word after the last matched one,
  * or null when the phrase is not reading (other speech, one word, nothing matched well enough).
  * `words` are the script's words already normalized; `pos` is the word the prompter is at now.
+ * A reading phrase is compact (its matches lie within ~1.5× its length: a few words skipped or misheard) and
+ * has at least one word of four letters or more; short words scattered over the script are talk, not reading.
  */
 export function alignPhrase(words: string[], heard: string, pos: number): number | null {
   const phrase = tokenize(heard).map(normalizeWord).filter(Boolean);
@@ -102,29 +107,36 @@ export function alignPhrase(words: string[], heard: string, pos: number): number
   const hi = Math.min(words.length, Math.max(0, pos) + ALIGN_AHEAD);
   const win = words.slice(lo, hi);
   const m = phrase.length;
-  const k = win.length;
-  // Longest common subsequence of the phrase and the window; best[j] = longest one whose last match is win[j-1].
-  const L: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(k + 1).fill(0));
-  const best = new Array<number>(k + 1).fill(0);
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= k; j++) {
-      if (sameWord(phrase[i - 1]!, win[j - 1]!)) {
-        L[i]![j] = L[i - 1]![j - 1]! + 1;
-        best[j] = Math.max(best[j]!, L[i]![j]!);
-      } else {
-        L[i]![j] = Math.max(L[i - 1]![j]!, L[i]![j - 1]!);
-      }
-    }
-  }
+  const span = Math.ceil(m * 1.5) + 2;
   let count = 0;
   let end = -1;
-  for (let j = 1; j <= k; j++) {
-    const c = best[j]!;
-    if (c === 0) continue;
-    const e = lo + j;
-    if (c > count || (c === count && better(e, end, pos))) {
-      count = c;
-      end = e;
+  for (let s = 0; s < win.length; s++) {
+    const part = win.slice(s, s + span);
+    const k = part.length;
+    // Longest common subsequence of the phrase and this part; [count, strong words] compared in that order.
+    const C: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(k + 1).fill(0));
+    const S: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(k + 1).fill(0));
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= k; j++) {
+        const up = [C[i - 1]![j]!, S[i - 1]![j]!];
+        const left = [C[i]![j - 1]!, S[i]![j - 1]!];
+        let [c, st] = up[0]! > left[0]! || (up[0] === left[0] && up[1]! >= left[1]!) ? up : left;
+        const a = phrase[i - 1]!;
+        const b = part[j - 1]!;
+        if (sameWord(a, b)) {
+          const mc = C[i - 1]![j - 1]! + 1;
+          const ms = S[i - 1]![j - 1]! + (Math.min(a.length, b.length) >= STRONG_LETTERS ? 1 : 0);
+          // a chain that ends on this word: a candidate end
+          const e = lo + s + j;
+          if (ms > 0 && (mc > count || (mc === count && better(e, end, pos)))) {
+            count = mc;
+            end = e;
+          }
+          if (mc > c! || (mc === c && ms > st!)) [c, st] = [mc, ms];
+        }
+        C[i]![j] = c!;
+        S[i]![j] = st!;
+      }
     }
   }
   if (count < Math.min(3, m) || count * 2 < m) return null;

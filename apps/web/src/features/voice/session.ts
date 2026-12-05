@@ -75,7 +75,7 @@ export interface SessionDeps<A> {
   onUnauthorized(): void;
   /** True while the phrase should go out quietly (the prompter is reading along). */
   isQuiet(): boolean;
-  /** A quiet phrase: no thinking, no speaking; only `unauthorized` in the answer changes the session. */
+  /** A quiet phrase: no thinking, no speaking; only `unauthorized` or `limit` in the answer changes the session. */
   sendQuiet(audio: Float32Array): Promise<TurnResult>;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(id: unknown): void;
@@ -181,9 +181,16 @@ export class VoiceSession<A> {
       this.armIdle();
       void this.deps.sendQuiet(audio).then(
         async (r) => {
-          if (!r.unauthorized || !this.active) return;
-          await this.stop();
-          this.deps.onUnauthorized();
+          if (!this.active) return;
+          if (r.unauthorized) {
+            await this.stop();
+            this.deps.onUnauthorized();
+          } else if (r.limit) {
+            // a pause for everyone or the month's cap: listening on would only send phrases the server refuses
+            this.clearIdle();
+            await this.release();
+            this.set("limit");
+          }
         },
         () => {}, // the quiet turn reports its own errors
       );

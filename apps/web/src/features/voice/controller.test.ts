@@ -89,6 +89,20 @@ describe("voice controller in the shoot scene", () => {
     expect(useVoice.getState().shootLimited).toBe(false);
   });
 
+  it("a break (paused for everyone, the month's cap): the phone prompter stops listening; the studio stops sending", async () => {
+    outcome = { ok: false, limit: true, unauthorized: false, shootLimit: false };
+    expect(await deps.sendQuiet(new Float32Array(16000))).toEqual({ limit: true, unauthorized: false });
+    // the studio keeps the microphone (the text follows the voice), says why, and sends nothing more
+    useStudio.getState().openFor(script, 0);
+    expect(await deps.sendQuiet(new Float32Array(16000))).toEqual({ limit: false, unauthorized: false });
+    expect(useVoice.getState().onBreak).toBe(true);
+    await deps.sendQuiet(new Float32Array(16000));
+    expect(requests.length).toBe(2);
+    useStage.getState().setScene("today");
+    useStage.getState().setScene("shoot");
+    expect(useVoice.getState().onBreak).toBe(false);
+  });
+
   it("an unauthorized quiet answer is passed back to the session", async () => {
     outcome = { ok: false, limit: false, unauthorized: true, shootLimit: false };
     expect(await deps.sendQuiet(new Float32Array(16000))).toEqual({ limit: false, unauthorized: true });

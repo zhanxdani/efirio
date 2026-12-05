@@ -17,14 +17,26 @@ import { TakeDoneView } from "./TakeDoneView";
 import { useStudioLoop } from "./useStudioLoop";
 
 // Microphone changes are queued, so a pause and a start never overlap; each one reads the wanted state when it runs.
+// While a queued change runs, the session's own status changes are the studio's doing, not an autopause.
 let micQueue: Promise<void> = Promise.resolve();
-function syncMic(): void {
+let changing = 0;
+function queueMic(job: () => Promise<unknown>): void {
   micQueue = micQueue.then(async () => {
+    changing++;
+    try {
+      await job();
+    } finally {
+      changing--;
+    }
+  }).catch(() => {});
+}
+function syncMic(): void {
+  queueMic(async () => {
     const s = useStudio.getState();
     const want = s.open && s.settings.mic && !s.paused;
     if (want && !session.active) await session.start();
     else if (!want && session.active) await session.pause();
-  }).catch(() => {});
+  });
 }
 
 /** Opens the studio for the shoot scene's script and gives everything back when it closes. */
@@ -36,7 +48,8 @@ function useStudioLifecycle(walkie: boolean): void {
     const script = useContent.getState().script;
     if (script) useStudio.getState().openFor(script, Date.now());
     // The prompter needs every phrase: no walkie-talkie in the studio (the profile's choice comes back on exit).
-    setWalkie(false);
+    // Queued: a listening session pauses for the change, and the start below must come after that pause.
+    queueMic(() => setWalkie(false));
     // With the camera on the studio opens on «Проверь кадр» and checks at once; no camera — straight to the prompter.
     if (useStudio.getState().settings.camera) {
       void startCamera().then((ok) => {
@@ -50,7 +63,8 @@ function useStudioLifecycle(walkie: boolean): void {
 
     const unStudio = useStudio.subscribe((s, prev) => {
       if (!s.open) return;
-      if (s.paused !== prev.paused || s.settings.mic !== prev.settings.mic) syncMic();
+      // A new take or screen also brings the microphone back if the session paused by itself meanwhile.
+      if (s.paused !== prev.paused || s.settings.mic !== prev.settings.mic || s.phase !== prev.phase || s.take !== prev.take) syncMic();
       if (s.settings.camera !== prev.settings.camera) {
         if (s.settings.camera) void startCamera();
         else stopCamera();
@@ -63,6 +77,7 @@ function useStudioLifecycle(walkie: boolean): void {
     });
     // The session paused by itself (60 s of silence, a hidden tab): the take pauses too, so space goes on.
     const unVoice = useVoice.subscribe((v, prev) => {
+      if (changing > 0) return;
       const s = useStudio.getState();
       if (v.status === "paused" && prev.status !== "paused" && s.open && s.phase === "prompt" && !s.paused && s.settings.mic && !s.micBlocked) {
         useStudio.setState({ paused: true });
@@ -93,7 +108,8 @@ function useStudioLifecycle(walkie: boolean): void {
       useStudio.getState().close();
       syncMic();
       stopCamera();
-      setWalkie(walkieRef.current);
+      const walkieBack = walkieRef.current;
+      queueMic(() => setWalkie(walkieBack));
       void lock?.release().catch(() => {});
       if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
     };

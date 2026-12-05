@@ -5,7 +5,7 @@ import { ApiError, frameCheckAction } from "../../shared/lib/api";
 import { supabase } from "../../shared/lib/supabase";
 import { captureFrame } from "../camera/camera";
 import { micLevel } from "../voice/controller";
-import { useStudio } from "./store";
+import { noiseFloor, useStudio } from "./store";
 
 /** «Тихо» below this microphone level. */
 export const QUIET_LEVEL = 0.06;
@@ -14,7 +14,7 @@ const NOISE_EVERY_MS = 100;
 /** A camera just turned on is still finding its exposure: the first check waits this long for the frame. */
 export const SETTLE_MS = 1000;
 
-/** The mean microphone level over NOISE_MS; null when the microphone gave nothing (off or not listening yet). */
+/** The room's level over NOISE_MS (noiseFloor); null when the microphone gave nothing (off or not listening yet). */
 function measureNoise(): Promise<number | null> {
   return new Promise((resolve) => {
     const heard: number[] = [];
@@ -24,7 +24,7 @@ function measureNoise(): Promise<number | null> {
       if (l > 0) heard.push(l);
       if (++n >= NOISE_MS / NOISE_EVERY_MS) {
         clearInterval(id);
-        resolve(heard.length ? heard.reduce((a, b) => a + b, 0) / heard.length : null);
+        resolve(heard.length ? noiseFloor(heard) : null);
       }
     }, NOISE_EVERY_MS);
   });

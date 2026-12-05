@@ -109,7 +109,7 @@ export function AppShell() {
   // Walkie-talkie mode is a profile setting (F-19).
   const walkie = profile.data?.walkie_mode ?? false;
   useEffect(() => {
-    if (!useStudio.getState().open) setWalkie(walkie); // the studio gives it back when it closes
+    if (!useStudio.getState().open) void setWalkie(walkie); // the studio gives it back when it closes
   }, [walkie]);
 
   // Leaving the account clears the conversation of the previous person and turns the microphone and camera off.

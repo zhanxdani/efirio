@@ -11,13 +11,13 @@ vi.mock("../camera/camera", async (orig) => {
   return { ...real, startCamera: () => startCamera(), stopCamera: vi.fn(), captureFrame: (o?: FrameOpts) => captureFrame(o) };
 });
 
-let level = 0.01;
+let level: number | (() => number) = 0.01;
 const fakeSession = { active: false, start: vi.fn(() => Promise.resolve(true)), pause: vi.fn(() => Promise.resolve()) };
 vi.mock("../voice/controller", () => ({
   session: fakeSession,
   setWalkie: vi.fn(),
-  micLevel: () => level,
-  useVoice: create(() => ({ status: "off", walkie: false, shootLimited: false })),
+  micLevel: () => (typeof level === "function" ? level() : level),
+  useVoice: create(() => ({ status: "off", walkie: false, shootLimited: false, onBreak: false })),
 }));
 
 const frameCheckAction = vi.fn((_f: Blob, _t: string | null): Promise<FrameCheck> => Promise.resolve(answer));
@@ -138,6 +138,16 @@ describe("«Проверь кадр»", () => {
     await wait(2100);
     expect(screen.getByText("Шумно — закрой окно или выключи технику")).toBeTruthy();
     expect(screen.getAllByTestId("check-row")[3]!.getAttribute("data-ok")).toBe("false");
+  });
+
+  it("talking during the check does not make the room «Шумно»: the noise is the quiet part between words", async () => {
+    let n = 0;
+    level = () => (n++ % 2 ? 0.6 : 0.02);
+    open(true);
+    await flush();
+    await wait(2100);
+    expect(useStudio.getState().noise).toBeCloseTo(0.02);
+    expect(screen.getAllByTestId("check-row")[3]!.getAttribute("data-ok")).toBe("true");
   });
 
   it("«Начать дубль» works while checking and after a failure; «Ещё раз» checks again; the hourly limit is explained", async () => {

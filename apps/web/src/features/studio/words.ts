@@ -54,7 +54,8 @@ export function tokenize(say: string): string[] {
 }
 
 export function scriptWords(s: { hook: string; beats: Beat[]; cta: string }): ScriptWords {
-  const steps = [{ label: "хук", text: s.hook }, ...s.beats, { label: "призыв", text: s.cta }];
+  // The hook and the call to action are said as written: never a «в кадре» line, whatever their words.
+  const steps = [{ label: "хук", text: s.hook, show: "" }, ...s.beats, { label: "призыв", text: s.cta, show: "" }];
   const words: string[] = [];
   const stepStarts: number[] = [];
   const shows: string[] = [];

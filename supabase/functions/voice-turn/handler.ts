@@ -7,7 +7,8 @@ import { corsHeaders, fail, preflight } from "../_shared/cors.ts";
 import type { ScriptWriter } from "../_shared/content.ts";
 import { contentLine, jobDoneLine, scriptsView, todayView } from "../_shared/content-service.ts";
 import type { ContentCtx } from "../_shared/content-service.ts";
-import { matchCommand } from "../_shared/shoot.ts";
+import { alignPhrase, matchCommand } from "../_shared/shoot.ts";
+import { normalizeWord, scriptWords } from "../_shared/script-words.ts";
 import type { Analyzer, Collector, UrlTranscriber } from "../_shared/research.ts";
 import type { Tg } from "../_shared/telegram.ts";
 import type { AssistantBlock, LlmClient, LlmMessage, ToolUseBlock, UserBlock } from "../_shared/claude.ts";
@@ -35,6 +36,8 @@ import type { TokenUsage } from "../_shared/usage.ts";
 import { isJpeg, parseWav } from "../_shared/wav.ts";
 
 export const MAX_TEXT = 500;
+/** The highest prompter word index accepted from the studio (a script has far fewer words). */
+export const MAX_POS = 10_000;
 export const MAX_TOOL_ROUNDS = 4;
 export const TURN_BUDGET_MS = 20_000;
 export const HISTORY_LIMIT = 20;
@@ -88,6 +91,8 @@ interface TurnInput {
   mode: "talk" | "shoot";
   /** The script in the teleprompter (mode=shoot): «снято» marks it shot. */
   scriptId: number | null;
+  /** The word the studio prompter is at (mode=shoot): the phrase is looked for around it (alignPhrase). */
+  pos: number | null;
   /** Tests only (SERVICES_MODE=mock): what the mock recognizer "hears". */
   testTranscript: string | null;
 }
@@ -121,6 +126,12 @@ const intOrNull = (v: unknown) => {
   return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : null;
 };
 
+/** A word index in the studio prompter: 0 is valid. */
+const posOrNull = (v: unknown) => {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+  return typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_POS ? n : null;
+};
+
 async function readInput(req: Request): Promise<TurnInput> {
   const rawHint = req.headers.get("x-mock-transcript");
   const testTranscript = rawHint === null ? null : decodeURIComponent(rawHint);
@@ -135,6 +146,7 @@ async function readInput(req: Request): Promise<TurnInput> {
       scene: typeof b.scene === "string" ? b.scene : null,
       mode: b.mode === "shoot" ? "shoot" : "talk",
       scriptId: intOrNull(b.script_id),
+      pos: posOrNull(b.pos),
       testTranscript,
     };
   }
@@ -150,6 +162,7 @@ async function readInput(req: Request): Promise<TurnInput> {
     scene: typeof scene === "string" ? scene : null,
     mode: form.get("mode") === "shoot" ? "shoot" : "talk",
     scriptId: intOrNull(form.get("script_id")),
+    pos: posOrNull(form.get("pos")),
     testTranscript,
   };
 }
@@ -232,6 +245,11 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     const limit = decideLimits(settings, spent, kind, used, deps.now());
     if (!limit.ok) return sendError(limit.code, limit.until ? { until: limit.until } : {});
 
+    // Studio: the script is read while the phrase is being recognized, to find the place the blogger reads.
+    const scriptP = shooting && input.scriptId && input.pos !== null
+      ? deps.store.getScript(userId, input.scriptId).catch(() => null)
+      : Promise.resolve(null);
+
     if (voice) {
       const audio = input.audio!;
       const wav = parseWav(audio)!;
@@ -259,9 +277,15 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
 
       text = heard.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
       if (input.mode === "shoot") {
-        // F-43: during shooting the assistant is silent; only the four commands are looked for. The words
+        // F-43: during shooting the assistant is silent. Reading first: a phrase of the script moves the
+        // studio prompter (only the word index goes back); otherwise the commands are looked for. The words
         // themselves belong to the video being shot, so they are neither sent back nor stored.
-        const command = matchCommand(text);
+        const script = await scriptP;
+        const word = script && input.pos !== null
+          ? alignPhrase(scriptWords(script).words.map(normalizeWord), text, input.pos)
+          : null;
+        const command = word === null ? matchCommand(text) : null;
+        if (word !== null) send("position", { word });
         if (command) send("command", { name: command });
         if (command === "shot" && input.scriptId) {
           await deps.store.updateScript(userId, input.scriptId, { status: "shot" }).catch(() => null);

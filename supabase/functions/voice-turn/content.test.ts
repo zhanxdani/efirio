@@ -183,6 +183,50 @@ Deno.test("over the shoot limit the studio stops with limit_shoot, a conversatio
   assert(!talk.some((e) => e.type === "error"));
 });
 
+async function studioScript(store: MemoryStore, beats = [
+  { label: "кадр 1", text: "Ставлю чайник и открываю шторы: свет — мой будильник." },
+  { label: "кадр 2", text: "Пять минут на растяжку, пока малыш ещё спит." },
+  { label: "кадр 3", text: "Кофе и план на день — три пункта, не больше." },
+]) {
+  const s = await store.insertScript("u1", {
+    topic_id: null, day: DAY, title: "Моё утро", hook: "Я встаю в шесть — и вот что я делаю первым делом.", beats,
+    cta: "Напиши в комментариях, во сколько встаёшь ты.", duration_sec: 30,
+  });
+  return s.id;
+}
+
+Deno.test("the studio follows the reading: a phrase of the script moves the text, its words are not kept", async () => {
+  const { deps, store } = await setup();
+  const sid = await studioScript(store);
+  const msgs = store.messages.length;
+  const res = await voice(deps, "ставлю чайник и открываю шторы", { mode: "shoot", script_id: String(sid), pos: "11" });
+  const body = await res.text();
+  const ev = parseSse(body);
+  assertEquals(ev.map((e) => e.type), ["position", "done"]);
+  assertEquals(ev[0]!.data.word, 16);
+  assert(!body.includes("чайник"), "the video's words are not sent back");
+  assertEquals(store.messages.length, msgs);
+});
+
+Deno.test("reading first, then a command: «дальше» inside the script is reading, alone it is a command", async () => {
+  const { deps, store } = await setup();
+  const sid = await studioScript(store, [
+    { label: "кадр 1", text: "А дальше я ставлю чайник." },
+    { label: "кадр 2", text: "Пять минут на растяжку." },
+    { label: "кадр 3", text: "Кофе и план на день." },
+  ]);
+  const run = async (heard: string, fields: Record<string, string>) =>
+    (await events(await voice(deps, heard, { mode: "shoot", script_id: String(sid), ...fields }))).map((e) => [e.type, e.data.name ?? e.data.word]);
+  assertEquals(await run("а дальше я ставлю чайник", { pos: "11" }), [["position", 16], ["done", undefined]]);
+  assertEquals(await run("дальше", { pos: "16" }), [["command", "next"], ["done", undefined]]);
+  assertEquals(await run("заново", { pos: "16" }), [["command", "again"], ["done", undefined]]);
+  // no pos: commands only, as before (this short phrase holds «дальше»)
+  assertEquals(await run("а дальше я ставлю чайник", {}), [["command", "next"], ["done", undefined]]);
+  const foreign = await studioScript(store); // a script of another blogger
+  store.scripts.find((x) => x.id === foreign)!.user_id = "u2";
+  assertEquals(await run("а дальше я ставлю чайник", { pos: "11", script_id: String(foreign) }), [["command", "next"], ["done", undefined]]); // no position
+});
+
 Deno.test("«начать съёмку» opens the teleprompter with the first script not yet shot", async () => {
   const { deps, store, settle } = await setup();
   await events(await text(deps, "Что у нас на сегодня?"));

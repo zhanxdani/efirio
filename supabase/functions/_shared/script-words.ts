@@ -25,7 +25,7 @@ export function splitBeat(b: { label: string; text: string; show?: string }): Sp
   if (typeof b.show === "string") return { show: b.show.trim(), say: b.text.trim() };
   const text = b.text.trim();
   const says = SAYS.exec(text);
-  if (says) return { show: says[1].trim(), say: says[2].trim() };
+  if (says) return { show: (says[1] ?? "").trim(), say: (says[2] ?? "").trim() };
   if (RETOLD.test(text)) return { show: text, say: "" };
   return { show: "", say: text };
 }

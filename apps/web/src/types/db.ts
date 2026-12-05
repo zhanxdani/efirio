@@ -150,7 +150,10 @@ export interface ScriptsView {
 
 export interface Beat {
   label: string;
+  /** The exact words said aloud; empty when the step is only an action. */
   text: string;
+  /** What to do or show in the frame; older scripts have none (see splitBeat). */
+  show?: string;
 }
 
 export interface ScriptFull {

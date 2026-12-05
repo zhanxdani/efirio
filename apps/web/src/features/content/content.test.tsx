@@ -4,7 +4,7 @@ import "../../i18n";
 import { readContentScene } from "../../types/db";
 import type { ScriptFull, TodayView } from "../../types/db";
 import { waveState } from "../stage/Stage";
-import { ScriptsScene, ShootScene, TodayScene, TopicMark } from "./ContentScenes";
+import { ScriptScene, ScriptsScene, ShootScene, TodayScene, TopicMark } from "./ContentScenes";
 import { stepsOf, useContent } from "./store";
 
 const script: ScriptFull = {
@@ -95,5 +95,40 @@ describe("content on the client (SPEC §4.7, §4.8)", () => {
     expect((screen.getByRole("button", { name: "Дальше" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Назад" }));
     expect(screen.getByTestId("shoot-step").textContent).toBe("Шаг 4 из 5 · итог");
+  });
+
+  describe("a step split into what is shown and what is said (laptop studio)", () => {
+    const split: ScriptFull = {
+      ...script,
+      beats: [
+        { label: "кадр 1", show: "Крупно чайник", text: "Ставлю чайник." },
+        { label: "нарезка", show: "Быстрая нарезка сборов", text: "" },
+        { label: "одежда", text: "Показываю вещи. Говорю: утром нет сил выбирать." },
+      ],
+    };
+
+    it("the script screen shows «В кадре: …» under the label and the spoken words", () => {
+      act(() => useContent.getState().setScript(split));
+      render(<ScriptScene />);
+      const shows = screen.getAllByTestId("beat-show").map((e) => e.textContent);
+      expect(shows).toEqual(["В кадре: Крупно чайник", "В кадре: Быстрая нарезка сборов", "В кадре: Показываю вещи."]);
+      expect(screen.getByText("Ставлю чайник.")).toBeTruthy();
+      expect(screen.getByText("утром нет сил выбирать.")).toBeTruthy();
+    });
+
+    it("the phone prompter shows the in-frame line above the words; a step without words shows what to do", () => {
+      act(() => useContent.getState().setScript(split));
+      render(<ShootScene />);
+      act(() => useContent.getState().goStep(1));
+      expect(screen.getByTestId("beat-show").textContent).toBe("В кадре: Крупно чайник");
+      expect(screen.getByTestId("prompter").textContent).toBe("Ставлю чайник.");
+      act(() => useContent.getState().goStep(1));
+      expect(screen.getByTestId("prompter").textContent).toBe("Быстрая нарезка сборов");
+      act(() => useContent.getState().goStep(1));
+      expect(screen.getByTestId("beat-show").textContent).toBe("В кадре: Показываю вещи.");
+      expect(screen.getByTestId("prompter").textContent).toBe("утром нет сил выбирать.");
+      act(() => useContent.getState().goStep(-3));
+      expect(screen.queryByTestId("beat-show")).toBeNull();
+    });
   });
 });

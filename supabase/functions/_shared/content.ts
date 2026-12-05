@@ -8,6 +8,7 @@ export const MIN_BEATS = 3;
 export const MAX_BEATS = 6;
 export const BRIEF_MAX = 300;
 export const INSTRUCTION_MAX = 300;
+export const SHOW_MAX = 200;
 
 export interface WriterProfile {
   niche: string | null;
@@ -47,9 +48,14 @@ const BEAT_SCHEMA = {
   type: "object",
   properties: {
     label: { type: "string", description: "Подпись шага, 1–3 слова: «кадр 1», «крупно», «итог»" },
-    text: { type: "string", description: "Что сказать или показать в этом шаге, одно-два предложения" },
+    show: { type: "string", description: "Что делать или показать в кадре, коротко; пусто, если только говоришь" },
+    text: {
+      type: "string",
+      description:
+        "Дословно, что блогер говорит вслух в этом шаге, от первого лица, одно-два предложения; без «говорю, что» и «объясняю, что»; пусто, если в шаге только действие",
+    },
   },
-  required: ["label", "text"],
+  required: ["label", "show", "text"],
   additionalProperties: false,
 };
 
@@ -105,8 +111,13 @@ export function validateScript(v: unknown): ScriptBody {
   const beats: Beat[] = o.beats.slice(0, MAX_BEATS).map((b, i) => {
     if (typeof b !== "object" || b === null) throw new WriterError(`beat ${i} must be an object`);
     const r = b as Record<string, unknown>;
-    if (typeof r.label !== "string" || typeof r.text !== "string" || !r.text.trim()) throw new WriterError(`beat ${i} is incomplete`);
-    return { label: clip(r.label || `шаг ${i + 1}`, 40), text: clip(r.text, 400) };
+    const show = typeof r.show === "string" ? clip(r.show, SHOW_MAX) : undefined;
+    if (typeof r.label !== "string" || typeof r.text !== "string" || (!r.text.trim() && !show)) {
+      throw new WriterError(`beat ${i} is incomplete`);
+    }
+    const beat: Beat = { label: clip(r.label || `шаг ${i + 1}`, 40), text: clip(r.text, 400) };
+    if (show !== undefined) beat.show = show;
+    return beat;
   });
   if (beats.length < MIN_BEATS) throw new WriterError(`a script needs at least ${MIN_BEATS} beats`);
   const d = typeof o.duration_sec === "number" && Number.isFinite(o.duration_sec) ? Math.round(o.duration_sec) : 30;
@@ -136,9 +147,10 @@ export function validateTopics(v: unknown): TopicDraft[] {
 
 export const WRITER_SYSTEM = `Ты сценарист коротких вертикальных роликов (Reels, Shorts) для блогеров из Кыргызстана и Казахстана. Пишешь по-русски, живо и просто, как говорят в кадре.
 
-Формат сценария: заголовок; хук — первая фраза, которая цепляет за две секунды; от трёх до шести шагов, у каждого короткая подпись и текст, который блогер говорит или показывает; призыв в конце; оценка длительности 20–45 секунд.
+Формат сценария: заголовок; хук — первая фраза, которая цепляет за две секунды; от трёх до шести шагов; у шага короткая подпись, что делать в кадре (show) и дословный текст, который блогер говорит вслух (text); призыв в конце; оценка длительности 20–45 секунд.
 
 Правила:
+- text — ровно те слова, которые блогер произнесёт: целиком, от первого лица, без пересказа («говорю, что…», «объясняю, что…»). Действия и что показать — только в show. Хук и призыв — тоже слова, которые произносят.
 - Сценарий оригинальный. Не копируй чужие тексты и названия, не выдумывай факты, цифры и отзывы.
 - Без стыда и оценок тела, без медицинских обещаний, без советов голодать или «чиститься».
 - Пиши под нишу и тон блога. Если ниша не указана, бери повседневную жизнь блогера.
@@ -175,9 +187,9 @@ function mockScript(title: string, hook: string): ScriptBody {
     title,
     hook,
     beats: [
-      { label: "кадр 1", text: "Покажи, с чего всё начинается, крупным планом." },
-      { label: "кадр 2", text: "Расскажи главное одной фразой, без вступлений." },
-      { label: "итог", text: "Покажи результат и улыбнись в камеру." },
+      { label: "кадр 1", show: "Крупно: с чего начинается утро", text: "Вот с чего начинается моё утро." },
+      { label: "кадр 2", show: "Смотришь в камеру", text: "Главное — не браться за всё сразу." },
+      { label: "итог", show: "Результат в кадре, улыбка", text: "И вот что получилось в итоге." },
     ],
     cta: "Сохрани, чтобы не потерять.",
     duration_sec: 30,

@@ -93,4 +93,14 @@ describe("voice controller in the shoot scene", () => {
     outcome = { ok: false, limit: false, unauthorized: true, shootLimit: false };
     expect(await deps.sendQuiet(new Float32Array(16000))).toEqual({ limit: false, unauthorized: true });
   });
+
+  it("no microphone in the studio: its mic switch goes off and the studio explains it, no toast", () => {
+    useStudio.getState().openFor(script, 0);
+    useStage.getState().showToast(null);
+    deps.onMicError(new DOMException("no", "NotAllowedError"));
+    expect(useStudio.getState().settings.mic).toBe(false);
+    expect(useStudio.getState().micBlocked).toBe(true);
+    expect(useStage.getState().toast).toBeNull();
+    useStudio.getState().setSetting("mic", true);
+  });
 });

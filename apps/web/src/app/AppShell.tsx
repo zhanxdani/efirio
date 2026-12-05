@@ -18,6 +18,8 @@ import { Sky } from "../shared/ui/Sky";
 import { useSkyPhase } from "../shared/lib/sky";
 import { stopCamera } from "../features/camera/camera";
 import { session, setWalkie } from "../features/voice/controller";
+import { StudioScreen } from "../features/studio/StudioScreen";
+import { useStudio } from "../features/studio/store";
 import { DESKTOP_QUERY, useMediaQuery } from "./useMediaQuery";
 
 function isTyping(el: EventTarget | null): boolean {
@@ -34,6 +36,10 @@ export function AppShell() {
   const { status } = useAuth();
   const chatOpen = useStage((s) => s.chatOpen);
   const setChatOpen = useStage((s) => s.setChatOpen);
+  const scene = useStage((s) => s.scene);
+  const hasScript = useContent((s) => s.script !== null);
+  // The laptop studio (design §1): the shoot scene with a script, full screen, on a laptop only.
+  const studio = desktop && scene === "shoot" && hasScript;
   useHistory();
   useRationSync();
   useContentSync();
@@ -43,6 +49,25 @@ export function AppShell() {
   useEffect(() => {
     const own = (e: KeyboardEvent) => !isTyping(e.target) && !(e.target instanceof HTMLButtonElement && e.code === "Space");
     const down = (e: KeyboardEvent) => {
+      // The laptop studio has its own keys (design §5); a clicker sends PageUp / PageDown.
+      if (useStudio.getState().open && !isTyping(e.target)) {
+        const st = useStudio.getState();
+        const act: Record<string, () => void> = {
+          ArrowRight: () => st.command("next", Date.now()),
+          PageDown: () => st.command("next", Date.now()),
+          ArrowLeft: () => st.command("back", Date.now()),
+          PageUp: () => st.command("back", Date.now()),
+          Space: () => st.togglePause(),
+          ArrowUp: () => st.nudge(1),
+          ArrowDown: () => st.nudge(-1),
+          Escape: () => st.command("stop", Date.now()),
+        };
+        const run = act[e.code];
+        if (!run) return;
+        if (e.code !== "Escape") e.preventDefault(); // Esc also leaves full screen: the browser keeps it
+        if (!e.repeat) run();
+        return;
+      }
       // Teleprompter by arrows (F-42).
       if ((e.code === "ArrowRight" || e.code === "ArrowLeft") && useStage.getState().scene === "shoot" && !isTyping(e.target)) {
         e.preventDefault();
@@ -60,6 +85,11 @@ export function AppShell() {
       else void session.press();
     };
     const up = (e: KeyboardEvent) => {
+      // In the studio space is the pause, even on a focused switch (a button would click on key up).
+      if (e.code === "Space" && useStudio.getState().open && !isTyping(e.target)) {
+        e.preventDefault();
+        return;
+      }
       if (e.code === "Space" && session.walkie && own(e)) void session.holdEnd();
     };
     // F-18: a hidden tab or a locked screen pauses at once.
@@ -78,7 +108,9 @@ export function AppShell() {
 
   // Walkie-talkie mode is a profile setting (F-19).
   const walkie = profile.data?.walkie_mode ?? false;
-  useEffect(() => setWalkie(walkie), [walkie]);
+  useEffect(() => {
+    if (!useStudio.getState().open) setWalkie(walkie); // the studio gives it back when it closes
+  }, [walkie]);
 
   // Leaving the account clears the conversation of the previous person and turns the microphone and camera off.
   useEffect(() => {
@@ -92,6 +124,15 @@ export function AppShell() {
   const name = profile.data?.assistant_name ?? "";
   const userName = profile.data?.display_name ?? profile.data?.first_name ?? "";
   const timezone = profile.data?.timezone ?? "Asia/Bishkek";
+
+  if (studio) {
+    return (
+      <div className={`relative h-full ${phase === "night" ? "night" : ""}`}>
+        <Sky phase={phase} wide />
+        <StudioScreen walkie={walkie} />
+      </div>
+    );
+  }
 
   if (desktop) {
     return (

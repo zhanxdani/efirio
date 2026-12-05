@@ -323,3 +323,123 @@ body {
 .sky-btn { background: var(--bg); color: var(--ink); }
 .sky-chip { background: rgba(255, 255, 255, 0.86); color: var(--ink); }
 .night .sky-btn, .night .sky-chip { background: rgba(255, 255, 255, 0.14); color: #ffffff; box-shadow: none; }
+
+/* ---------- laptop studio (design §2–§3, prototype screen «А») ---------- */
+.studio {
+  position: relative; z-index: 10; height: 100%; padding: 16px;
+  display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 16px;
+}
+.studio-top { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 8px; }
+.studio-title { flex: 1; min-width: 0; font-weight: 600; font-size: 15px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-left: 8px; }
+.studio-toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none;
+  height: 36px; padding: 0 14px; border-radius: 999px; border: 0;
+  background: rgba(255, 255, 255, 0.72); color: var(--ink-2); font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.studio-toggle:hover:not(:disabled) { background: #fff; }
+.studio-toggle[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.studio-toggle:disabled { opacity: 0.5; cursor: not-allowed; }
+.studio-icon {
+  display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; border: 0;
+  background: rgba(255, 255, 255, 0.72); color: var(--ink);
+}
+.studio-icon:hover { background: #fff; }
+@media (max-width: 1279px) {
+  .studio-logo { display: none; }
+  .studio-top { gap: 4px; padding: 2px 0; }
+  .studio-title { font-size: 14px; margin-left: 4px; }
+  .studio-toggle { padding: 0 10px; font-size: 13px; }
+}
+
+.studio-body { display: grid; gap: 16px; min-height: 0; }
+.phone-right .studio-body { grid-template-columns: min(430px, 30vw) minmax(0, 1fr); }
+.phone-left .studio-body { grid-template-columns: minmax(0, 1fr) min(430px, 30vw); }
+.studio-main { min-width: 0; min-height: 0; display: flex; }
+
+/* the prompter: the dark stage card, the text in one flow, the current word on the line at 38 % */
+.studio-card {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  background: var(--stage); color: var(--s-ink); border-radius: 32px; padding: 28px 48px 22px 34px;
+  box-shadow: 0 30px 60px -30px rgba(28, 21, 48, 0.7);
+}
+.studio-card-center { align-items: center; justify-content: center; gap: 20px; text-align: center; }
+.studio-segs { display: flex; gap: 6px; margin-left: 34px; }
+.studio-segs i { flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); }
+.studio-segs i[data-state="done"] { background: #fff; }
+.studio-segs i[data-state="current"] { background: var(--accent); }
+.studio-meta { display: flex; align-items: center; gap: 14px; margin: 18px 0 6px 34px; }
+.studio-name { flex: 1; min-width: 0; font-weight: 600; font-size: 16px; color: var(--s-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studio-timer { font-size: 20px; font-weight: 600; color: var(--s-ink-2); }
+.studio-prompt {
+  position: relative; flex: 1; min-height: 0; margin: 6px 0; overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent 0, #000 18%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(transparent 0, #000 18%, #000 72%, transparent 100%);
+}
+.studio-flow { position: absolute; left: 34px; right: 0; top: 0; transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); will-change: transform; }
+.studio-readline {
+  position: absolute; left: 4px; top: 38%; width: 14px; height: 14px; z-index: 2;
+  transform: translateY(-50%) rotate(45deg); background: var(--accent); border-radius: 3px;
+}
+.studio-lbl { font-size: 13px; line-height: 1.4; letter-spacing: 0.12em; font-weight: 600; color: var(--s-mute); margin: 0 0 0.5em; }
+.studio-show { font-size: 15px; line-height: 1.4; color: var(--s-ink-3); margin: 0 0 0.5em; }
+.studio-show.held { font-size: clamp(26px, 2.6vw, 44px); line-height: 1.25; font-weight: 600; color: #fff; }
+.studio-words { font-weight: 600; font-size: clamp(34px, 3.6vw, 64px); line-height: 1.28; letter-spacing: -0.01em; color: rgba(255, 255, 255, 0.34); margin: 0 0 0.55em; }
+.studio-words [data-w] { transition: color 0.15s; }
+.studio-words .read { color: #fff; }
+.studio-words .current {
+  color: #fff; text-decoration: underline; text-decoration-color: var(--accent);
+  text-decoration-thickness: 4px; text-underline-offset: 8px;
+}
+.studio-foot { display: flex; align-items: center; gap: 14px; margin-left: 34px; padding-top: 12px; border-top: 1px solid var(--stage-line); min-width: 0; }
+.studio-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--s-mute); flex: none; }
+.studio-dot.on { background: var(--s-ok); }
+.studio-status { font-size: 15px; font-weight: 600; color: var(--s-ink-2); }
+.studio-hint { font-size: 13px; color: var(--s-ink-3); white-space: nowrap; }
+.studio-keys { margin-left: auto; }
+@media (max-width: 1279px) { .studio-foot .studio-hint:not(.studio-keys) { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .studio-flow, .studio-words [data-w] { transition: none; }
+}
+
+/* the mirror: a phone-shaped frame, the camera mirrored and cut to 9:16 */
+.studio-side { container-type: size; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+.studio-phone {
+  position: relative; flex: none; overflow: hidden; aspect-ratio: 9 / 16;
+  height: min(740px, calc(100cqh - 76px), calc((100cqw - 4px) * 16 / 9));
+  border-radius: 44px; background: #000; border: 9px solid #141417;
+  box-shadow: 0 0 0 1.5px #2b2b31, 0 34px 70px -30px rgba(28, 21, 48, 0.75);
+}
+.studio-phone video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.studio-notch { position: absolute; left: 50%; top: 9px; transform: translateX(-50%); width: 92px; height: 26px; border-radius: 14px; background: #000; z-index: 5; }
+.studio-phone-top { position: absolute; left: 14px; right: 14px; top: 44px; z-index: 6; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+.studio-chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: rgba(0, 0, 0, 0.5); color: #fff; white-space: nowrap; }
+.studio-chip-acc { background: var(--accent); color: var(--on-accent); }
+@container (max-width: 330px) {
+  .studio-chip { height: 24px; padding: 0 9px; font-size: 12px; }
+  .studio-phone-top { left: 10px; right: 10px; }
+  .studio-zones-tag { right: 52px; font-size: 11px; }
+}
+.studio-phone-off {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  padding: 24px; text-align: center; color: var(--s-ink-2); font-size: 15px; font-weight: 600; background: var(--stage-2);
+}
+.studio-cap { font-size: 13px; line-height: 1.45; color: var(--ink-2); text-align: center; max-width: 330px; margin: 0; }
+
+/* Reels zones over the mirror (sizes as in the prototype) */
+.studio-zones { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.studio-zones-side { position: absolute; right: 10px; bottom: 150px; display: flex; flex-direction: column; gap: 16px; align-items: center; }
+.studio-zones-side span { width: 34px; height: 34px; border-radius: 50%; background: rgba(255, 255, 255, 0.88); display: grid; place-items: center; }
+.studio-zones-side svg { width: 18px; height: 18px; }
+.studio-zones-bottom {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 24%; padding: 0 64px 22px 16px;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 8px;
+  background: repeating-linear-gradient(135deg, rgba(255, 61, 139, 0.16) 0 10px, rgba(255, 61, 139, 0.04) 10px 20px), linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+}
+.studio-zones-bottom i { display: block; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.75); }
+.studio-zones-tag { position: absolute; left: 16px; bottom: calc(24% + 10px); font-size: 12px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, 0.55); padding: 4px 9px; border-radius: 999px; }
+
+/* the face light: the screen's edge as a soft warm light, over everything, never in the way */
+.studio-glow::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 50;
+  box-shadow: inset 0 0 0 16px #fff8ef, inset 0 0 40px 18px rgba(255, 246, 232, 0.75);
+}

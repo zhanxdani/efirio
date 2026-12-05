@@ -169,6 +169,13 @@ export const session = new VoiceSession<LiveAudio>({
   },
   onStatus: (status) => useVoice.setState({ status }),
   onMicError: (e) => {
+    // The studio says it in its status line and goes on as a classic prompter (the text moves by itself).
+    const studio = useStudio.getState();
+    if (studio.open) {
+      studio.setSetting("mic", false);
+      useStudio.setState({ micBlocked: true });
+      return;
+    }
     const denied = e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError");
     useStage.getState().showToast(i18n.t(denied ? "voice.mic_denied" : "voice.mic_unavailable"));
   },

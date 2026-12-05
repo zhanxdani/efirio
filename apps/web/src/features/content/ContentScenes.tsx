@@ -207,7 +207,8 @@ export function ScriptScene() {
         {stepsOf(s).map((b, i) => (
           <li key={i} className="py-[14px] border-b border-stage-line">
             <span className="block t-small text-s-ink-3">{b.label}</span>
-            <span className="t-body">{b.text}</span>
+            {b.show && <span className="block t-small text-s-ink-3" data-testid="beat-show">{t("content.in_frame", { show: b.show })}</span>}
+            {b.text && <span className="t-body">{b.text}</span>}
           </li>
         ))}
       </ol>
@@ -265,7 +266,8 @@ export function ShootScene() {
         <span className="t-small text-s-ink-2" data-testid="shoot-step">{t("content.step", { n: step + 1, total: steps.length, label: cur.label })}</span>
         <span className="tnum text-[17px] leading-6 font-medium text-s-ink-2" aria-label={t("content.timer")}>{mmss(Math.max(0, Math.floor((now - stepAt) / 1000)))}</span>
       </div>
-      <p className="prompter mt-5 mb-2 min-h-[210px]" aria-live="polite" data-testid="prompter">{cur.text}</p>
+      {cur.show && cur.text && <p className="t-small text-s-ink-3 mt-5" data-testid="beat-show">{t("content.in_frame", { show: cur.show })}</p>}
+      <p className={`prompter ${cur.show && cur.text ? "mt-2" : "mt-5"} mb-2 min-h-[210px]`} aria-live="polite" data-testid="prompter">{cur.text || cur.show}</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={() => goStep(-1)} disabled={step === 0}>{t("content.back")}</Button>
         <Button onClick={() => goStep(1)} disabled={step === steps.length - 1}>{t("content.next")}</Button>

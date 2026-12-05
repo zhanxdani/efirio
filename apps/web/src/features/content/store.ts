@@ -6,15 +6,21 @@ import { appAction, saveLocationAction } from "../../shared/lib/api";
 import { supabase } from "../../shared/lib/supabase";
 import type { JobLite, LocationCard, ScriptCard, ScriptFull, ScriptsView, TodayView, TopicView } from "../../types/db";
 import { localDay } from "../ration/store";
+import { splitBeat } from "../studio/words";
 
-/** The teleprompter steps (F-42): the hook, every beat, the call to action. */
+/** The teleprompter steps (F-42): the hook, every beat, the call to action. `text` is the words said aloud. */
 export interface Step {
   label: string;
+  show: string;
   text: string;
 }
 
 export function stepsOf(s: ScriptFull): Step[] {
-  return [{ label: "хук", text: s.hook }, ...s.beats, { label: "призыв", text: s.cta }];
+  const beats = s.beats.map((b) => {
+    const { show, say } = splitBeat(b);
+    return { label: b.label, show, text: say };
+  });
+  return [{ label: "хук", show: "", text: s.hook }, ...beats, { label: "призыв", show: "", text: s.cta }];
 }
 
 interface ContentState {

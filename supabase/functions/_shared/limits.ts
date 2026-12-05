@@ -3,9 +3,10 @@
 import type { Store } from "./store.ts";
 import type { Profile, Settings } from "./types.ts";
 
-export type LimitCode = "paused" | "cap_reached" | "limit_voice" | "limit_text";
-/** "paid": only the pause and the monthly cap (a call already allowed by the user's own limit, e.g. tts). */
-export type LimitKind = "text" | "voice" | "paid";
+export type LimitCode = "paused" | "cap_reached" | "limit_voice" | "limit_text" | "limit_shoot";
+/** "paid": only the pause and the monthly cap (a call already allowed by the user's own limit, e.g. tts).
+ *  "shoot": reading aloud in the laptop studio, its own daily seconds. */
+export type LimitKind = "text" | "voice" | "paid" | "shoot";
 
 export type LimitCheck = { ok: true } | { ok: false; code: LimitCode; until?: string };
 
@@ -27,6 +28,8 @@ export async function checkLimits(
     store.monthSpendUsd(),
     kind === "voice"
       ? store.voiceSecondsToday(profile.id)
+      : kind === "shoot"
+      ? store.shootSecondsToday(profile.id)
       : kind === "text"
       ? store.textMessagesToday(profile.id, profile.timezone)
       : Promise.resolve(0),
@@ -42,6 +45,7 @@ export function decideLimits(settings: Settings, spent: number, kind: LimitKind,
   }
   if (kind === "voice" && used >= settings.daily_voice_seconds) return { ok: false, code: "limit_voice" };
   if (kind === "text" && used >= settings.daily_text_messages) return { ok: false, code: "limit_text" };
+  if (kind === "shoot" && used >= settings.daily_shoot_seconds) return { ok: false, code: "limit_shoot" };
   return { ok: true };
 }
 
@@ -50,4 +54,10 @@ export async function voiceSecondsLeft(store: Store, userId: string): Promise<nu
   const settings = await store.getSettings();
   const used = await store.voiceSecondsToday(userId);
   return Math.max(0, Math.round(settings.daily_voice_seconds - used));
+}
+
+/** Seconds of studio reading left today (0 when over), for the `done` event in the studio. */
+export async function shootSecondsLeft(store: Store, userId: string): Promise<number> {
+  const [settings, used] = await Promise.all([store.getSettings(), store.shootSecondsToday(userId)]);
+  return Math.max(0, Math.round(settings.daily_shoot_seconds - used));
 }

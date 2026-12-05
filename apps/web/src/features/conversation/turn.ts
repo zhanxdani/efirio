@@ -1,7 +1,7 @@
 // One turn, typed or spoken (SPEC §7.1, §9.3): sends it to voice-turn and plays the answer events into the chat,
 // the stage and the camera. Voice sentences go to the speech player; the subtitle then follows the voice.
 import type { TFunction } from "i18next";
-import { ApiError, voiceTurn } from "../../shared/lib/api";
+import { ApiError, voiceTurn, type ShootCommand } from "../../shared/lib/api";
 import { supabase } from "../../shared/lib/supabase";
 import { isScene, readContentScene, readRationScene, readResearchScene } from "../../types/db";
 import { useResearch } from "../research/store";
@@ -21,6 +21,11 @@ export interface TurnRequest {
   /** The teleprompter is open: only commands are recognized, the model is not called (F-43). */
   mode?: "talk" | "shoot";
   scriptId?: number | null;
+  /** Laptop studio: the word the prompter shows; a `position` answer goes to onPosition. */
+  pos?: number | null;
+  onPosition?: (word: number) => void;
+  /** Laptop studio: takes a teleprompter command; true means it was handled and the phone prompter stays. */
+  onCommand?: (name: ShootCommand) => boolean;
   signal?: AbortSignal;
   /** Spoken answers: every `say` goes here. Return true when the player will show the subtitle itself. */
   onSay?: (say: Say) => boolean;
@@ -32,6 +37,8 @@ export interface TurnOutcome {
   limit: boolean;
   /** The session must end (signed out). */
   unauthorized: boolean;
+  /** The shoot voice limit is used up (20 min a day): prompter commands go on by keys. */
+  shootLimit: boolean;
 }
 
 const SILENT_ERRORS = new Set(["empty", "not_ready"]);
@@ -39,8 +46,9 @@ const SILENT_ERRORS = new Set(["empty", "not_ready"]);
 export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutcome> {
   const chat = useChat.getState();
   const stage = useStage.getState();
-  const out: TurnOutcome = { ok: false, limit: false, unauthorized: false };
+  const out: TurnOutcome = { ok: false, limit: false, unauthorized: false, shootLimit: false };
   const voice = !!req.audio;
+  const shoot = req.mode === "shoot";
   if (!voice && !req.event) chat.addUser(req.text ?? "");
   chat.setBusy(true);
   useCamera.getState().setTag(null);
@@ -54,20 +62,26 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
 
     for await (const ev of voiceTurn({
       text: req.text, audio: req.audio, frame: req.frame, event: req.event, mode: req.mode, scriptId: req.scriptId,
-      scene: stage.scene, token, signal: req.signal,
+      pos: req.pos, scene: stage.scene, token, signal: req.signal,
     })) {
       switch (ev.type) {
         case "command": {
-          // Teleprompter by voice (F-42): «дальше», «назад», «снято», «стоп».
+          // The laptop studio runs its own prompter.
+          if (req.onCommand?.(ev.data.name)) break;
+          // Teleprompter by voice (F-42): «дальше», «назад», «заново», «снято», «стоп».
           const c = useContent.getState();
           if (ev.data.name === "next") c.goStep(1);
           else if (ev.data.name === "back") c.goStep(-1);
+          else if (ev.data.name === "again") c.goStep(-c.step);
           else if (ev.data.name === "shot" && c.script) {
             c.setScript({ ...c.script, status: "shot" });
             void markShot(c.script.id).catch(() => {});
           } else if (ev.data.name === "stop") useStage.getState().setScene("today");
           break;
         }
+        case "position":
+          req.onPosition?.(ev.data.word);
+          break;
         case "transcript":
           if (ev.data.text.trim().length >= 2) useChat.getState().addUser(ev.data.text);
           break;
@@ -82,14 +96,17 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
               const r = readResearchScene(ev.data.data);
               if (r) useResearch.getState().set(r);
             }
+            // While shooting, the news of a background job (§7.5) brings its data and leaves the prompter in place.
+            const keep = !!req.event && useStage.getState().scene === "shoot";
             const content = readContentScene(ev.data.scene, ev.data.data);
             if (content) {
               const c = useContent.getState();
               if ("today" in content) c.setToday(content.today);
               if ("scripts" in content) c.setScripts(content.scripts);
-              if ("script" in content) c.setScript(content.script);
+              if ("script" in content && !keep) c.setScript(content.script);
               if ("locations" in content) c.setLocations(content.locations);
             }
+            if (keep) break;
             useStage.getState().setScene(ev.data.scene);
             useStage.getState().setChatOpen(false);
             // «посмотри на меня» (F-23): the camera scene means the camera.
@@ -115,6 +132,9 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
             useStage.getState().setPause(ev.data.code === "paused" ? { kind: "paused" } : { kind: "cap", until: ev.data.until ?? null });
             useStage.getState().setChatOpen(false);
             out.limit = true;
+          } else if (ev.data.code === "limit_shoot") {
+            // Not a conversation error: the studio says so once and the keys keep working.
+            out.shootLimit = true;
           } else if (ev.data.code === "limit_voice") {
             out.limit = true;
             useChat.getState().addError(t("chat.error.limit_voice"));
@@ -129,7 +149,10 @@ export async function runTurn(req: TurnRequest, t: TFunction): Promise<TurnOutco
           out.ok = true;
           // A turn went through: whatever break was shown is over (cap raised, /resume_all).
           if (useStage.getState().pause) useStage.getState().setPause(null);
-          if (voice && ev.data.voice_seconds_left <= 0) out.limit = true;
+          if (voice && ev.data.voice_seconds_left <= 0) {
+            if (shoot) out.shootLimit = true;
+            else out.limit = true;
+          }
           break;
         default:
           break;

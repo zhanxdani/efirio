@@ -2,6 +2,9 @@
 import { createMockWriter } from "./content.ts";
 import type { ScriptWriter } from "./content.ts";
 import { createLiveWriter } from "./content-live.ts";
+import { createMockFrameChecker } from "./frame-check.ts";
+import type { FrameChecker } from "./frame-check.ts";
+import { createLiveFrameChecker } from "./frame-check-live.ts";
 import { envOpt, servicesMode } from "./env.ts";
 import { liveTg, mockTg } from "./telegram.ts";
 import type { Tg } from "./telegram.ts";
@@ -23,6 +26,11 @@ export function runInBackground(p: Promise<unknown>): void {
 
 export function runtimeWriter(): ScriptWriter {
   return servicesMode() === "mock" ? createMockWriter() : createLiveWriter();
+}
+
+/** «Проверь кадр» in the studio: the fixed answer in mock mode, Haiku live. */
+export function runtimeFrameChecker(): FrameChecker {
+  return servicesMode() === "mock" ? createMockFrameChecker() : createLiveFrameChecker();
 }
 
 /** The bot token is read lazily: a function without BOT_TOKEN still answers, sending fails with an error. */

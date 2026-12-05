@@ -111,6 +111,8 @@ export interface Voice {
 export interface Settings {
   monthly_cap_usd: number;
   daily_voice_seconds: number;
+  /** Reading aloud in the laptop studio, its own daily limit (migration 0018). */
+  daily_shoot_seconds: number;
   daily_text_messages: number;
   daily_script_jobs: number;
   paused: boolean;
@@ -260,7 +262,10 @@ export interface NewTopic {
 
 export interface Beat {
   label: string;
+  /** The exact words said aloud in this step; empty when the step is only an action. */
   text: string;
+  /** What to do or show in the frame (laptop studio). Older scripts have no `show`: see splitBeat. */
+  show?: string;
 }
 
 /** What a writer produces (F-35): title, hook, 3–6 beats, call to action, duration. */

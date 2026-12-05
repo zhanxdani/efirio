@@ -3,12 +3,13 @@ import { fail } from "../_shared/cors.ts";
 import { supabaseAuth } from "../_shared/auth-live.ts";
 import { adminClient, userIdFromRequest } from "../_shared/db.ts";
 import { supabaseStore } from "../_shared/store-supabase.ts";
-import { runInBackground, runtimeResearch, runtimeTg, runtimeWriter } from "../_shared/runtime.ts";
+import { runInBackground, runtimeFrameChecker, runtimeResearch, runtimeTg, runtimeWriter } from "../_shared/runtime.ts";
 import { handleAppActions } from "./handler.ts";
 
 const writer = runtimeWriter();
 const tg = runtimeTg();
 const research = runtimeResearch();
+const frameChecker = runtimeFrameChecker();
 
 Deno.serve(async (req) => {
   try {
@@ -21,6 +22,7 @@ Deno.serve(async (req) => {
       background: runInBackground,
       research,
       auth: supabaseAuth(adminClient()),
+      frameChecker,
     });
   } catch (e) {
     console.error("app-actions", e);

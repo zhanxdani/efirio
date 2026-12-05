@@ -55,6 +55,7 @@ export const DEFAULT_PRICES = {
 export const DEFAULT_SETTINGS: Settings = {
   monthly_cap_usd: 30,
   daily_voice_seconds: 360,
+  daily_shoot_seconds: 1200,
   daily_text_messages: 100,
   daily_script_jobs: 10,
   paused: false,
@@ -303,8 +304,17 @@ export class MemoryStore implements Store {
     for (const u of this.usage) {
       if (u.user_id !== userId || !u.created_at.startsWith(day)) continue;
       if (u.units.research) continue; // competitor transcripts are not the blogger's voice (migration 0011)
+      if (u.units.shoot) continue; // reading in the studio has its own limit (migration 0018)
       if (u.kind === "stt") s += u.units.seconds ?? 0;
       if (u.kind === "tts") s += (u.units.chars ?? 0) / 15;
+    }
+    return Promise.resolve(s);
+  }
+  shootSecondsToday(userId: string) {
+    const day = this.now().toISOString().slice(0, 10);
+    let s = 0;
+    for (const u of this.usage) {
+      if (u.user_id === userId && u.created_at.startsWith(day) && u.kind === "stt" && u.units.shoot) s += u.units.seconds ?? 0;
     }
     return Promise.resolve(s);
   }

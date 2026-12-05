@@ -6,6 +6,7 @@ import { decideLimits } from "./limits.ts";
 import type { LimitCode } from "./limits.ts";
 import { localDay } from "./ration.ts";
 import type { Store } from "./store.ts";
+import { splitBeat } from "./script-words.ts";
 import type { Tg } from "./telegram.ts";
 import { TelegramError } from "./telegram.ts";
 import type { JobKind, JobRow, LocationRow, Profile, ScriptBody, ScriptRow, TopicColor, TopicRow } from "./types.ts";
@@ -303,7 +304,10 @@ export function jobDoneLine(job: JobRow): string {
 // --- Telegram (F-39, §13) ----------------------------------------------------------------------------
 
 export function scriptText(s: ScriptBody): string {
-  const beats = s.beats.map((b, i) => `${i + 1}. ${b.label}: ${b.text}`).join("\n");
+  const beats = s.beats.map((b, i) => {
+    const { show, say } = splitBeat(b);
+    return `${i + 1}. ${b.label}: ${say || "—"}${show ? `\n   В кадре: ${show}` : ""}`;
+  }).join("\n");
   return `${s.title}\n\nХук: ${s.hook}\n\n${beats}\n\nПризыв: ${s.cta}\n≈ ${s.duration_sec} сек`;
 }
 

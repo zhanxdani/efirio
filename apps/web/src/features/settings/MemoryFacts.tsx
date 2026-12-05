@@ -3,33 +3,21 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { supabase } from "../../shared/lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
-
-interface Fact {
-  id: number;
-  text: string;
-}
+import { memoryFactsQuery, type Fact } from "./memoryQueries";
 
 /** F-54: what the assistant remembered; the blogger sees and deletes it here (RLS: select and delete own rows). */
 export function MemoryFacts() {
   const { t } = useTranslation();
   const { userId } = useAuth();
   const qc = useQueryClient();
-  const key = ["memory_facts", userId];
-  const facts = useQuery({
-    queryKey: key,
-    enabled: !!userId,
-    queryFn: async (): Promise<Fact[]> => {
-      const { data, error } = await supabase().from("memory_facts").select("id, text").eq("user_id", userId!).order("created_at");
-      if (error) throw error;
-      return data as Fact[];
-    },
-  });
+  const query = memoryFactsQuery(userId);
+  const facts = useQuery(query);
   const forget = useMutation({
     mutationFn: async (id: number) => {
       const { error } = await supabase().from("memory_facts").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: (_d, id) => qc.setQueryData<Fact[]>(key, (old) => (old ?? []).filter((f) => f.id !== id)),
+    onSuccess: (_d, id) => qc.setQueryData<Fact[]>(query.queryKey, (old) => (old ?? []).filter((f) => f.id !== id)),
   });
   const list = facts.data ?? [];
   return (

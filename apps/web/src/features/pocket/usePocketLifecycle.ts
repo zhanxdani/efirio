@@ -1,13 +1,13 @@
 // When the phone opens «Дело на 10 минут» by itself (pocket Efi §1): at start, and back from the background after
-// 30 minutes or more — unless «Хватит на сегодня» was pressed today, a shoot or a voice turn is running, or a video is
-// being recorded. «Заходила» (touch_seen) is marked at start and on every return, on a laptop too.
+// 30 minutes or more — unless «Хватит на сегодня» was pressed today, a shoot, a task's own screen (stories) or a voice
+// turn is running, or a video is being recorded. «Заходила» (touch_seen) is marked at start and on every return, on a laptop too.
 import { useEffect, useRef } from "react";
 import { isDesktopNow } from "../../app/useMediaQuery";
 import { useAuth } from "../auth/AuthProvider";
 import { useProfile } from "../auth/useProfile";
 import { touchSeen } from "../content/store";
 import { localDay } from "../ration/store";
-import { useStage } from "../stage/store";
+import { isTaskScreen, useStage } from "../stage/store";
 import { useVoice } from "../voice/controller";
 import { usePocket } from "./store";
 
@@ -43,7 +43,7 @@ export function usePocketLifecycle(): void {
       if (isDesktopNow() || !pocket.shouldOpenOnReturn(now)) return;
       pocket.hide(now); // counted once: the next return measures from the next hide
       const stage = useStage.getState();
-      if (stage.scene === "shoot" || pocket.recording || BUSY_VOICE.has(useVoice.getState().status)) return;
+      if (stage.scene === "shoot" || (stage.scene === "task" && isTaskScreen(stage.pocketView)) || pocket.recording || BUSY_VOICE.has(useVoice.getState().status)) return;
       const enough = pocket.isEnough(localDay(new Date(now), tz.current));
       stage.setScene(enough ? "today" : "task");
     };

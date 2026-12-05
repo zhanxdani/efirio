@@ -9,6 +9,7 @@ import { useStage } from "../stage/store";
 import { DoneView } from "./DoneView";
 import { buildTasks, currentTask, type TaskCard } from "./pickTask";
 import { RestView } from "./RestView";
+import { StoryRecorder } from "./StoryRecorder";
 import { usePocket } from "./store";
 import { usePocketData } from "./usePocketData";
 
@@ -47,6 +48,7 @@ export function TaskScene() {
 
   if (view === "done") return <DoneView today={data.today} day={day} />;
   if (view === "rest") return <RestView today={data.today} enough />;
+  if (view === "stories") return <StoryRecorder />;
   if (list === null) {
     return (
       <section className="min-h-full px-[22px] pt-[26px] pb-5 flex flex-col scene-in" aria-label={t("pocket.kicker")} data-testid="task-loading">

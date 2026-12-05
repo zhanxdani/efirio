@@ -21,17 +21,21 @@ interface Props {
   onExit: () => void;
 }
 
-export function TakeSavedView({ take, n, steps, savedOnce, notes, onSave, onDone, onAgain, onExit }: Props) {
-  const { t } = useTranslation();
+/** The take as an address for <video>, given back when the take goes (jsdom has no object URLs: null). */
+export function useTakeUrl(take: Take): string | null {
   const [url, setUrl] = useState<string | null>(null);
-
-  // The preview plays the take from memory; the address is given back when the take goes.
   useEffect(() => {
     if (typeof URL.createObjectURL !== "function") return;
     const u = URL.createObjectURL(take.blob);
     setUrl(u);
     return () => URL.revokeObjectURL?.(u);
   }, [take]);
+  return url;
+}
+
+export function TakeSavedView({ take, n, steps, savedOnce, notes, onSave, onDone, onAgain, onExit }: Props) {
+  const { t } = useTranslation();
+  const url = useTakeUrl(take); // the preview plays the take from memory
 
   return (
     <div className="rec-saved" data-testid="take-saved">

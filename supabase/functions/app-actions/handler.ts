@@ -3,6 +3,7 @@
 // Stage 3: script_request, script_revise, topics_request (background jobs: limits and usage live in startJob),
 // telegram_send, location_save (multipart: the frame). Stage 4: research_run (the first run or a manual one).
 // Stage 5: account_delete ({confirm: true}; the settings button, F-52, N-8). onboarding_save comes later.
+// Pocket Efi (§9, §10): place_check and food_photo (multipart: one rear-camera frame to Haiku; nothing stored).
 import { deleteAccount } from "../_shared/account.ts";
 import { fail, json, preflight } from "../_shared/cors.ts";
 import type { ScriptWriter } from "../_shared/content.ts";
@@ -38,7 +39,12 @@ import type { ResearchServices } from "../voice-turn/handler.ts";
 import type { WriterResult } from "../_shared/content.ts";
 import { FRAME_CHECKS_PER_HOUR, FrameCheckError } from "../_shared/frame-check.ts";
 import type { FrameCheck, FrameChecker } from "../_shared/frame-check.ts";
+import { FOOD_PHOTOS_PER_HOUR, FoodPhotoError, toFoodItems } from "../_shared/food-photo.ts";
+import type { FoodGuess, FoodPhotoChecker } from "../_shared/food-photo.ts";
 import { checkLimits } from "../_shared/limits.ts";
+import { PLACE_CHECKS_PER_HOUR, PlaceCheckError } from "../_shared/place-check.ts";
+import type { PlaceCheck, PlaceChecker } from "../_shared/place-check.ts";
+import { crisisActive } from "../_shared/safety.ts";
 import type { Profile } from "../_shared/types.ts";
 import { recordLlmUsage } from "../_shared/usage.ts";
 
@@ -55,12 +61,16 @@ export interface ActionDeps {
   auth?: AuthService;
   /** «Проверь кадр» (laptop studio): frame_check; without it the action answers not_available. */
   frameChecker?: FrameChecker;
+  /** The place with the rear camera (pocket Efi §9): place_check; without it not_available. */
+  placeChecker?: PlaceChecker;
+  /** Food by photo (pocket Efi §10): food_photo; without it not_available. */
+  foodPhoto?: FoodPhotoChecker;
 }
 
 /** §9.5 actions of later stages: known, but not available yet. */
 const LATER = new Set(["onboarding_save"]);
 const MAX_BODY = 8_000;
-/** location_save and frame_check carry a JPEG frame (≤ 150 KB, F-24) in multipart. */
+/** location_save, frame_check, place_check and food_photo carry a JPEG frame (≤ 150 KB, F-24) in multipart. */
 const MAX_MULTIPART = 200_000;
 const MAX_FRAME = 150_000;
 
@@ -94,12 +104,14 @@ export async function handleAppActions(req: Request, deps: ActionDeps): Promise<
     // Multipart actions carry the current frame: save it as a place (F-40) or check it before a take (studio).
     const form = await req.formData().catch(() => null);
     const action = form?.get("action");
-    if (!form || (action !== "location_save" && action !== "frame_check")) {
-      return fail("bad_request", "multipart is only for location_save and frame_check");
+    if (!form || !["location_save", "frame_check", "place_check", "food_photo"].includes(String(action))) {
+      return fail("bad_request", "multipart is only for location_save, frame_check, place_check and food_photo");
     }
     const file = form.get("frame");
     const frame = file && typeof file !== "string" ? new Uint8Array(await file.arrayBuffer()) : null;
     if (action === "frame_check") return await frameCheck(deps, profile, frame);
+    if (action === "place_check") return await placeCheck(deps, profile, frame);
+    if (action === "food_photo") return await foodPhotoAction(deps, profile, frame);
     const name = validateLocationName(form.get("name"));
     if (!name) return fail("invalid", "name must be 1..60 characters");
     if (!frame || frame.length > MAX_FRAME || !isJpeg(frame)) return fail("invalid", "frame must be a JPEG up to 150 KB");
@@ -227,15 +239,11 @@ export async function handleAppActions(req: Request, deps: ActionDeps): Promise<
 /** «Проверь кадр»: one frame to Haiku; paid (pause and cap), 12 an hour; the frame is neither stored nor logged. */
 async function frameCheck(deps: ActionDeps, profile: Profile, frame: Uint8Array | null): Promise<Response> {
   if (!deps.frameChecker) return fail("not_available", "frame check is not available", 501);
-  if (!frame || frame.length > MAX_FRAME || !isJpeg(frame)) return fail("invalid", "frame must be a JPEG up to 150 KB");
-  const limit = await checkLimits(deps.store, profile, "paid", deps.now());
-  if (!limit.ok) return fail(limit.code, "paid calls are stopped", 429);
-  if (!(await deps.store.rateLimitHit(`frame_check:${profile.id}`, FRAME_CHECKS_PER_HOUR, 3600))) {
-    return fail("rate_limited", "too many frame checks this hour", 429);
-  }
+  const stop = await photoGate(deps, profile, frame, "frame_check", FRAME_CHECKS_PER_HOUR);
+  if (stop) return stop;
   let r: WriterResult<FrameCheck>;
   try {
-    r = await deps.frameChecker.check(frame, profile.tone);
+    r = await deps.frameChecker.check(frame!, profile.tone);
   } catch (e) {
     if (!(e instanceof FrameCheckError)) throw e;
     console.error("frame_check", e.message);
@@ -244,4 +252,61 @@ async function frameCheck(deps: ActionDeps, profile: Profile, frame: Uint8Array 
   const settings = await deps.store.getSettings();
   await recordLlmUsage(deps.store, profile.id, "llm_live", r.model, r.usage, settings.prices);
   return json({ check: r.value });
+}
+
+/** The common gate of a camera look (frame_check, place_check, food_photo): a JPEG frame, paid (pause and cap), a per-hour limit. */
+async function photoGate(deps: ActionDeps, profile: Profile, frame: Uint8Array | null, key: string, perHour: number): Promise<Response | null> {
+  if (!frame || frame.length > MAX_FRAME || !isJpeg(frame)) return fail("invalid", "frame must be a JPEG up to 150 KB");
+  const limit = await checkLimits(deps.store, profile, "paid", deps.now());
+  if (!limit.ok) return fail(limit.code, "paid calls are stopped", 429);
+  if (!(await deps.store.rateLimitHit(`${key}:${profile.id}`, perHour, 3600))) return fail("rate_limited", "too many looks this hour", 429);
+  return null;
+}
+
+/** The place with the rear camera (pocket Efi §9): light and background marks and a name; nothing stored. */
+async function placeCheck(deps: ActionDeps, profile: Profile, frame: Uint8Array | null): Promise<Response> {
+  if (!deps.placeChecker) return fail("not_available", "place check is not available", 501);
+  const stop = await photoGate(deps, profile, frame, "place_check", PLACE_CHECKS_PER_HOUR);
+  if (stop) return stop;
+  let r: WriterResult<PlaceCheck>;
+  try {
+    r = await deps.placeChecker.check(frame!, profile.tone);
+  } catch (e) {
+    if (!(e instanceof PlaceCheckError)) throw e;
+    console.error("place_check", e.message);
+    return fail("check_failed", "the place could not be checked", 502);
+  }
+  const settings = await deps.store.getSettings();
+  await recordLlmUsage(deps.store, profile.id, "llm_live", r.model, r.usage, settings.prices);
+  return json({ check: r.value });
+}
+
+/**
+ * Food by photo (pocket Efi §10): the dishes are logged as camera entries by the server (the client computes no
+ * calories); the answer carries them, the ration view and `soft` (hard words lately: the client keeps it gentle).
+ */
+async function foodPhotoAction(deps: ActionDeps, profile: Profile, frame: Uint8Array | null): Promise<Response> {
+  if (!deps.foodPhoto) return fail("not_available", "food photo is not available", 501);
+  const stop = await photoGate(deps, profile, frame, "food_photo", FOOD_PHOTOS_PER_HOUR);
+  if (stop) return stop;
+  let r: WriterResult<FoodGuess>;
+  try {
+    r = await deps.foodPhoto.guess(frame!);
+  } catch (e) {
+    if (!(e instanceof FoodPhotoError)) throw e;
+    console.error("food_photo", e.message);
+    return fail("check_failed", "the photo could not be read", 502);
+  }
+  const settings = await deps.store.getSettings();
+  await recordLlmUsage(deps.store, profile.id, "llm_live", r.model, r.usage, settings.prices);
+  if (r.value.items.length === 0) return fail("not_food", "no food in the photo", 422);
+  const now = deps.now();
+  const ration: RationCtx = { store: deps.store, userId: profile.id, timezone: profile.timezone, tone: profile.tone, now };
+  const rows = await addFood(ration, toFoodItems(r.value), "camera");
+  const [view, recent] = await Promise.all([loadView(ration), deps.store.recentMessages(profile.id, 20)]);
+  return json({
+    items: rows.map((f) => ({ id: f.id, name: f.name, qty: f.qty, unit: f.unit, kcal: f.kcal })),
+    ration: view,
+    soft: crisisActive(recent, "", now),
+  });
 }

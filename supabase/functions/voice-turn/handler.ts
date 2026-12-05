@@ -3,6 +3,7 @@
 // Voice turns put every spoken sentence into tts_queue; the client fetches the audio from `tts` by id (§7.1, §9.4).
 // mode=shoot (F-43): only recognition and the command search, the model is never called and nothing is spoken.
 // event job_done (§7.5): a fixed short line and the scene, no model call.
+// idea=1 (pocket Efi §6): the phrase goes to the idea bank as said; no model, nothing spoken, event `idea`.
 import { corsHeaders, fail, preflight } from "../_shared/cors.ts";
 import type { ScriptWriter } from "../_shared/content.ts";
 import { contentLine, jobDoneLine, scriptsView, todayView } from "../_shared/content-service.ts";
@@ -17,6 +18,7 @@ import { decideLimits, shootSecondsLeft, voiceSecondsLeft } from "../_shared/lim
 import type { LimitKind } from "../_shared/limits.ts";
 import { SUMMARIES_IN_CONTEXT, SUMMARY_KEEP_DAYS } from "../_shared/day-summary.ts";
 import { stateBlock, systemPrompt } from "../_shared/prompts.ts";
+import { IDEAS_IN_STATE, saveIdea } from "../_shared/ideas.ts";
 import { addDays, localDay } from "../_shared/ration.ts";
 import { loadView, pauseCoaching, rationLine } from "../_shared/ration-service.ts";
 import type { RationCtx } from "../_shared/ration-service.ts";
@@ -93,6 +95,8 @@ interface TurnInput {
   scriptId: number | null;
   /** The word the studio prompter is at (mode=shoot): the phrase is looked for around it (alignPhrase). */
   pos: number | null;
+  /** The idea screen (pocket Efi §6): the phrase is stored in the idea bank as said, without the model. */
+  idea: boolean;
   /** Tests only (SERVICES_MODE=mock): what the mock recognizer "hears". */
   testTranscript: string | null;
 }
@@ -147,6 +151,7 @@ async function readInput(req: Request): Promise<TurnInput> {
       mode: b.mode === "shoot" ? "shoot" : "talk",
       scriptId: intOrNull(b.script_id),
       pos: posOrNull(b.pos),
+      idea: b.idea === true,
       testTranscript,
     };
   }
@@ -163,6 +168,7 @@ async function readInput(req: Request): Promise<TurnInput> {
     mode: form.get("mode") === "shoot" ? "shoot" : "talk",
     scriptId: intOrNull(form.get("script_id")),
     pos: posOrNull(form.get("pos")),
+    idea: form.get("idea") === "1",
     testTranscript,
   };
 }
@@ -231,6 +237,8 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
       deps.store.daySummaries(userId, addDays(localDay(deps.now(), profile.timezone), -SUMMARY_KEEP_DAYS), SUMMARIES_IN_CONTEXT),
       loadView(rationCtx),
       todayView(contentCtx),
+      deps.store.countIdeas(userId),
+      deps.store.ideas(userId, IDEAS_IN_STATE),
     ]);
     contextP.catch(() => {}); // awaited below; a failure here must not become an unhandled rejection
     const [settings, spent, used] = await Promise.all([
@@ -294,7 +302,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
         send("done", { message_id: null, timings, voice_seconds_left: await shootSecondsLeft(deps.store, userId) });
         return;
       }
-      send("transcript", { text });
+      if (!input.idea) send("transcript", { text });
       if ([...text].length < 2) {
         await sttUsage;
         return sendError("empty"); // F-22: noise never reaches the model
@@ -304,13 +312,24 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
       text = (input.text ?? "").trim();
     }
 
+    if (input.idea) {
+      // §6: the idea screen. The words go to the bank as said: no model, nothing spoken, not a conversation message.
+      background.push(deps.store.patchProfile(userId, { last_seen_at: deps.now().toISOString() }).catch(() => {}));
+      const saved = await saveIdea(deps.store, userId, text);
+      await Promise.all(background);
+      if (!saved.ok) return sendError(saved.code === "full" ? "ideas_full" : "empty");
+      send("idea", { id: saved.idea.id, text: saved.idea.text, duplicate: saved.duplicate });
+      send("done", { message_id: null, timings, voice_seconds_left: await voiceSecondsLeft(deps.store, userId) });
+      return;
+    }
+
     // F-24: one current frame, JPEG only; anything else is dropped (the turn still goes, without the picture).
     const frame = input.frame && input.frame.length <= MAX_FRAME_BYTES && isJpeg(input.frame) ? input.frame : null;
     if (input.frame && !frame) console.warn("voice-turn: frame dropped (not a JPEG or over 150 KB)");
 
     background.push(deps.store.patchProfile(userId, { last_seen_at: deps.now().toISOString() }).catch(() => {}));
 
-    const [history, facts, summaries, ration, today] = await contextP;
+    const [history, facts, summaries, ration, today, ideaCount, recentIdeas] = await contextP;
     contentCtx.frame = frame;
     // §10.3: the blogger's own words name a risk -> neutral logging before the model says anything.
     const risk = detectRisk(text);
@@ -330,6 +349,7 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
           profile,
           facts,
           summaries,
+          ideas: { count: ideaCount, recent: recentIdeas },
           openScene: isScene(input.scene) ? input.scene : null,
           now: deps.now(),
           cameraOn: frame !== null,

@@ -7,7 +7,8 @@ import type { VoiceDeps } from "./handler.ts";
 import { createMockLlm } from "../_shared/claude.ts";
 import type { LlmClient, LlmRequest } from "../_shared/claude.ts";
 import { createMockStt } from "../_shared/speech.ts";
-import { MemoryStore, RecordingTg } from "../_shared/testing.ts";
+import { MemoryStore, parseSse, RecordingTg } from "../_shared/testing.ts";
+import { encodeWav } from "../_shared/wav.ts";
 
 const NOW = new Date("2026-12-05T06:00:00Z"); // 12:00 on Saturday in Bishkek
 
@@ -35,7 +36,7 @@ async function setup() {
   };
   /** The state block of the last model call. */
   const state = () => seen[seen.length - 1]!.system[1]!.text;
-  return { store, deps, clock, state };
+  return { store, deps, clock, state, seen };
 }
 
 async function turn(deps: VoiceDeps, text: string) {
@@ -86,4 +87,59 @@ Deno.test("the model sees the last 20 messages", async () => {
   };
   await turn(deps, "привет");
   assertEquals(limits, [20]);
+});
+
+// --- the idea bank (pocket Efi, 05.12.2026, §6): an idea turn is recognized and stored without the model ---
+
+function ideaTurn(deps: VoiceDeps, heard: string, opts: { text?: boolean } = {}) {
+  const fd = new FormData();
+  fd.set("idea", "1");
+  if (opts.text) fd.set("text", heard);
+  else fd.set("audio", new Blob([new Uint8Array(encodeWav(new Float32Array(16000 * 2)))], { type: "audio/wav" }), "turn.wav");
+  return handleVoiceTurn(
+    new Request("https://x/voice-turn", {
+      method: "POST",
+      headers: opts.text ? {} : { "x-mock-transcript": encodeURIComponent(heard) },
+      body: fd,
+    }),
+    deps,
+  ).then(async (r) => parseSse(await r.text()));
+}
+
+Deno.test("an idea turn by voice: stored as said, no model, no speech, no messages; stt billed, last_seen moved", async () => {
+  const { store, deps, seen } = await setup();
+  const ev = await ideaTurn(deps, "снять утро с малышом");
+  assertEquals(ev.map((e) => e.type), ["idea", "done"]);
+  const idea = (await store.ideas("u1", 10))[0]!;
+  assertEquals(ev[0]!.data, { id: idea.id, text: "снять утро с малышом", duplicate: false });
+  assertEquals(seen.length, 0, "the model is not called");
+  assertEquals(store.tts, [], "nothing is spoken");
+  assertEquals(store.messages, [], "the idea is not a conversation message");
+  assertEquals(store.usage.filter((u) => u.kind === "stt").map((u) => u.units.seconds), [2]);
+  assertEquals(store.lastSeen.get("u1"), NOW.toISOString());
+  assertEquals(typeof ev[1]!.data.voice_seconds_left, "number");
+});
+
+Deno.test("an idea turn by text works the same; a repeat says duplicate; noise and a full bank are errors", async () => {
+  const { store, deps } = await setup();
+  const first = await ideaTurn(deps, "рецепт овсянки в банке", { text: true });
+  assertEquals(first.map((e) => e.type), ["idea", "done"]);
+  assertEquals(store.usage.filter((u) => u.kind === "stt"), [], "typed: no recognition");
+  const again = await ideaTurn(deps, "Рецепт овсянки в банке", { text: true });
+  assertEquals(again[0]!.data.duplicate, true);
+  assertEquals(await store.countIdeas("u1"), 1);
+  const noise = await ideaTurn(deps, "а");
+  assertEquals(noise.map((e) => [e.type, e.data.code]), [["error", "empty"]]);
+  for (let i = 1; i < 100; i++) await store.addIdea("u1", `идея номер ${i}`);
+  const full = await ideaTurn(deps, "ещё одна идея", { text: true });
+  assertEquals(full.map((e) => [e.type, e.data.code]), [["error", "ideas_full"]]);
+});
+
+Deno.test("an ordinary turn sees the bank in the state block; «запомни идею…» stores it through save_idea", async () => {
+  const { store, deps, state } = await setup();
+  await store.addIdea("u1", "снять утро с малышом");
+  await turn(deps, "привет");
+  assertStringIncludes(state(), "В копилке 1 идея");
+  await turn(deps, "запомни идею: рецепт овсянки в банке");
+  assertEquals((await store.ideas("u1", 10)).map((i) => i.text), ["рецепт овсянки в банке", "снять утро с малышом"]);
 });

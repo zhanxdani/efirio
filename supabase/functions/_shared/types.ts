@@ -177,6 +177,14 @@ export interface DaySummary {
   text: string;
 }
 
+/** An idea in the bank (pocket Efi §6, migration 0019): as said, 3–300 characters; used_topic_id once it became a topic. */
+export interface IdeaRow {
+  id: number;
+  text: string;
+  used_topic_id: number | null;
+  created_at: string;
+}
+
 export interface NewMessage {
   user_id: string;
   role: "user" | "assistant";

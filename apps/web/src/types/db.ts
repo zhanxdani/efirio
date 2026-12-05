@@ -246,3 +246,20 @@ export function readResearchScene(data: unknown): ResearchView | null {
   if (!Array.isArray(r.competitors) || !Array.isArray(r.bars) || !Array.isArray(r.topics) || typeof r.count !== "number") return null;
   return r as unknown as ResearchView;
 }
+
+/** «Проверь кадр» (laptop studio): the answer of app-actions frame_check. */
+export type FrameCheckKey = "light" | "background" | "face";
+
+export interface FrameCheckItem {
+  key: FrameCheckKey;
+  ok: boolean;
+  note: string;
+  /** A cell of the 3×3 grid (1–9, left to right, top to bottom), or null. */
+  cell: number | null;
+}
+
+export interface FrameCheck {
+  summary: string;
+  /** light, background, face, in this order. */
+  checks: FrameCheckItem[];
+}

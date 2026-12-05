@@ -7,6 +7,7 @@ import { Button } from "../../shared/ui/Button";
 import { localDay } from "../ration/store";
 import { useStage } from "../stage/store";
 import { DoneView } from "./DoneView";
+import { FoodView } from "./FoodView";
 import { IdeaView } from "./IdeaView";
 import { PlaceView } from "./PlaceView";
 import { buildTasks, currentTask, type TaskCard } from "./pickTask";
@@ -52,6 +53,7 @@ export function TaskScene() {
   if (view === "rest") return <RestView today={data.today} enough />;
   if (view === "stories") return <StoryRecorder />;
   if (view === "idea") return <IdeaView />;
+  if (view === "food") return <FoodView />;
   if (view === "place") {
     return (
       <PlaceView

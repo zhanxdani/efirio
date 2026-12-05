@@ -2,9 +2,9 @@
 // with a `scene: ration` event from voice-turn or from RLS reads (manual navigation); writes go through app-actions.
 // The client never computes a norm, a remainder or an allowance: every number arrives from the server.
 import { create } from "zustand";
-import { appAction } from "../../shared/lib/api";
+import { appAction, photoAction } from "../../shared/lib/api";
 import { supabase } from "../../shared/lib/supabase";
-import type { Allowance, FoodEntry, NutritionProfile, RationView, WeightPoint } from "../../types/db";
+import type { Allowance, FoodEntry, FoodPhotoResult, NutritionProfile, RationView, WeightPoint } from "../../types/db";
 
 export const WEIGHT_DAYS = 30;
 
@@ -161,4 +161,13 @@ export async function deleteFood(id: number): Promise<void> {
   useRation.getState().clearAllowance();
   const owner = useRation.getState().owner;
   if (owner) await refreshRation(owner.userId, owner.timezone);
+}
+
+/** «Еда по фото» (pocket Efi §8): the server logs the dishes it sees (the client computes no calories) and sends the
+ *  new ration, which the store takes; errors come back as ApiError (not_food, rate_limited, …). */
+export async function foodPhoto(frame: Blob): Promise<FoodPhotoResult> {
+  const { data } = await supabase().auth.getSession();
+  const r = await photoAction<FoodPhotoResult>("food_photo", frame, data.session?.access_token ?? null);
+  useRation.getState().set(r.ration);
+  return r;
 }

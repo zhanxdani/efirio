@@ -7,11 +7,11 @@ import { usePocket } from "../pocket/store";
 export type BreakKind = { kind: "cap"; until: string | null } | { kind: "paused" };
 
 /** What the task scene shows (pocket Efi): the task card, «Дело сделано», «На сегодня всё», or the screen of a task
- *  that lives inside the scene (stories, an idea, a place). */
-export type PocketView = "card" | "done" | "rest" | "stories" | "idea" | "place";
+ *  that lives inside the scene (stories, an idea, a place, food). */
+export type PocketView = "card" | "done" | "rest" | "stories" | "idea" | "place" | "food";
 
 /** Tasks whose screen is a view of the task scene; the others register a starter (the reel opens the shoot scene). */
-const TASK_VIEWS: Partial<Record<TaskCard["kind"], PocketView>> = { stories: "stories", idea: "idea", place: "place" };
+const TASK_VIEWS: Partial<Record<TaskCard["kind"], PocketView>> = { stories: "stories", idea: "idea", place: "place", food: "food" };
 /** A task's own screen is open in the task scene: nothing should replace it with the task card. */
 export function isTaskScreen(view: PocketView): boolean {
   return view !== "card" && view !== "done" && view !== "rest";

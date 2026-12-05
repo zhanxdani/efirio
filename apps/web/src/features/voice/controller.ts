@@ -203,6 +203,12 @@ export function setWalkie(on: boolean): Promise<void> {
 }
 
 /** 0..1: the voice of the assistant while it speaks, the microphone otherwise (F-20). */
+/** The microphone of the open voice session, or null: the reel recording takes its sound from here, because a second
+ *  microphone capture on an iPhone silences the first one (pocket Efi §4). */
+export function micStream(): MediaStream | null {
+  return audio?.stream ?? null;
+}
+
 export function voiceLevel(): number {
   const s = useVoice.getState().status;
   if (s === "speaking" && player?.speaking) return readLevel(player.analyser, levelBuf);

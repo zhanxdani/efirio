@@ -9,9 +9,12 @@ export const FRAME_MAX_BYTES = 150_000;
 export const TAG_MS = 10_000;
 
 export type CameraError = "denied" | "unavailable";
+/** Front (the blogger) or rear (pocket Efi: the room, the plate). */
+export type Facing = "user" | "environment";
 
 interface CameraState {
   on: boolean;
+  facing: Facing;
   starting: boolean;
   error: CameraError | null;
   stream: MediaStream | null;
@@ -24,6 +27,7 @@ let tagTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useCamera = create<CameraState>((set) => ({
   on: false,
+  facing: "user",
   starting: false,
   error: null,
   stream: null,
@@ -53,19 +57,26 @@ function captureVideo(): HTMLVideoElement {
   return video;
 }
 
-export async function startCamera(): Promise<boolean> {
+/** Turns the camera on; asking for the other side while it is on stops the current stream and starts that one. */
+export async function startCamera(facing: Facing = "user"): Promise<boolean> {
   const s = useCamera.getState();
-  if (s.on || s.starting) return s.on;
+  if (s.starting) return s.on;
+  if (s.on && s.facing === facing) return true;
+  if (s.on) {
+    s.stream?.getTracks().forEach((t) => t.stop());
+    if (video) video.srcObject = null;
+    useCamera.setState({ on: false, stream: null });
+  }
   useCamera.setState({ starting: true, error: null });
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false,
     });
     const v = captureVideo();
     v.srcObject = stream;
     await v.play().catch(() => {});
-    useCamera.setState({ on: true, starting: false, stream });
+    useCamera.setState({ on: true, starting: false, stream, facing });
     return true;
   } catch (e) {
     const denied = e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError");

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { captureFrame, startCamera, stopCamera } from "./camera";
+import { captureFrame, startCamera, stopCamera, useCamera } from "./camera";
 
 describe("captureFrame", () => {
   afterEach(() => {
@@ -46,5 +46,50 @@ describe("captureFrame", () => {
     calls.length = 0;
     await captureFrame({ aspect: 9 / 16, mirror: true });
     expect(calls).toEqual(["translate 405 0", "scale -1 1", "draw"]);
+  });
+});
+
+describe("startCamera with a side (pocket Efi: the rear camera)", () => {
+  afterEach(() => {
+    stopCamera();
+    vi.restoreAllMocks();
+  });
+
+  function fakeDevices() {
+    const asked: MediaStreamConstraints[] = [];
+    const tracks: { stop: ReturnType<typeof vi.fn> }[][] = [];
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: (c: MediaStreamConstraints) => {
+          asked.push(c);
+          const t = [{ stop: vi.fn() }];
+          tracks.push(t);
+          return Promise.resolve({ getTracks: () => t });
+        },
+      },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+    return { asked, tracks };
+  }
+
+  it("asks for facingMode environment and keeps the side in the store", async () => {
+    const { asked } = fakeDevices();
+    expect(await startCamera("environment")).toBe(true);
+    expect((asked[0]!.video as MediaTrackConstraints).facingMode).toBe("environment");
+    expect(useCamera.getState().facing).toBe("environment");
+  });
+
+  it("with the front camera on, the rear one stops it and starts again; the same side does nothing", async () => {
+    const { asked, tracks } = fakeDevices();
+    await startCamera();
+    expect(useCamera.getState().facing).toBe("user");
+    expect(await startCamera("user")).toBe(true);
+    expect(asked).toHaveLength(1);
+    expect(await startCamera("environment")).toBe(true);
+    expect(tracks[0]![0]!.stop).toHaveBeenCalled();
+    expect(asked).toHaveLength(2);
+    expect((asked[1]!.video as MediaTrackConstraints).facingMode).toBe("environment");
+    expect(useCamera.getState()).toMatchObject({ on: true, facing: "environment" });
   });
 });

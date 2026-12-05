@@ -3,6 +3,7 @@ import { createMockWriter } from "../_shared/content.ts";
 import { createMockAnalyzer, createMockCollector, createMockTranscriber, MOCK_ACCOUNTS } from "../_shared/research.ts";
 import type { Analyzer } from "../_shared/research.ts";
 import { MemoryStore, RecordingTg } from "../_shared/testing.ts";
+import { runJob, todayView } from "../_shared/content-service.ts";
 import { handleTick, localTime } from "./handler.ts";
 import type { TickDeps } from "./handler.ts";
 
@@ -79,6 +80,29 @@ Deno.test("no digest for /stop, a blocked bot, or when the script limit stops th
   await s.tick();
   assertEquals(s.store.jobs.length, 0);
   assertEquals(s.store.profiles[0]!.digest_sent_on, "2026-11-17"); // given up for today, no retry every minute
+});
+
+Deno.test("the topics job: an unused idea goes into the first topic, three stories of the day, a rerun adds none", async () => {
+  const { store, deps } = await setup("2026-11-17T03:01:00Z"); // 09:01 in Bishkek
+  const older = (await store.addIdea("u1", "Завтрак для мамы на бегу")).idea!;
+  const newest = (await store.addIdea("u1", "Плов за 20 минут")).idea!;
+  const job = await store.createJob("u1", "topics", {});
+  assert(await runJob(deps, job.id));
+  assertEquals((await store.getJob(job.id))!.state, "done");
+  // Ideas go newest first, so idea 1 of the prompt is the newest one.
+  assertEquals(store.topics.map((t) => t.idea_id ?? null), [newest.id, null, null]);
+  assertEquals(store.ideaRows.find((i) => i.id === newest.id)!.used_topic_id, store.topics[0]!.id);
+  assertEquals(store.ideaRows.find((i) => i.id === older.id)!.used_topic_id, null);
+  const stories = await store.storiesForDay("u1", "2026-11-17");
+  assertEquals(stories.map((s) => s.n), [1, 2, 3]);
+
+  const again = await store.createJob("u1", "topics", {});
+  assert(await runJob(deps, again.id));
+  assertEquals(store.topics.length, 3);
+  assertEquals((await store.storiesForDay("u1", "2026-11-17")).length, 3);
+
+  const view = await todayView({ store, userId: "u1", profile: store.profiles[0]!, now: deps.now(), writer: deps.writer, tg: deps.tg, background: () => {} });
+  assertEquals(view.stories.map((s) => s.text), stories.map((s) => s.text));
 });
 
 Deno.test("stuck jobs are picked up: queued over a minute, running over three", async () => {

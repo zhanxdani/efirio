@@ -188,9 +188,9 @@ function addScript(body, topicId) {
 async function runJob(j) {
   j.state = "running";
   if (j.kind === "topics") {
-    const r = await writer.topics(wprofile(), today());
+    const r = await writer.topics(wprofile(), today(), []);
     const ids = [];
-    r.value.forEach((t, i) => {
+    r.value.topics.forEach((t, i) => {
       const topic = { id: ++cseq, day: today(), title: t.title, why: t.why, color: ["a", "b", "c"][i], source: "niche" };
       topics.push(topic);
       ids.push(addScript(t.script, topic.id).id);
@@ -290,7 +290,7 @@ async function finishRun(run) {
     run.state = step;
     await sleep(RUN_MS);
   }
-  const { batchId } = await analyzer.submit({ profile: wprofile(), day: today(), strong: chosen.map((v) => ({ ...v, transcript: null })), total: mine.length, accounts: usernames });
+  const { batchId } = await analyzer.submit({ profile: wprofile(), day: today(), strong: chosen.map((v) => ({ ...v, transcript: null })), total: mine.length, accounts: usernames, ideas: [] });
   const r = await analyzer.result(batchId, chosen.map((v) => v.id));
   r.value.topics.forEach((t, i) => {
     const topic = { id: ++cseq, day: today(), title: t.title, why: t.why, color: ["a", "b", "c"][i], source: "research", evidence_video_ids: t.evidence };

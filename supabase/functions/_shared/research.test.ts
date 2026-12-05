@@ -22,6 +22,7 @@ import {
   validateAnalysis,
 } from "./research.ts";
 import { normalizeUsername, researchView, startRun, stepRun } from "./research-service.ts";
+import { ideaIdFor, saveDayExtras } from "./content-service.ts";
 import type { ResearchDeps } from "./research-service.ts";
 import { MemoryStore, RecordingTg } from "./testing.ts";
 
@@ -168,7 +169,7 @@ Deno.test("apifyDate: Postgres and JS timestamps become YYYY-MM-DDTHH:MM:SSZ, th
 });
 
 Deno.test("the analysis: the schema requires three named topics; fewer topics are an error, evidence only from the list", () => {
-  assertEquals(ANALYSIS_SCHEMA.required, ["pattern", "topic_1", "topic_2", "topic_3"]);
+  assertEquals(ANALYSIS_SCHEMA.required.slice(0, 4), ["pattern", "topic_1", "topic_2", "topic_3"]);
   const script = {
     title: "Моё утро", hook: "Вот что я делаю первым делом.", cta: "Сохрани.", duration_sec: 30,
     beats: [{ label: "кадр 1", text: "Будильник." }, { label: "кадр 2", text: "Вода." }, { label: "итог", text: "Улыбка." }],
@@ -182,6 +183,55 @@ Deno.test("the analysis: the schema requires three named topics; fewer topics ar
   assertEquals(validateAnalysis({ pattern: "p", topics: [t("A", []), t("B", []), t("C", []), t("D", [])] }, []).topics.length, 3);
   assertThrows(() => validateAnalysis({ pattern: "p", topic_1: t("A", []), topic_2: t("B", []) }, []), WriterError, "got 2");
   assertThrows(() => validateAnalysis({ pattern: "p", topics: [t("A", [])] }, []), WriterError, "got 1");
+});
+
+Deno.test("validateAnalysis: story_1..3 become three stories, an older batch without them gives none; idea is an integer or null", () => {
+  const script = {
+    title: "Моё утро", hook: "Вот что я делаю первым делом.", cta: "Сохрани.", duration_sec: 30,
+    beats: [{ label: "кадр 1", text: "Будильник." }, { label: "кадр 2", text: "Вода." }, { label: "итог", text: "Улыбка." }],
+  };
+  const t = (title: string, idea: unknown) => ({ title, why: "Залетает.", evidence: [], script, idea });
+  const st = (show: string, text: string) => ({ show, text });
+  const a = validateAnalysis({
+    pattern: "p", topic_1: t("A", 2), topic_2: t("B", "x"), topic_3: t("C", null),
+    story_1: st("Кухня", "Доброе утро."), story_2: st("Чай", "Сначала чай."), story_3: st("Окно", "Вот погода."),
+  }, []);
+  assertEquals(a.topics.map((x) => x.idea), [2, null, null]);
+  assertEquals(a.stories, [st("Кухня", "Доброе утро."), st("Чай", "Сначала чай."), st("Окно", "Вот погода.")]);
+  const old = validateAnalysis({ pattern: "p", topic_1: t("A", undefined), topic_2: t("B", undefined), topic_3: t("C", undefined) }, []);
+  assertEquals(old.stories, []);
+  assertEquals(old.topics.map((x) => x.title), ["A", "B", "C"]);
+  assertEquals(ANALYSIS_SCHEMA.required, ["pattern", "topic_1", "topic_2", "topic_3", "story_1", "story_2", "story_3"]);
+});
+
+Deno.test("ideaIdFor: the idea number (from 1) to its id; out of the list or none → null", () => {
+  assertEquals(ideaIdFor(2, [11, 12]), 12);
+  assertEquals(ideaIdFor(1, [11, 12]), 11);
+  assertEquals(ideaIdFor(3, [11, 12]), null);
+  assertEquals(ideaIdFor(0, [11, 12]), null);
+  assertEquals(ideaIdFor(null, [11, 12]), null);
+  assertEquals(ideaIdFor(1, []), null);
+});
+
+Deno.test("the analysis takes an idea from the bank: ids kept at submit, idea_id on the topic, three stories of the day", async () => {
+  const { store, deps, finish } = await setup();
+  const { idea } = await store.addIdea("u1", "Плов за 20 минут");
+  const r = await startRun(deps, "u1", "first");
+  assert(r.ok);
+  const run = await finish(r.run.id);
+  assertEquals(run!.state, "done");
+  assertEquals(run!.stats!.idea_ids, [idea!.id]);
+  const topics = store.topics.filter((t) => t.source === "research");
+  assertEquals(topics.map((t) => t.idea_id ?? null), [idea!.id, null, null]);
+  assertEquals(store.ideaRows[0]!.used_topic_id, topics[0]!.id);
+  const day = topics[0]!.day;
+  const stories = await store.storiesForDay("u1", day);
+  assertEquals(stories.map((s) => [s.n, s.status, s.topic_id]), [[1, "ready", null], [2, "ready", null], [3, "ready", null]]);
+  assert(stories.every((s) => s.show.trim() && s.text.trim()));
+  // Stories are written once a day: a second save (the niche job, a second run) adds none.
+  await saveDayExtras(store, "u1", day, [], [{ show: "Другое", text: "Другое." }]);
+  assertEquals((await store.storiesForDay("u1", day)).length, 3);
+  assertEquals((await store.insertStories("u1", [{ day, n: 1, show: "Повтор", text: "Повтор." }])).length, 0, "a repeated (day, n) is skipped");
 });
 
 Deno.test("a blogger starts one run a day (F-45a): a failed run does not count, the next day and the owner are free", async () => {

@@ -1,7 +1,8 @@
 // Topics, scripts, jobs, places and Telegram on the server (SPEC §4.7, §4.8, §7.5, §9.5, §9.6). Shared by the
 // model tools (voice-turn), the manual actions (app-actions) and jobs-tick.
-import type { ScriptWriter, WriterProfile, WriterResult } from "./content.ts";
+import type { ScriptWriter, StoryDraft, WriterProfile, WriterResult } from "./content.ts";
 import { BRIEF_MAX, INSTRUCTION_MAX, SCRIPT_MODEL, validateScript, WriterError } from "./content.ts";
+import { IDEAS_IN_PROMPT } from "./ideas.ts";
 import { decideLimits } from "./limits.ts";
 import type { LimitCode } from "./limits.ts";
 import { localDay } from "./ration.ts";
@@ -9,7 +10,7 @@ import type { Store } from "./store.ts";
 import { splitBeat } from "./script-words.ts";
 import type { Tg } from "./telegram.ts";
 import { TelegramError } from "./telegram.ts";
-import type { JobKind, JobRow, LocationRow, Profile, ScriptBody, ScriptRow, TopicColor, TopicRow } from "./types.ts";
+import type { JobKind, JobRow, LocationRow, Profile, ScriptBody, ScriptRow, StoryRow, TopicColor, TopicRow } from "./types.ts";
 import { recordLlmUsage } from "./usage.ts";
 
 export const TOPIC_COLORS: TopicColor[] = ["a", "b", "c"];
@@ -75,6 +76,8 @@ export interface TodayView {
   jobs: JobLite[];
   shot: number;
   total: number;
+  /** Three stories of the day (pocket Efi §7), by n; empty until the night topics are written. */
+  stories: StoryRow[];
 }
 
 export type JobLite = Pick<JobRow, "id" | "kind" | "state">;
@@ -91,10 +94,11 @@ const card = (s: ScriptRow): ScriptCard => ({ id: s.id, title: s.title, status: 
 
 export async function todayView(ctx: ContentCtx): Promise<TodayView> {
   const d = day(ctx);
-  const [topics, scripts, pending] = await Promise.all([
+  const [topics, scripts, pending, stories] = await Promise.all([
     ctx.store.topicsForDay(ctx.userId, d),
     ctx.store.listScripts(ctx.userId, { day: d, limit: SCRIPTS_LIST }),
     ctx.store.pendingJobs(ctx.userId),
+    ctx.store.storiesForDay(ctx.userId, d),
   ]);
   // A research run of the day replaces the topics by niche (F-34): their scripts stay, as extra ones.
   const shown = topics.some((t) => t.source === "research") ? topics.filter((t) => t.source === "research") : topics;
@@ -108,7 +112,7 @@ export async function todayView(ctx: ContentCtx): Promise<TodayView> {
   const all = [...rows.map((r) => r.script).filter((s): s is ScriptCard => s !== null), ...extra];
   return {
     day: d, topics: rows, extra, writing: pending.length, jobs: pending.map(lite),
-    shot: all.filter((s) => s.status === "shot").length, total: all.length,
+    shot: all.filter((s) => s.status === "shot").length, total: all.length, stories,
   };
 }
 
@@ -183,6 +187,25 @@ async function recordWriterUsage(deps: JobDeps, userId: string, r: WriterResult<
   await recordLlmUsage(deps.store, userId, "llm_scripts", model, r.usage, settings.prices);
 }
 
+/** The idea a topic took: its number in the prompt (from 1) to the idea's id; out of the list or none → null. */
+export function ideaIdFor(pick: number | null, ideaIds: number[]): number | null {
+  if (pick === null || !Number.isInteger(pick) || pick < 1 || pick > ideaIds.length) return null;
+  return ideaIds[pick - 1]!;
+}
+
+/**
+ * After the topics of a day are stored (niche job or research): the stories of the day, only if the day has none
+ * yet (the first writer wins), and the ideas the topics took are marked used.
+ */
+export async function saveDayExtras(store: Store, userId: string, day: string, topics: TopicRow[], stories: StoryDraft[]): Promise<void> {
+  if (stories.length > 0 && (await store.storiesForDay(userId, day)).length === 0) {
+    await store.insertStories(userId, stories.map((s, i) => ({ day, n: i + 1, show: s.show, text: s.text })));
+  }
+  for (const t of topics) {
+    if (t.idea_id) await store.markIdeaUsed(userId, t.idea_id, t.id);
+  }
+}
+
 /** Runs one job to the end (one step for jobs-tick). Returns false when someone else has it. */
 export async function runJob(deps: JobDeps, jobId: number): Promise<boolean> {
   const staleBefore = new Date(deps.now().getTime() - RUNNING_STALE_MS).toISOString();
@@ -203,16 +226,19 @@ export async function runJob(deps: JobDeps, jobId: number): Promise<boolean> {
         await deps.store.finishJob(jobId, "done", { topic_ids: existing.map((t) => t.id), skipped: true }, null);
         return true;
       }
-      const r = await deps.writer.topics(wp, today);
+      const ideas = await deps.store.unusedIdeas(job.user_id, IDEAS_IN_PROMPT);
+      const ideaIds = ideas.map((i) => i.id);
+      const r = await deps.writer.topics(wp, today, ideas);
       await recordWriterUsage(deps, job.user_id, r);
-      const topics = await deps.store.insertTopics(job.user_id, r.value.map((t, i) => ({
-        day: today, title: t.title, why: t.why, color: TOPIC_COLORS[i]!, source: "niche" as const,
+      const topics = await deps.store.insertTopics(job.user_id, r.value.topics.map((t, i) => ({
+        day: today, title: t.title, why: t.why, color: TOPIC_COLORS[i]!, source: "niche" as const, idea_id: ideaIdFor(t.idea, ideaIds),
       })));
       const scripts: number[] = [];
       for (const [i, t] of topics.entries()) {
-        const s = await deps.store.insertScript(job.user_id, { ...r.value[i]!.script, topic_id: t.id, day: today });
+        const s = await deps.store.insertScript(job.user_id, { ...r.value.topics[i]!.script, topic_id: t.id, day: today });
         scripts.push(s.id);
       }
+      await saveDayExtras(deps.store, job.user_id, today, topics, r.value.stories);
       await deps.store.finishJob(jobId, "done", { topic_ids: topics.map((t) => t.id), script_ids: scripts }, null);
     } else if (job.kind === "script") {
       const brief = String(job.payload.brief ?? "");

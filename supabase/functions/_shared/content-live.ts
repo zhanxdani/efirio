@@ -66,7 +66,7 @@ export function createLiveWriter(): ScriptWriter {
   }
 
   return {
-    topics: (p, day) => ask(topicsPrompt(p, day), TOPICS_SCHEMA, validateTopics),
+    topics: (p, day, ideas) => ask(topicsPrompt(p, day, ideas), TOPICS_SCHEMA, validateTopics),
     script: (p, brief) => ask(scriptPrompt(p, brief), SCRIPT_SCHEMA, validateScript),
     revise: (p, current, instruction) => ask(revisePrompt(p, current, instruction), SCRIPT_SCHEMA, validateScript),
   };

@@ -16,8 +16,10 @@ import type {
   JobRow,
   LocationRow,
   NewScript,
+  NewStory,
   NewTopic,
   ScriptRow,
+  StoryRow,
   TopicRow,
   AccessRequest,
   FoodRow,
@@ -94,6 +96,7 @@ export class MemoryStore implements Store {
   food: (FoodRow & { user_id: string; day: string; deleted_at: string | null })[] = [];
   weights: (WeightRow & { user_id: string })[] = [];
   topics: (TopicRow & { user_id: string })[] = [];
+  stories: (StoryRow & { user_id: string })[] = [];
   scripts: (ScriptRow & { user_id: string })[] = [];
   jobs: JobRow[] = [];
   locations: (LocationRow & { user_id: string })[] = [];
@@ -512,9 +515,23 @@ export class MemoryStore implements Store {
       .sort((a, b) => a.color.localeCompare(b.color)).map(({ user_id: _u, ...t }) => t));
   }
   insertTopics(userId: string, rows: NewTopic[]) {
-    const out = rows.map((r) => ({ ...r, id: ++this.cseq, created_at: this.stamp() }));
+    const out = rows.map((r) => ({ ...r, idea_id: r.idea_id ?? null, id: ++this.cseq, created_at: this.stamp() }));
     this.topics.push(...out.map((t) => ({ ...t, user_id: userId })));
     return Promise.resolve(out);
+  }
+  insertStories(userId: string, rows: NewStory[]): Promise<StoryRow[]> {
+    const out: StoryRow[] = [];
+    for (const r of rows) {
+      if (this.stories.some((s) => s.user_id === userId && s.day === r.day && s.n === r.n)) continue;
+      const row: StoryRow = { ...r, id: ++this.cseq, topic_id: null, status: "ready" };
+      this.stories.push({ ...row, user_id: userId });
+      out.push(row);
+    }
+    return Promise.resolve(out);
+  }
+  storiesForDay(userId: string, day: string): Promise<StoryRow[]> {
+    return Promise.resolve(this.stories.filter((s) => s.user_id === userId && s.day === day)
+      .sort((a, b) => a.n - b.n).map(({ user_id: _u, ...s }) => ({ ...s })));
   }
   listScripts(userId: string, opts: { day?: string; limit: number; includeArchived?: boolean }) {
     return Promise.resolve(this.scripts.filter((s) =>

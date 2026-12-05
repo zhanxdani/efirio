@@ -9,10 +9,12 @@ import type {
   JobState,
   LocationRow,
   NewScript,
+  NewStory,
   NewTopic,
   ScriptBody,
   ScriptRow,
   ScriptStatus,
+  StoryRow,
   TopicRow,
 } from "./types.ts";
 
@@ -25,6 +27,11 @@ export type ScriptPatch = Partial<ScriptBody> & {
 export interface ContentStore {
   topicsForDay(userId: string, day: string): Promise<TopicRow[]>;
   insertTopics(userId: string, rows: NewTopic[]): Promise<TopicRow[]>;
+
+  /** Stories of the day (pocket Efi §7). A repeated (user_id, day, n) is skipped; returns the rows written. */
+  insertStories(userId: string, rows: NewStory[]): Promise<StoryRow[]>;
+  /** By n. */
+  storiesForDay(userId: string, day: string): Promise<StoryRow[]>;
 
   /** Newest first. `day` limits to that day; archived scripts are left out unless asked for. */
   listScripts(userId: string, opts: { day?: string; limit: number; includeArchived?: boolean }): Promise<ScriptRow[]>;
@@ -67,6 +74,8 @@ export interface ContentStore {
   markIdeaUsed(userId: string, ideaId: number, topicId: number): Promise<void>;
 }
 
+const TOPIC_COLUMNS = "id, day, title, why, color, source, evidence_video_ids, idea_id, created_at";
+const STORY_COLUMNS = "id, day, n, topic_id, show, text, status";
 const SCRIPT_COLUMNS =
   "id, topic_id, day, title, hook, beats, cta, duration_sec, revision, history, status, created_at, updated_at";
 const JOB_COLUMNS = "id, user_id, kind, payload, state, result, error, created_at, updated_at";
@@ -84,14 +93,26 @@ function must<T>(res: { data: T | null; error: { message: string } | null }, wha
 export function supabaseContentStore(db: SupabaseClient): ContentStore {
   return {
     async topicsForDay(userId, day) {
-      const res = await db.from("topics").select("id, day, title, why, color, source, evidence_video_ids, created_at")
+      const res = await db.from("topics").select(TOPIC_COLUMNS)
         .eq("user_id", userId).eq("day", day).order("color");
       return must(res, "topicsForDay") as TopicRow[];
     },
     async insertTopics(userId, rows) {
       const res = await db.from("topics").insert(rows.map((r) => ({ ...r, user_id: userId })))
-        .select("id, day, title, why, color, source, evidence_video_ids, created_at");
+        .select(TOPIC_COLUMNS);
       return must(res, "insertTopics") as TopicRow[];
+    },
+
+    async insertStories(userId, rows) {
+      if (rows.length === 0) return [];
+      const res = await db.from("stories").upsert(rows.map((r) => ({ ...r, user_id: userId })), {
+        onConflict: "user_id,day,n", ignoreDuplicates: true,
+      }).select(STORY_COLUMNS);
+      return must(res, "insertStories") as StoryRow[];
+    },
+    async storiesForDay(userId, day) {
+      const res = await db.from("stories").select(STORY_COLUMNS).eq("user_id", userId).eq("day", day).order("n");
+      return must(res, "storiesForDay") as StoryRow[];
     },
 
     async listScripts(userId, opts) {

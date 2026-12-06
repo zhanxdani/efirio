@@ -177,6 +177,14 @@ describe("the stories screen", () => {
     expect(startCamera).toHaveBeenCalledWith("user");
   });
 
+  it("until the camera is on, the record button is disabled (a press would record nothing)", async () => {
+    startCamera.mockImplementationOnce(() => new Promise<boolean>(() => {}));
+    await open();
+    expect((screen.getByTestId("story-shutter") as HTMLButtonElement).disabled).toBe(true);
+    act(() => useCamera.setState({ on: true, facing: "user", error: null, stream: new FakeStream([new FakeTrack("video", "cam")]) as unknown as MediaStream }));
+    expect((screen.getByTestId("story-shutter") as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("no voice session: the prompter's microphone does not start, a listening session pauses; the recording's microphone opens and closes on exit", async () => {
     fakeSession.active = true;
     await open();

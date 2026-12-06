@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "zustand";
@@ -139,11 +140,11 @@ const later = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsyn
 const step = () => currentStep(useStudio.getState().p, useStudio.getState().w.stepStarts);
 const dialog = () => screen.queryByRole("alertdialog");
 
-async function open(o: { from?: "task" | null; status?: ScriptFull["status"] } = {}) {
+async function open(o: { from?: "task" | null; status?: ScriptFull["status"]; strict?: boolean } = {}) {
   usePocket.setState({ ...EMPTY_POCKET, from: o.from ?? null, startedAt: o.from === "task" ? Date.now() - 60_000 : null });
   useContent.getState().setScript({ ...script, status: o.status ?? "ready" });
   useStage.getState().setScene("shoot");
-  const r = render(<AppShell />);
+  const r = render(o.strict ? <StrictMode><AppShell /></StrictMode> : <AppShell />);
   await settle(); // the camera starts
   return r;
 }
@@ -189,6 +190,14 @@ describe("phone recorder: the screen", () => {
     expect(useStudio.getState()).toMatchObject({ open: true, phase: "ready" });
     expect(setWalkie).toHaveBeenLastCalledWith(false);
     expect(fakeSession.start).not.toHaveBeenCalled(); // the microphone waits for the take
+  });
+
+  it("until the camera is on, the red circle is disabled (a tap would record nothing)", async () => {
+    camera = "pending";
+    await open();
+    expect((btn("Начать запись") as HTMLButtonElement).disabled).toBe(true);
+    act(() => useCamera.setState({ on: true, facing: "user", error: null, stream: new FakeStream([new FakeTrack("video", "cam")]) as unknown as MediaStream }));
+    expect((btn("Начать запись") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("tapping the text is the next step (the in-frame line shows); ‹ goes back to the start of the step", async () => {
@@ -327,6 +336,16 @@ describe("phone recorder: saving the take", () => {
     expect(usePocket.getState().done).toContain("reel");
     expect(usePocket.getState().lastMinutes).toBe(2);
     expect(screen.queryByTestId("phone-recorder")).toBeNull();
+  });
+
+  it("under StrictMode (its second mount clears the store's origin) «Готово» from the task still goes to «Дело сделано»", async () => {
+    await open({ from: "task", strict: true });
+    await record();
+    await later(2000);
+    await stop();
+    await tap("Сохранить в «Фото»");
+    await tap("Готово");
+    expect(useStage.getState()).toMatchObject({ scene: "task", pocketView: "done" });
   });
 
   it("from today «Готово» goes back to today; ✕ after saving is the same", async () => {

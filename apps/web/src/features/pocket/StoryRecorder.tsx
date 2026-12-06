@@ -264,7 +264,7 @@ export function StoryRecorder() {
               className="rec-shutter rec-hold"
               data-testid="story-shutter"
               data-state={state}
-              disabled={noCamera}
+              disabled={noCamera || (state === "idle" && !stream)} // no camera yet: a press would record nothing
               aria-label={t(state === "recording" ? "stories_rec.stop" : "stories_rec.record")}
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture?.(e.pointerId);

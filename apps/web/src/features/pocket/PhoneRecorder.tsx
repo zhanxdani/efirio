@@ -121,6 +121,9 @@ export function PhoneRecorder({ walkie, onUnavailable }: { walkie: boolean; onUn
   const allow = useRef(false);
   const takeRef = useRef<Take | null>(null);
   const savedRef = useRef(false);
+  // Where the visit came from, read once: the cleanup clears the store's mark (and StrictMode's second mount runs
+  // after such a cleanup), so «Готово» and ✕ must not read it again.
+  const fromTask = useRef(usePocket.getState().from === "task");
   takeRef.current = take;
   savedRef.current = savedOnce;
   const walkieRef = useRef(walkie);
@@ -222,16 +225,15 @@ export function PhoneRecorder({ walkie, onUnavailable }: { walkie: boolean; onUn
   };
   /** «Готово»: to «Дело сделано» when the reel came from the task, to today otherwise. */
   const done = () => {
-    const p = usePocket.getState();
-    if (p.from !== "task") return leave("today");
-    p.finish("reel", Date.now());
+    if (!fromTask.current) return leave("today");
+    usePocket.getState().finish("reel", Date.now());
     leave("task");
     useStage.getState().setPocketView("done");
   };
   const exit = () => {
     if (state === "recording") return void stop(); // the take is kept; ✕ again asks about it
     if (savedOnce || (take === null && savedAny)) return done();
-    guard.confirm(() => leave(usePocket.getState().from === "task" ? "task" : "today"));
+    guard.confirm(() => leave(fromTask.current ? "task" : "today"));
   };
   const again = () => guard.confirm(() => {
     const st = useStudio.getState();
@@ -342,6 +344,7 @@ export function PhoneRecorder({ walkie, onUnavailable }: { walkie: boolean; onUn
               type="button"
               className="rec-shutter"
               data-state={state}
+              disabled={state === "idle" && !stream} // the camera is not on yet: a tap would record nothing
               aria-label={t(state === "recording" ? "recorder.stop" : "recorder.record")}
               onClick={() => void (state === "recording" ? stop() : record())}
             >

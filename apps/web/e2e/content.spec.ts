@@ -64,8 +64,10 @@ test("«Отправь в Телеграм» delivers today's scripts to the bot
 });
 
 test("the teleprompter follows voice, arrows and taps; in shoot mode the model is not called (F-42, F-43)", async ({ page }) => {
-  // on a phone: on a laptop the shoot scene opens the studio (studio.spec.ts)
+  // on a phone whose browser cannot record video (no MediaRecorder): the teleprompter scene. With recording the phone
+  // opens the recorder (pocket.spec.ts), a laptop the studio (studio.spec.ts).
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => void Reflect.deleteProperty(window, "MediaRecorder"));
   await signIn(page);
   await page.request.post(`${API}/dev/content?preset=today`);
   const toToday = async () => {

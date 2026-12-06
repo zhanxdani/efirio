@@ -23,6 +23,8 @@ function useStudioLifecycle(walkie: boolean): void {
   walkieRef.current = walkie;
 
   useEffect(() => {
+    // Set when this studio closes: an answer that comes later belongs to it, not to a studio opened after it.
+    let gone = false;
     const script = useContent.getState().script;
     if (script) useStudio.getState().openFor(script, Date.now());
     // The prompter needs every phrase: no walkie-talkie in the studio (the profile's choice comes back on exit).
@@ -32,7 +34,7 @@ function useStudioLifecycle(walkie: boolean): void {
     if (useStudio.getState().settings.camera) {
       void startCamera().then((ok) => {
         const s = useStudio.getState();
-        if (!s.open || s.phase !== "check") return;
+        if (gone || !s.open || s.phase !== "check") return;
         if (ok) void runFrameCheck({ settle: true });
         else s.startTake(Date.now());
       });
@@ -64,7 +66,6 @@ function useStudioLifecycle(walkie: boolean): void {
 
     // The screen stays on while the studio is open (Wake Lock, where the browser has it); a hidden tab loses it.
     let lock: WakeLockSentinel | null = null;
-    let gone = false;
     const takeLock = () => {
       void navigator.wakeLock?.request("screen").then((l) => {
         if (gone) void l.release().catch(() => {});

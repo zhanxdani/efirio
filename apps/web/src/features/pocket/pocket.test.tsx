@@ -18,7 +18,7 @@ vi.mock("../ration/store", async (orig) => ({
 }));
 vi.mock("../../shared/lib/api", async (orig) => ({ ...(await orig<typeof import("../../shared/lib/api")>()), fetchTts }));
 
-const { useContent } = await import("../content/store");
+const { useContent, refreshContent } = await import("../content/store");
 const { useRation, localDay } = await import("../ration/store");
 const { useStage } = await import("../stage/store");
 const { useVoice } = await import("../voice/controller");
@@ -108,6 +108,17 @@ describe("the task scene", () => {
     expect(screen.getByTestId("task-loading")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByText("На сегодня всё. Отдохни.")).toBeNull();
+  });
+
+  it("cold start on the task scene: today, the idea box and the places are read once the profile is known", () => {
+    // the app opens on «task» before the profile (its time zone) has come: the content owner is not set yet
+    const refresh = vi.mocked(refreshContent);
+    refresh.mockClear();
+    const full = () => refresh.mock.calls.filter(([w]) => w.includes("ideas") && w.includes("locations")).length;
+    render(<TaskScene />);
+    const before = full();
+    act(() => useContent.setState({ owner: { userId: "u1", timezone: "UTC" } }));
+    expect(full()).toBe(before + 1);
   });
 
   it("nothing fits → «На сегодня всё», what was done today and the idea hint", () => {

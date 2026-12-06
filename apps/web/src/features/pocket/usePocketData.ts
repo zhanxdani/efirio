@@ -30,20 +30,23 @@ export function usePocketData(): PocketData {
   const ideas = useContent((s) => s.ideas);
   const locations = useContent((s) => s.locations);
   const ration = useRation((s) => s.view);
+  // the content store reads only once it knows whose data and which day (the profile's zone): on a cold start the
+  // task scene is open before that, so the reading waits for it
+  const ready = useContent((s) => s.owner !== null);
   const [mealTimes, setMealTimes] = useState<string[] | null>(null);
   const day = localDay(now, timezone);
 
   useEffect(() => {
     if (scene !== "task") return;
     usePocket.getState().newDay(day);
-    void refreshContent(["today", "ideas", "locations"]);
+    if (ready) void refreshContent(["today", "ideas", "locations"]);
     if (!userId) return;
     let live = true;
     fetchMealTimes(userId, day).then((m) => live && setMealTimes(m)).catch(() => live && setMealTimes(null));
     return () => {
       live = false;
     };
-  }, [scene, userId, day]);
+  }, [scene, userId, day, ready]);
 
   return {
     today,

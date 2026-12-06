@@ -93,3 +93,52 @@ describe("startCamera with a side (pocket Efi: the rear camera)", () => {
     expect(useCamera.getState()).toMatchObject({ on: true, facing: "environment" });
   });
 });
+
+describe("startCamera started again while a start is on its way (React StrictMode, a quick close and open)", () => {
+  afterEach(() => {
+    stopCamera();
+    vi.restoreAllMocks();
+  });
+
+  it("the latest start wins: the hidden capture video keeps the live stream, the superseded one is stopped", async () => {
+    type Stream = { getTracks: () => { stop: ReturnType<typeof vi.fn> }[] };
+    const streams: Stream[] = [];
+    const gum: ((s: Stream) => void)[] = [];
+    const plays: (() => void)[] = [];
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: () => new Promise<Stream>((resolve) => {
+          const t = [{ stop: vi.fn() }];
+          const s = { getTracks: () => t };
+          streams.push(s);
+          gum.push(() => resolve(s));
+        }),
+      },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => new Promise<void>((r) => void plays.push(r)));
+    const flush = () => new Promise((r) => setTimeout(r, 0));
+
+    // mount: the first start; the cleanup stops the camera; the second mount starts it again
+    const first = startCamera("environment");
+    stopCamera();
+    const second = startCamera("environment");
+    await flush();
+    gum[0]!(streams[0]!); // the first stream comes …
+    await flush();
+    gum[1]!(streams[1]!); // … then the second, while the first one's video is still starting
+    await flush();
+    plays[0]?.();
+    // the first mount is gone: it turns off what it started, as RearViewfinder does
+    if (await first) stopCamera();
+    plays[1]?.();
+    expect(await second).toBe(true);
+
+    const hidden = document.querySelector<HTMLVideoElement>('video[aria-hidden="true"]')!;
+    expect(useCamera.getState()).toMatchObject({ on: true, facing: "environment" });
+    expect(useCamera.getState().stream).toBe(streams[1]);
+    expect(hidden.srcObject).toBe(streams[1]);
+    expect(streams[0]!.getTracks()[0]!.stop).toHaveBeenCalled();
+    expect(streams[1]!.getTracks()[0]!.stop).not.toHaveBeenCalled();
+  });
+});

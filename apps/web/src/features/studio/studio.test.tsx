@@ -77,7 +77,7 @@ const today: TodayView = {
   extra: [],
   writing: 0,
   shot: 1,
-  total: 3,
+  total: 3, stories: [], topicsAt: null,
 };
 
 const release = vi.fn(() => Promise.resolve());
@@ -256,6 +256,18 @@ describe("laptop studio screen", () => {
     expect(release).toHaveBeenCalled();
     expect(exitFullscreen).toHaveBeenCalled();
     expect(screen.queryByTestId("studio")).toBeNull();
+  });
+
+  it("a camera answer that comes after the studio closed and opened again changes nothing in the new studio", async () => {
+    // StrictMode's second mount, or a quick exit and «Начать съёмку»: the first start is overtaken and answers false
+    const answers: ((ok: boolean) => void)[] = [];
+    const later = () => new Promise<boolean>((r) => void answers.push(r));
+    startCamera.mockImplementationOnce(later).mockImplementationOnce(later);
+    openStudio({ camera: true }).unmount();
+    openStudio({ camera: true });
+    expect(useStudio.getState().phase).toBe("check");
+    await act(async () => answers[0]!(false));
+    expect(useStudio.getState().phase).toBe("check");
   });
 
   it("no microphone access: an explanation, and the text goes by itself", () => {

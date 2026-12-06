@@ -28,6 +28,10 @@ const SW = await import(new URL("../supabase/functions/_shared/script-words.ts",
 const FC = await import(new URL("../supabase/functions/_shared/frame-check.ts", import.meta.url).href);
 // Stage 4: the same fixtures as SERVICES_MODE=mock (research.ts): three test accounts, a missing and a closed one.
 const RS = await import(new URL("../supabase/functions/_shared/research.ts", import.meta.url).href);
+// Pocket Efi: the same mock place look and food guess as SERVICES_MODE=mock, and the voices' preview line.
+const PC = await import(new URL("../supabase/functions/_shared/place-check.ts", import.meta.url).href);
+const FP = await import(new URL("../supabase/functions/_shared/food-photo.ts", import.meta.url).href);
+const VO = await import(new URL("../supabase/functions/_shared/voices.ts", import.meta.url).href);
 
 const PORT = Number(process.env.PORT ?? 54321);
 let CAP0 = process.env.MOCK_CAP0 === "1";
@@ -36,8 +40,8 @@ let polls = 0;
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const USER = { id: "00000000-0000-0000-0000-0000000000aa", aud: "authenticated", role: "authenticated", email: "tg_1@users.invalid", app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
-const token = () => `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USER.id, role: "authenticated", aud: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 })}.mock`;
-const session = () => ({ access_token: token(), refresh_token: "mock-refresh", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: USER });
+const token = () => `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USER.id, role: "authenticated", aud: "authenticated", exp: Math.floor(Date.now() / 1000) + 2 * 86400 })}.mock`;
+const session = () => ({ access_token: token(), refresh_token: "mock-refresh", token_type: "bearer", expires_in: 2 * 86400, expires_at: Math.floor(Date.now() / 1000) + 2 * 86400, user: USER });
 
 const profile = { id: USER.id, display_name: "Айгерим", first_name: "Айгерим", assistant_name: "Эфи", accent: "fuchsia", tone: "friendly", timezone: "Asia/Bishkek", voice_key: "v1", walkie_mode: false };
 let transcriptNext = process.env.MOCK_TRANSCRIPT ?? "что у меня в руках";
@@ -135,6 +139,8 @@ function rationView() {
 }
 function rationPreset(name) {
   nutrition = null; food = []; weights = [];
+  // a complete profile and no food yet (pocket Efi: the meal task)
+  if (name === "profile") saveNutrition({ sex: "female", birth_year: 1996, height_cm: 165, weight_kg: 68.4, activity: "light", goal_weight_kg: 66.4, goal_date: R.addDays(today(), 60) });
   if (name === "chips") {
     const back = (d) => R.addDays(today(), -d);
     weights = [[29, 70.2], [24, 69.9], [18, 69.6], [12, 69.3], [6, 68.9], [0, 68.4]].map(([d, kg]) => ({ day: back(d), kg }));
@@ -147,7 +153,7 @@ function rationPreset(name) {
 // §10.3, the same idea as supabase/functions/_shared/safety.ts (shortened for the stand)
 // --- content (stage 3): topics, scripts, jobs, places, Telegram -----------------------------------
 //   MOCK_JOB_MS=1500                         -> how long a background job "writes"
-//   POST /dev/content?preset=today|empty     -> three topics with scripts at once, or nothing
+//   POST /dev/content?preset=today|empty     -> three topics with scripts and three stories at once, or nothing
 //   GET  /dev/telegram                       -> what the bot would have sent
 const JOB_MS = Number(process.env.MOCK_JOB_MS ?? 1500);
 const writer = W.createMockWriter();
@@ -156,6 +162,9 @@ let topics = [];
 let scripts = [];
 let jobs = [];
 let locations = [];
+// Pocket Efi: the day's three stories (with the topics) and the idea bank
+let stories = [];
+let ideas = [];
 const photos = new Map();
 const tgSent = [];
 const jobEvents = [];
@@ -188,9 +197,9 @@ function addScript(body, topicId) {
 async function runJob(j) {
   j.state = "running";
   if (j.kind === "topics") {
-    const r = await writer.topics(wprofile(), today());
+    const r = await writer.topics(wprofile(), today(), []);
     const ids = [];
-    r.value.forEach((t, i) => {
+    r.value.topics.forEach((t, i) => {
       const topic = { id: ++cseq, day: today(), title: t.title, why: t.why, color: ["a", "b", "c"][i], source: "niche" };
       topics.push(topic);
       ids.push(addScript(t.script, topic.id).id);
@@ -290,7 +299,7 @@ async function finishRun(run) {
     run.state = step;
     await sleep(RUN_MS);
   }
-  const { batchId } = await analyzer.submit({ profile: wprofile(), day: today(), strong: chosen.map((v) => ({ ...v, transcript: null })), total: mine.length, accounts: usernames });
+  const { batchId } = await analyzer.submit({ profile: wprofile(), day: today(), strong: chosen.map((v) => ({ ...v, transcript: null })), total: mine.length, accounts: usernames, ideas: [] });
   const r = await analyzer.result(batchId, chosen.map((v) => v.id));
   r.value.topics.forEach((t, i) => {
     const topic = { id: ++cseq, day: today(), title: t.title, why: t.why, color: ["a", "b", "c"][i], source: "research", evidence_video_ids: t.evidence };
@@ -397,6 +406,7 @@ const send = (res, status, body, extra = {}) => {
   res.end(body === undefined ? "" : JSON.stringify(body));
 };
 const readBody = (req) => new Promise((resolve) => { const c = []; req.on("data", (d) => c.push(d)); req.on("end", () => resolve(Buffer.concat(c))); });
+const VOICES = [{ key: "v1", label: "Talia" }, { key: "v2", label: "Jade" }, { key: "v3", label: "Elara" }];
 const sse = (res, type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -431,6 +441,19 @@ http.createServer(async (req, res) => {
     return send(res, 200, single ? rows[0] ?? null : rows);
   }
   if (path === "/rest/v1/jobs") return send(res, 200, where(url, withUser(jobs)));
+  if (path === "/rest/v1/stories" && req.method === "PATCH") {
+    const patch = JSON.parse((await readBody(req)).toString() || "{}");
+    for (const x of where(url, withUser(stories))) if (patch.status === "shot") stories.find((y) => y.id === x.id).status = "shot";
+    return send(res, 204);
+  }
+  if (path === "/rest/v1/stories") return send(res, 200, where(url, withUser(stories)).sort((a, b) => a.n - b.n));
+  if (path === "/rest/v1/ideas" && req.method === "DELETE") {
+    const gone = new Set(where(url, withUser(ideas)).map((i) => i.id));
+    ideas = ideas.filter((i) => !gone.has(i.id));
+    return send(res, 204);
+  }
+  if (path === "/rest/v1/ideas") return send(res, 200, where(url, withUser(ideas)).sort((a, b) => b.created_at.localeCompare(a.created_at)));
+  if (path === "/rest/v1/rpc/touch_seen") { await readBody(req); return send(res, 204); }
   if (path === "/rest/v1/memory_facts" && req.method === "DELETE") {
     const gone = new Set(where(url, withUser(facts)).map((f) => f.id));
     facts = facts.filter((f) => !gone.has(f.id));
@@ -484,6 +507,7 @@ http.createServer(async (req, res) => {
     const since = /gte\.(\d{4}-\d{2}-\d{2})/.exec(url.searchParams.get("day") ?? "")?.[1] ?? "0000";
     return send(res, 200, weights.filter((w) => w.day >= since));
   }
+  if (path === "/rest/v1/food_log" && req.method === "GET") return send(res, 200, where(url, withUser(liveFood())).map((f) => ({ created_at: f.created_at })));
   if (path === "/rest/v1/food_log" && req.method === "PATCH") {
     const id = Number(/eq\.(\d+)/.exec(url.searchParams.get("id") ?? "")?.[1]);
     const f = food.find((x) => x.id === id && !x.deleted_at);
@@ -496,6 +520,23 @@ http.createServer(async (req, res) => {
     const parts = multipart(await readBody(req), req.headers["content-type"]);
     const name = parts.name?.data.toString("utf8").trim();
     const frame = parts.frame?.data;
+    const isJpeg = !!frame && frame[0] === 0xff && frame[1] === 0xd8;
+    if (parts.action?.data.toString() === "place_check") {
+      if (!isJpeg) return send(res, 400, { error: { code: "invalid", message: "frame" } });
+      return send(res, 200, (await PC.createMockPlaceChecker().check()).value);
+    }
+    if (parts.action?.data.toString() === "food_photo") {
+      // as app-actions: the dishes go through the same path as voice and hand entries, the answer has the ration
+      if (!isJpeg) return send(res, 400, { error: { code: "invalid", message: "frame" } });
+      const guess = (await FP.createMockFoodPhoto().guess(frame)).value;
+      if (!guess.items.length) return send(res, 422, { error: { code: "not_food", message: "no food in the photo" } });
+      const rows = FP.toFoodItems(guess).map((i) => {
+        const f = { id: ++seq, day: today(), name: i.name, qty: i.qty ?? null, unit: i.unit ?? null, kcal: i.kcal, source: "camera", deleted_at: null, created_at: new Date().toISOString() };
+        food.push(f);
+        return { id: f.id, name: f.name, qty: f.qty, unit: f.unit, kcal: f.kcal };
+      });
+      return send(res, 200, { items: rows, ration: rationView(), soft: false });
+    }
     if (parts.action?.data.toString() === "frame_check") {
       if (!frame || frame[0] !== 0xff || frame[1] !== 0xd8) return send(res, 400, { error: { code: "invalid", message: "frame" } });
       const r = await FC.createMockFrameChecker().check();
@@ -524,6 +565,13 @@ http.createServer(async (req, res) => {
     if (action === "telegram_send") {
       const n = sendScripts(Array.isArray(payload.ids) ? payload.ids : []);
       return n ? send(res, 200, { sent: n }) : send(res, 409, { error: { code: "nothing_to_send", message: "nothing" } });
+    }
+    if (action === "voices") return send(res, 200, { voices: VOICES });
+    if (action === "voice_preview") {
+      if (!VOICES.some((v) => v.key === payload.voice_key)) return send(res, 400, { error: { code: "invalid", message: "unknown voice" } });
+      const id = randomUUID();
+      ttsQueue.set(id, VO.previewLine(profile.assistant_name));
+      return send(res, 200, { tts_id: id });
     }
     if (action === "account_delete") {
       if (payload.confirm !== true) return send(res, 400, { error: { code: "invalid", message: "payload must be {confirm: true}" } });
@@ -581,11 +629,13 @@ http.createServer(async (req, res) => {
   if (path === "/dev/telegram") return send(res, 200, tgSent);
   if (path === "/dev/job-events") return send(res, 200, jobEvents);
   if (path === "/dev/content") {
-    topics = []; scripts = []; jobs = [];
+    topics = []; scripts = []; jobs = []; stories = [];
     if (url.searchParams.get("preset") === "today") {
       const j = { id: ++cseq, kind: "topics", payload: { day: today() }, state: "queued", result: null, error: null, created_at: new Date().toISOString() };
       jobs.push(j);
       await runJob(j); // at once, without the background timer
+      const lines = [["кухня, кружка в руке", "Доброе утро. Пока малыш спит, у меня десять минут."], ["стол у окна", "Вот что я успеваю за эти десять минут."], ["лицо крупно", "А как проходит ваше утро? Пишите в ответ."]];
+      stories = lines.map(([show, text], i) => ({ id: ++cseq, day: today(), n: i + 1, show, text, status: "ready" }));
     }
     return send(res, 200, todayView());
   }
@@ -597,7 +647,7 @@ http.createServer(async (req, res) => {
     }
     return send(res, 200, researchView());
   }
-  if (path === "/dev/reset") { competitors = []; videos = []; runs = []; turns.length = 0; messages.length = 0; ttsQueue.clear(); topics = []; scripts = []; jobs = []; locations = []; photos.clear(); tgSent.length = 0; jobEvents.length = 0; voiceLeft = 360; shootLeft = SHOOT_SECONDS; profile.walkie_mode = false; transcriptNext = "что у меня в руках"; rationPreset("empty"); return send(res, 200, { ok: true }); }
+  if (path === "/dev/reset") { competitors = []; videos = []; runs = []; turns.length = 0; messages.length = 0; ttsQueue.clear(); topics = []; scripts = []; jobs = []; locations = []; photos.clear(); tgSent.length = 0; jobEvents.length = 0; stories = []; ideas = []; Object.assign(profile, { tone: "friendly", assistant_name: "Эфи", voice_key: "v1", display_name: "Айгерим" }); voiceLeft = 360; shootLeft = SHOOT_SECONDS; profile.walkie_mode = false; transcriptNext = "что у меня в руках"; rationPreset("empty"); return send(res, 200, { ok: true }); }
 
   if (path === "/functions/v1/tts" && req.method === "POST") {
     const { id, warm } = JSON.parse((await readBody(req)).toString() || "{}");
@@ -623,6 +673,7 @@ http.createServer(async (req, res) => {
     }
     const audio = parts.audio?.data ?? null;
     const frame = parts.frame?.data ?? null;
+    const idea = parts.idea?.data.toString() === "1";
     const hasFrame = !!frame && frame[0] === 0xff && frame[1] === 0xd8 && frame[2] === 0xff;
     let text = parts.text?.data.toString("utf8") ?? "";
     const seconds = audio ? wavSeconds(audio) : null;
@@ -653,10 +704,21 @@ http.createServer(async (req, res) => {
         sse(res, "done", { message_id: null, timings: {}, voice_seconds_left: Math.round(shootLeft) });
         return res.end();
       }
-      sse(res, "transcript", { text });
+      if (!idea) sse(res, "transcript", { text });
     }
-    turns.push({ via: audio ? "voice" : "text", seconds, audioBytes: audio?.length ?? 0, frameBytes: hasFrame ? frame.length : 0, text });
+    turns.push({ via: audio ? "voice" : "text", seconds, audioBytes: audio?.length ?? 0, frameBytes: hasFrame ? frame.length : 0, text, ...(idea ? { idea: true } : {}) });
     if ([...text.trim()].length < 2) { sse(res, "error", { code: "empty" }); return res.end(); }
+    if (idea) {
+      // pocket Efi §6: the words go to the bank as said; no model, nothing spoken, not a conversation message
+      const words = text.trim();
+      const same = ideas.find((i) => i.text.toLowerCase() === words.toLowerCase());
+      if (!same && ideas.length >= 100) { sse(res, "error", { code: "ideas_full" }); return res.end(); }
+      const row = same ?? { id: ++cseq, text: words, used_topic_id: null, created_at: new Date().toISOString() };
+      if (!same) ideas.push(row);
+      sse(res, "idea", { id: row.id, text: row.text, duplicate: !!same });
+      sse(res, "done", { message_id: null, timings: {}, voice_seconds_left: Math.round(voiceLeft) });
+      return res.end();
+    }
     let reply;
     let preface = null;
     if (RISK.test(text)) {

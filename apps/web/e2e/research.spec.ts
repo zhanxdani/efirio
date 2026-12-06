@@ -78,6 +78,8 @@ test("competitors by hand (F-44): a bad name is refused, a link is accepted, a c
   await expect(scene.getByRole("alert")).toHaveText("Этот аккаунт уже в списке.");
   // the same list in the settings
   await page.getByRole("navigation", { name: "Сцены" }).getByRole("button", { name: /^Настройки/ }).click();
+  // the settings page keeps each list under its row (pocket Efi §16): open «Конкуренты»
+  await page.getByRole("region", { name: "Настройки" }).getByRole("button", { name: /^Конкуренты/ }).click();
   const list = page.getByTestId("competitors");
   await expect(list.getByText("@dana_kz")).toBeVisible();
   await list.getByRole("button", { name: "Убрать @dana_kz" }).click();

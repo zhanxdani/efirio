@@ -5,6 +5,7 @@ import { readResearchScene } from "../../types/db";
 import type { ResearchBar, ResearchView } from "../../types/db";
 import { ResearchScene } from "./ResearchScene";
 import { normalizeUsername, strongIds, useResearch } from "./store";
+import { useStage } from "../stage/store";
 
 const bar = (id: number, views: number, topic: ResearchBar["topic"] = null): ResearchBar => ({
   id, username: id % 2 ? "aidana.vlog" : "dana_kz", views, likes: 10, comments: 2, posted_at: `2026-10-${String(10 + id).padStart(2, "0")}T08:00:00Z`,
@@ -81,6 +82,14 @@ describe("the research scene (SPEC F-49)", () => {
     raf.mockRestore();
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it("«Изменить список» opens the settings on the competitors (a phone: the menu sheet's page)", () => {
+    useResearch.getState().set(view);
+    useStage.setState({ scene: "research", menuOpen: false, menuPage: "menu", settingsRow: null });
+    render(<ResearchScene />);
+    fireEvent.click(screen.getByRole("button", { name: "Изменить список" }));
+    expect(useStage.getState()).toMatchObject({ scene: "research", menuOpen: true, menuPage: "settings", settingsRow: "competitors" });
   });
 
   it("no competitors: the scene asks to add them and shows the form", () => {

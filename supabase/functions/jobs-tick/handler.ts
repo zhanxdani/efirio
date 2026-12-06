@@ -8,6 +8,11 @@
 // 5. Night summaries (smarter Efi, F-54a): at 03:00–05:00 local, one short summary of the previous local day per
 //    blogger who talked (one Haiku call, at most 5 a tick, none while paused or over the cap, none for a day of hard
 //    words). They are cleaned up after 7 days with the rest (index.ts).
+// 6. Night topics (pocket Efi §8): at 05:00–06:00 local, topics of the day (with three stories and bank ideas) for
+//    everyone seen in the last 3 days, notifications and the bot aside; the job event is silent in the app. A night
+//    research run still going holds them until 05:50. A night whose writing fails is tried twice, not every minute.
+//    Pause, cap and the daily script limit stay inside startJob;
+//    the digest then finds the topics ready (or the job pending) and does not write its own.
 // TODO(spec): the cap notifications (§9.6.4) arrive in stage 5.
 import type { LlmClient } from "../_shared/claude.ts";
 import { fail, json } from "../_shared/cors.ts";
@@ -39,6 +44,14 @@ export const NIGHT_FROM = "03:00";
 export const NIGHT_TO = "05:00";
 /** The digest goes out within this window after digest_time; later that day it is skipped (no «Доброе утро» at night). */
 export const DIGEST_WINDOW_MIN = 120;
+/** Night topics (step 6): the window, the last call while a night research run is still going, who counts as active. */
+export const MORNING_FROM = "05:00";
+export const MORNING_TO = "06:00";
+export const MORNING_LAST_CALL = "05:50";
+export const SEEN_DAYS = 3;
+/** A night whose topics fail is tried this many times, not every minute of the window: each try is a paid call and
+ *  one of the blogger's script jobs of the day. */
+export const NIGHT_TOPIC_TRIES = 2;
 /** The crisis check reads the whole day (not only what the summary reads). */
 const SUMMARY_SCAN_MESSAGES = 1000;
 /** A cap notification key lives longer than a month. */
@@ -97,6 +110,30 @@ async function nightSummaries(deps: TickDeps & { llm: LlmClient; model: string }
   return (await Promise.all(calls)).filter(Boolean).length;
 }
 
+/** Step 6: one `topics` job per blogger seen in SEEN_DAYS whose 05:00–06:00 it is and who has no topics today. */
+async function nightTopics(deps: TickDeps, now: Date): Promise<number> {
+  let started = 0;
+  // The same query as the night summaries: active profiles by last_seen_at.
+  for (const c of await deps.store.summaryCandidates(new Date(now.getTime() - SEEN_DAYS * 86_400_000).toISOString())) {
+    const local = localTime(now, c.timezone);
+    if (local < MORNING_FROM || local >= MORNING_TO) continue;
+    const today = localDay(now, c.timezone);
+    if ((await deps.store.topicsForDay(c.id, today)).length > 0) continue;
+    if ((await deps.store.pendingJobs(c.id)).some((j) => j.kind === "topics")) continue;
+    // topics jobs of this local day that left no topics have failed: after NIGHT_TOPIC_TRIES of them the night gives up
+    if ((await deps.store.countJobsSince(c.id, localMidnightIso(now, c.timezone), ["topics"])) >= NIGHT_TOPIC_TRIES) continue;
+    if (local < MORNING_LAST_CALL) {
+      const runs = await deps.store.runsSince(c.id, localMidnightIso(now, c.timezone));
+      if (runs.some((r) => !["done", "failed"].includes(r.state))) continue; // its topics are coming
+    }
+    const profile = await deps.store.getProfileById(c.id);
+    if (!profile) continue;
+    const ctx: ContentCtx = { store: deps.store, userId: c.id, profile, now, writer: deps.writer, tg: deps.tg, background: deps.background };
+    if ((await startJob(ctx, "topics", { day: today, night: true })).ok) started++;
+  }
+  return started;
+}
+
 export interface TickDeps {
   store: Store;
   writer: ScriptWriter;
@@ -133,7 +170,9 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
   if (!deps.cronSecret || !timingSafeEqual(secret, deps.cronSecret)) return fail("unauthorized", "bad cron secret", 401);
 
   const now = deps.now();
-  const report = { rerun: 0, digests: 0, topics_started: 0, research_steps: 0, research_started: 0, cap_notes: 0, summaries: 0 };
+  const report = {
+    rerun: 0, digests: 0, topics_started: 0, night_topics: 0, research_steps: 0, research_started: 0, cap_notes: 0, summaries: 0,
+  };
 
   // 0. the monthly cap: the owner hears at 50, 80 and 100 % once a month (F-58). rate_limit_hit serves as a
   //    once-only flag; the key carries the cap, so a raised cap notifies again when it is reached.
@@ -178,6 +217,12 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
     deps.background(runJob({ store: deps.store, writer: deps.writer, now: deps.now }, j.id));
     report.rerun++;
   }
+
+  // 6. night topics, before the digest (so the digest does not start its own job)
+  report.night_topics = await nightTopics(deps, now).catch((e) => {
+    console.error("night topics", e instanceof Error ? e.message : e);
+    return 0;
+  });
 
   // 2. the morning digest by niche
   for (const c of await deps.store.digestCandidates()) {

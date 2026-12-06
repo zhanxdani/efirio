@@ -3,7 +3,7 @@
 export const ACCENTS = ["lime", "cobalt", "violet", "emerald", "fuchsia", "powder"] as const;
 export type Accent = (typeof ACCENTS)[number];
 
-export const SCENES = ["today", "camera", "ration", "research", "scripts", "script", "locations", "shoot", "settings"] as const;
+export const SCENES = ["today", "task", "camera", "ration", "research", "scripts", "script", "locations", "shoot", "settings"] as const;
 export type Scene = (typeof SCENES)[number];
 
 export function isAccent(v: unknown): v is Accent {
@@ -139,6 +139,27 @@ export interface TodayView {
   jobs?: JobLite[];
   shot: number;
   total: number;
+  /** Three stories of the day (pocket Efi), by n; empty until the topics are written. */
+  stories: StoryCard[];
+  /** created_at of the day's first topic (the menu dot); null when there are none or the server did not say. */
+  topicsAt: string | null;
+}
+
+/** One story of the day: what to show and the exact words (10–15 s). */
+export interface StoryCard {
+  id: number;
+  n: number;
+  show: string;
+  text: string;
+  status: "ready" | "shot";
+}
+
+/** An idea from the box (копилка идей), newest first. */
+export interface IdeaCard {
+  id: number;
+  text: string;
+  used_topic_id: number | null;
+  created_at: string;
 }
 
 export interface ScriptsView {
@@ -188,7 +209,16 @@ export function readContentScene(scene: Scene, data: unknown):
   | { locations: LocationCard[] }
   | null {
   if (!isObj(data)) return null;
-  if (scene === "today" && isObj(data.today) && Array.isArray(data.today.topics)) return { today: data.today as unknown as TodayView };
+  if (scene === "today" && isObj(data.today) && Array.isArray(data.today.topics)) {
+    const t = data.today;
+    return {
+      today: {
+        ...(t as unknown as TodayView),
+        stories: Array.isArray(t.stories) ? (t.stories as StoryCard[]) : [],
+        topicsAt: typeof t.topicsAt === "string" ? t.topicsAt : null,
+      },
+    };
+  }
   if (scene === "scripts" && isObj(data.scripts) && Array.isArray(data.scripts.scripts)) return { scripts: data.scripts as unknown as ScriptsView };
   if ((scene === "script" || scene === "shoot") && isObj(data.script) && Array.isArray(data.script.beats)) {
     return { script: data.script as unknown as ScriptFull };
@@ -262,4 +292,34 @@ export interface FrameCheck {
   summary: string;
   /** light, background, face, in this order. */
   checks: FrameCheckItem[];
+}
+
+/** «Место» (pocket Efi): the answer of app-actions place_check, one rear-camera frame. */
+export type PlaceMarkKey = "light" | "background";
+
+export interface PlaceMark {
+  key: PlaceMarkKey;
+  note: string;
+  /** A cell of the 3×3 grid (1–9, left to right, top to bottom). */
+  cell: number;
+}
+
+export interface PlaceCheck {
+  summary: string;
+  /** A short name for the place, may be empty. */
+  name: string;
+  marks: PlaceMark[];
+}
+
+/** «Еда по фото»: what app-actions food_photo wrote, the new ration and the soft mode flag. */
+export interface FoodPhotoResult {
+  items: FoodEntry[];
+  ration: RationView;
+  soft: boolean;
+}
+
+/** One of the voices to choose from in settings. */
+export interface VoiceOption {
+  key: string;
+  label: string;
 }

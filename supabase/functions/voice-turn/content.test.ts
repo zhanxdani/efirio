@@ -108,6 +108,19 @@ Deno.test("«Напиши ещё один про утро»: a background script
   assertEquals(store.messages.at(-1)!.via, "event");
 });
 
+Deno.test("job_done for a night topics job is silent: only done, no scene, no say, no tts, no message", async () => {
+  const { deps, store } = await setup();
+  const job = await store.createJob("u1", "topics", { day: "2026-11-17", night: true });
+  await store.finishJob(job.id, "done", { topic_ids: [] }, null);
+  const ev = await events(await handleVoiceTurn(new Request("https://x/", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ event: { event: "job_done", job_id: job.id, voice: true } }),
+  }), deps));
+  assertEquals(ev.map((e) => e.type), ["done"]);
+  assertEquals(store.messages.length, 0);
+  assertEquals(store.tts.length, 0);
+});
+
 Deno.test("job_done for someone else's or an unfinished job is refused; no model is called for events", async () => {
   const { deps, store, requests } = await setup();
   const j = await store.createJob("u1", "script", { brief: "x" });

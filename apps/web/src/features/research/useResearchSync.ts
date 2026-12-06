@@ -26,9 +26,11 @@ export function useResearchSync() {
     void refreshResearch();
   }, [userId, timezone]);
 
+  // the competitors' count of the settings: the scene on a laptop, the menu sheet's page on a phone
+  const settingsSheet = useStage((s) => s.menuOpen && s.menuPage === "settings");
   useEffect(() => {
-    if (scene === "research" || scene === "settings") void refreshResearch();
-  }, [scene]);
+    if (scene === "research" || scene === "settings" || settingsSheet) void refreshResearch();
+  }, [scene, settingsSheet]);
 
   useEffect(() => {
     if (open) {

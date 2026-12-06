@@ -28,7 +28,7 @@ export function useContentSync() {
 
   useEffect(() => {
     if (scene === "today") void refreshContent(["today"]);
-    if (scene === "scripts") void refreshContent(["scripts"]);
+    if (scene === "scripts") void refreshContent(["scripts", "ideas"]); // the idea bank lives there too (pocket Efi §6)
     if (scene === "locations") void refreshContent(["locations"]);
   }, [scene]);
 

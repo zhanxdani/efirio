@@ -64,6 +64,21 @@
 :root[data-accent="powder"] { --accent: #ffb8d2; --on-accent: #1c1530; }
 
 /* low screens (iPhone SE, a short laptop window): the login tightens so its button stays in view */
+/* the settings page in the light menu sheet (pocket Efi §16): the stage's tokens take the light layer's inks */
+.on-light {
+  --stage: var(--bg);
+  --stage-2: var(--surface);
+  --stage-3: var(--surface-2);
+  --stage-line: var(--line);
+  --s-ink: var(--ink);
+  --s-ink-2: var(--ink-2);
+  --s-ink-3: var(--ink-3);
+  --s-mute: var(--ink-3);
+  --s-ok: var(--ok);
+  --s-warn: var(--warn);
+  --s-danger: var(--danger);
+}
+
 @custom-variant short (@media (max-height: 680px));
 
 @theme inline {
@@ -496,3 +511,115 @@ body {
   content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 50;
   box-shadow: inset 0 0 0 16px #fff8ef, inset 0 0 40px 18px rgba(255, 246, 232, 0.75);
 }
+
+/* ---------- phone recorder (pocket Efi §4, prototype screens 2–3) ---------- */
+.rec { position: fixed; inset: 0; z-index: 30; background: #000; color: #fff; overflow: hidden; }
+.rec-feed { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.rec-top { position: absolute; left: 0; right: 0; top: 0; z-index: 5; padding: calc(env(safe-area-inset-top) + 12px) 14px 0; }
+.rec-segs { display: flex; gap: 6px; }
+.rec-segs i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.3); }
+.rec-segs i[data-state="done"] { background: #fff; }
+.rec-segs i[data-state="current"] { background: var(--accent); }
+.rec-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.rec-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.rec-chip i { width: 9px; height: 9px; border-radius: 50%; background: #ff4a4a; animation: rec-blink 1s steps(1) infinite; }
+@keyframes rec-blink { 50% { opacity: 0.2; } }
+.rec-x { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, 0.45); color: #fff; }
+/* the text by the lens: a dark gradient, the step's in-frame line, then about four lines of words */
+.rec-text {
+  position: absolute; left: 0; right: 0; top: 0; z-index: 4; display: block; width: 100%; text-align: left; color: inherit;
+  padding: calc(env(safe-area-inset-top) + 92px) 22px 60px;
+  background: linear-gradient(rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.5) 62%, transparent);
+}
+.rec-show { display: block; font-size: 14px; font-weight: 600; color: #ffd0e2; margin-bottom: 10px; }
+.rec-show.held { font-size: 24px; line-height: 1.3; color: #fff; }
+.rec-say { display: block; height: calc(4 * 1.3em); overflow: hidden; font-size: 27px; line-height: 1.3; font-weight: 600; color: rgba(255, 255, 255, 0.45); }
+.rec-flow { display: block; transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.rec-flow .r { color: #fff; }
+.rec-flow .c { color: #fff; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 4px; text-underline-offset: 7px; }
+.rec-bot {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 26px calc(env(safe-area-inset-bottom) + 32px);
+}
+.rec-hint { position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 124px); text-align: center; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
+.rec-hint span { background: rgba(0, 0, 0, 0.45); padding: 5px 10px; border-radius: 999px; }
+.rec-round, .rec-round-gap { width: 50px; height: 50px; border-radius: 50%; }
+.rec-round { display: grid; place-items: center; background: rgba(0, 0, 0, 0.45); color: #fff; }
+.rec-shutter { width: 78px; height: 78px; border-radius: 50%; border: 5px solid #fff; display: grid; place-items: center; }
+.rec-shutter i { width: 60px; height: 60px; border-radius: 50%; background: #ff4a4a; transition: all 0.2s; }
+.rec-shutter[data-state="recording"] i { width: 28px; height: 28px; border-radius: 8px; }
+.rec-shutter.rec-photo i { background: #fff; }
+.rec-shutter:disabled { opacity: 0.6; }
+/* «Дубль снят» over the camera: the stage colours */
+.rec-saved {
+  position: absolute; inset: 0; z-index: 6; overflow-y: auto; background: var(--stage); color: var(--s-ink);
+  padding: calc(env(safe-area-inset-top) + 12px) 22px calc(env(safe-area-inset-bottom) + 24px);
+}
+.rec-saved .rec-x { background: var(--stage-2); color: var(--s-ink); }
+.rec-thumb { position: relative; margin-top: 14px; aspect-ratio: 9 / 16; max-height: 46dvh; margin-inline: auto; border-radius: 22px; overflow: hidden; background: #000; }
+.rec-thumb video { width: 100%; height: 100%; object-fit: cover; }
+.rec-dialog-back { position: absolute; inset: 0; z-index: 10; display: grid; place-items: end center; padding: 16px; background: rgba(0, 0, 0, 0.5); }
+.rec-dialog { width: 100%; max-width: 420px; border-radius: 24px; padding: 20px; background: var(--stage); color: var(--s-ink); margin-bottom: env(safe-area-inset-bottom); }
+@media (prefers-reduced-motion: reduce) {
+  .rec-flow, .rec-shutter i { transition: none; }
+  .rec-chip i { animation: none; }
+}
+/* stories: the phrase stands whole; hold the button (no long-press menu); the ring is 15 seconds */
+.rec-say-all { height: auto; max-height: 7.8em; font-size: 24px; color: #fff; }
+.rec-hold { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.rec-ring { position: absolute; inset: -9px; width: 96px; height: 96px; transform: rotate(-90deg); pointer-events: none; }
+.rec-ring circle { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 289; stroke-dashoffset: 289; animation: rec-ring 15s linear forwards; }
+@keyframes rec-ring { to { stroke-dashoffset: 0; } }
+.rec-link { align-self: center; padding: 8px 12px; font-size: 15px; font-weight: 600; color: var(--s-ink-2); text-decoration: underline; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .rec-ring circle { animation-duration: 15s; } }
+
+/* «Идея в копилку» (pocket Efi §6): the accent circle, and the idea rows of the box (the idea screen, «Сценарии»). */
+.idea-orb {
+  width: 150px; height: 150px; border-radius: 50%;
+  background: radial-gradient(circle, var(--accent) 0 40%, color-mix(in srgb, var(--accent) 40%, transparent) 41% 60%, transparent 61%);
+}
+.idea-orb[data-live="true"] { animation: idea-orb 1.6s ease-in-out infinite; }
+@keyframes idea-orb { 0%, 100% { transform: scale(0.92); } 50% { transform: scale(1.04); } }
+.idea-caret { display: inline-block; width: 2px; height: 22px; background: var(--accent); vertical-align: -4px; animation: idea-caret 1s steps(1) infinite; }
+@keyframes idea-caret { 50% { opacity: 0; } }
+.idea-list { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.idea-row { background: var(--stage-2); border-radius: 14px; padding: 11px 13px; font-size: 15px; line-height: 1.35; display: flex; gap: 10px; align-items: flex-start; }
+.idea-row[data-new="true"] { background: color-mix(in srgb, var(--accent) 22%, var(--stage-2)); }
+.idea-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--s-mute); margin-top: 6px; flex: none; }
+.idea-row[data-new="true"] .idea-dot { background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .idea-orb[data-live="true"], .idea-caret { animation: none; } }
+
+/* The rear viewfinder (pocket Efi §7, §8): white corners, accent marks in their cells, a white sheet from below. */
+.rear-corners { position: absolute; inset: calc(env(safe-area-inset-top) + 84px) 22px 200px; z-index: 3; pointer-events: none; }
+.rear-corners::before, .rear-corners::after, .rear-corners i::before, .rear-corners i::after {
+  content: ""; position: absolute; width: 26px; height: 26px; border: 3px solid rgba(255, 255, 255, 0.95);
+}
+.rear-corners::before { left: 0; top: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 10px; }
+.rear-corners::after { right: 0; top: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 10px; }
+.rear-corners i::before { left: 0; bottom: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 10px; }
+.rear-corners i::after { right: 0; bottom: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 10px; }
+.rear-pin {
+  position: absolute; z-index: 4; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 12px 0 8px; border-radius: 999px; background: var(--accent); color: var(--on-accent);
+  font-weight: 700; font-size: 14px; white-space: nowrap; box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.5);
+}
+.rear-pin::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--on-accent); }
+.rear-hint {
+  position: absolute; left: 22px; right: 22px; top: 42%; z-index: 4; text-align: center; font-size: 16px; font-weight: 600;
+  line-height: 1.4; color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+.rear-sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; background: #fff; color: var(--ink);
+  border-radius: 30px 30px 0 0; padding: 14px 20px calc(env(safe-area-inset-bottom) + 22px);
+  box-shadow: 0 -20px 40px -20px rgba(0, 0, 0, 0.5);
+}
+.rear-grab { width: 40px; height: 5px; border-radius: 3px; background: #d9d1e4; margin: 0 auto 14px; }
+.rear-say { background: var(--accent-soft); border-radius: 18px 18px 18px 6px; padding: 12px 14px; font-size: 15px; line-height: 1.45; }
+.rear-field {
+  display: flex; align-items: center; gap: 8px; height: 50px; border-radius: 16px; background: var(--surface);
+  padding: 0 14px; font-size: 16px; font-weight: 600; margin: 14px 0;
+}
+.rear-field small { color: var(--ink-3); font-weight: 500; font-size: 13px; }

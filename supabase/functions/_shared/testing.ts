@@ -1,6 +1,7 @@
 // In-memory Store and AuthService for deno tests and SERVICES_MODE=mock runs. Mirrors the SQL semantics:
 // redeem_invite, the compare-and-set on login_requests, the fixed-window rate limit.
 import type { AuthService, Store } from "./store.ts";
+import { ideaKey } from "./content-store.ts";
 import type { ScriptPatch } from "./content-store.ts";
 import type {
   CompetitorRow,
@@ -15,8 +16,10 @@ import type {
   JobRow,
   LocationRow,
   NewScript,
+  NewStory,
   NewTopic,
   ScriptRow,
+  StoryRow,
   TopicRow,
   AccessRequest,
   FoodRow,
@@ -27,6 +30,7 @@ import type {
   MemoryFact,
   MessageRow,
   DaySummary,
+  IdeaRow,
   NewLoginRequest,
   NewFood,
   NewMessage,
@@ -86,11 +90,13 @@ export class MemoryStore implements Store {
   messages: (NewMessage & { id: number; created_at: string })[] = [];
   facts = new Map<string, MemoryFact[]>();
   summaries: (DaySummary & { user_id: string })[] = [];
+  ideaRows: (IdeaRow & { user_id: string })[] = [];
   tts: TtsRow[] = [];
   nutrition = new Map<string, NutritionRow>();
   food: (FoodRow & { user_id: string; day: string; deleted_at: string | null })[] = [];
   weights: (WeightRow & { user_id: string })[] = [];
   topics: (TopicRow & { user_id: string })[] = [];
+  stories: (StoryRow & { user_id: string })[] = [];
   scripts: (ScriptRow & { user_id: string })[] = [];
   jobs: JobRow[] = [];
   locations: (LocationRow & { user_id: string })[] = [];
@@ -108,6 +114,7 @@ export class MemoryStore implements Store {
   /** memory_facts and day_summaries have their own identity columns. */
   private factSeq = 0;
   private summarySeq = 0;
+  private ideaSeq = 0;
 
   getProfileByTelegramId(telegramId: number) {
     return Promise.resolve(this.profiles.find((p) => p.telegram_id === telegramId) ?? null);
@@ -380,6 +387,42 @@ export class MemoryStore implements Store {
     this.summaries = this.summaries.filter((d) => !(d.id === id && d.user_id === userId));
     return Promise.resolve(this.summaries.length < before);
   }
+  addIdea(userId: string, text: string): Promise<{ status: "added" | "duplicate" | "full"; idea: IdeaRow | null }> {
+    const mine = this.ideaRows.filter((i) => i.user_id === userId);
+    const same = mine.find((i) => ideaKey(i.text) === ideaKey(text)); // ideas_user_text_key
+    if (same) return Promise.resolve({ status: "duplicate", idea: this.ideaOut(same) });
+    const len = [...text].length;
+    if (mine.length >= 100 || len < 3 || len > 300) return Promise.resolve({ status: "full", idea: null }); // ideas_cap, check
+    const row = { id: ++this.ideaSeq, user_id: userId, text, used_topic_id: null, created_at: this.now().toISOString() };
+    this.ideaRows.push(row);
+    return Promise.resolve({ status: "added", idea: this.ideaOut(row) });
+  }
+  private ideaOut({ user_id: _u, ...i }: IdeaRow & { user_id: string }): IdeaRow {
+    return { ...i };
+  }
+  private newestIdeas(userId: string): (IdeaRow & { user_id: string })[] {
+    return this.ideaRows.filter((i) => i.user_id === userId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
+  }
+  ideas(userId: string, limit: number): Promise<IdeaRow[]> {
+    return Promise.resolve(this.newestIdeas(userId).slice(0, limit).map((i) => this.ideaOut(i)));
+  }
+  unusedIdeas(userId: string, limit: number): Promise<IdeaRow[]> {
+    return Promise.resolve(this.newestIdeas(userId).filter((i) => i.used_topic_id === null).slice(0, limit).map((i) => this.ideaOut(i)));
+  }
+  countIdeas(userId: string): Promise<number> {
+    return Promise.resolve(this.ideaRows.filter((i) => i.user_id === userId).length);
+  }
+  deleteIdea(userId: string, id: number): Promise<boolean> {
+    const before = this.ideaRows.length;
+    this.ideaRows = this.ideaRows.filter((i) => !(i.id === id && i.user_id === userId));
+    return Promise.resolve(this.ideaRows.length < before);
+  }
+  markIdeaUsed(userId: string, ideaId: number, topicId: number): Promise<void> {
+    const i = this.ideaRows.find((x) => x.id === ideaId && x.user_id === userId);
+    if (i) i.used_topic_id = topicId;
+    return Promise.resolve();
+  }
   summaryCandidates(sinceIso: string): Promise<{ id: string; timezone: string }[]> {
     const since = Date.parse(sinceIso);
     return Promise.resolve(
@@ -472,9 +515,23 @@ export class MemoryStore implements Store {
       .sort((a, b) => a.color.localeCompare(b.color)).map(({ user_id: _u, ...t }) => t));
   }
   insertTopics(userId: string, rows: NewTopic[]) {
-    const out = rows.map((r) => ({ ...r, id: ++this.cseq, created_at: this.stamp() }));
+    const out = rows.map((r) => ({ ...r, idea_id: r.idea_id ?? null, id: ++this.cseq, created_at: this.stamp() }));
     this.topics.push(...out.map((t) => ({ ...t, user_id: userId })));
     return Promise.resolve(out);
+  }
+  insertStories(userId: string, rows: NewStory[]): Promise<StoryRow[]> {
+    const out: StoryRow[] = [];
+    for (const r of rows) {
+      if (this.stories.some((s) => s.user_id === userId && s.day === r.day && s.n === r.n)) continue;
+      const row: StoryRow = { ...r, id: ++this.cseq, topic_id: null, status: "ready" };
+      this.stories.push({ ...row, user_id: userId });
+      out.push(row);
+    }
+    return Promise.resolve(out);
+  }
+  storiesForDay(userId: string, day: string): Promise<StoryRow[]> {
+    return Promise.resolve(this.stories.filter((s) => s.user_id === userId && s.day === day)
+      .sort((a, b) => a.n - b.n).map(({ user_id: _u, ...s }) => ({ ...s })));
   }
   listScripts(userId: string, opts: { day?: string; limit: number; includeArchived?: boolean }) {
     return Promise.resolve(this.scripts.filter((s) =>

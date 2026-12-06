@@ -147,6 +147,12 @@ export function validateNutritionPatch(input: unknown, day: string, extraKeys: s
   return { ok: true, value: out };
 }
 
+/** The view for an answer that must carry no advice (food by photo in the gentle mode, F-28): what was eaten and the
+ *  entries stay; the norm, what is left and the goal go. The stored ration is not touched. */
+export function withoutAdvice(view: RationView): RationView {
+  return { ...view, daily_kcal: null, remaining: null, goal: null };
+}
+
 export interface FoodItem {
   name: string;
   kcal: number;

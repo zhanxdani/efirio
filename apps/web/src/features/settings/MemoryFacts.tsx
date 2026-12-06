@@ -6,7 +6,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { memoryFactsQuery, type Fact } from "./memoryQueries";
 
 /** F-54: what the assistant remembered; the blogger sees and deletes it here (RLS: select and delete own rows). */
-export function MemoryFacts() {
+export function MemoryFacts({ bare = false }: { bare?: boolean } = {}) {
   const { t } = useTranslation();
   const { userId } = useAuth();
   const qc = useQueryClient();
@@ -22,7 +22,7 @@ export function MemoryFacts() {
   const list = facts.data ?? [];
   return (
     <div>
-      <h2 className="font-semibold mb-1">{t("settings.memory")}</h2>
+      {!bare && <h2 className="font-semibold mb-1">{t("settings.memory")}</h2>}
       <p className="t-small text-s-ink-3 mb-3">{t("settings.memory_hint")}</p>
       {facts.isSuccess && list.length === 0 && <p className="t-body text-s-ink-2">{t("settings.memory_empty")}</p>}
       <ul className="flex flex-col gap-2" data-testid="memory-facts">

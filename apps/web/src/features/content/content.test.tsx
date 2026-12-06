@@ -1,6 +1,21 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
+
+// The idea bank deletes with a plain RLS delete: the fake database records it.
+const deleted: number[] = [];
+vi.mock("../../shared/lib/supabase", () => ({
+  supabase: () => ({
+    from: (table: string) => ({
+      delete: () => ({
+        eq: (_col: string, id: number) => {
+          if (table === "ideas") deleted.push(id);
+          return Promise.resolve({ error: null });
+        },
+      }),
+    }),
+  }),
+}));
 import { readContentScene } from "../../types/db";
 import type { ScriptFull, TodayView } from "../../types/db";
 import { waveState } from "../stage/Stage";
@@ -22,6 +37,8 @@ const today: TodayView = {
   writing: 1,
   shot: 1,
   total: 3,
+  stories: [],
+  topicsAt: null,
 };
 
 afterEach(cleanup);
@@ -34,6 +51,9 @@ describe("content on the client (SPEC §4.7, §4.8)", () => {
 
   it("scene data is read by shape; anything else is ignored", () => {
     expect(readContentScene("today", { today })).toEqual({ today });
+    // a server view without stories or topicsAt (older function) gets the empty defaults
+    const { stories: _s, topicsAt: _t, ...bare } = today;
+    expect(readContentScene("today", { today: bare })).toEqual({ today: { ...bare, stories: [], topicsAt: null } });
     expect(readContentScene("shoot", { script })).toEqual({ script });
     expect(readContentScene("today", { today: { topics: "нет" } })).toBeNull();
     expect(readContentScene("scripts", null)).toBeNull();
@@ -129,6 +149,48 @@ describe("content on the client (SPEC §4.7, §4.8)", () => {
       expect(screen.getByTestId("prompter").textContent).toBe("утром нет сил выбирать.");
       act(() => useContent.getState().goStep(-3));
       expect(screen.queryByTestId("beat-show")).toBeNull();
+    });
+  });
+
+  describe("the idea bank in «Сценарии» (pocket Efi §6)", () => {
+    const ideas = [
+      { id: 3, text: "Сравнить прикорм из магазина и домашний", used_topic_id: null, created_at: "2026-12-05T08:00:00Z" },
+      { id: 2, text: "Три завтрака одной рукой", used_topic_id: 41, created_at: "2026-12-03T08:00:00Z" },
+      { id: 1, text: "Что в моей сумке на прогулку", used_topic_id: null, created_at: "2026-12-01T08:00:00Z" },
+    ];
+
+    it("shows «Копилка идей · N», newest first, «стала темой» for a used one", () => {
+      act(() => {
+        useContent.getState().setScripts({ scripts: [], ready: 0, writing: 0 });
+        useContent.getState().setIdeas(ideas);
+      });
+      render(<ScriptsScene />);
+      const block = screen.getByTestId("ideas-block");
+      expect(within(block).getByRole("heading", { name: "Копилка идей · 3" })).toBeTruthy();
+      const rows = within(block).getAllByTestId("idea-row");
+      expect(rows.map((r) => r.querySelector("[data-idea-text]")?.textContent)).toEqual(ideas.map((i) => i.text));
+      expect(rows[1]!.textContent).toContain("стала темой");
+      expect(rows[0]!.textContent).not.toContain("стала темой");
+    });
+
+    it("an empty box says how to fill it", () => {
+      act(() => useContent.getState().setIdeas([]));
+      render(<ScriptsScene />);
+      expect(within(screen.getByTestId("ideas-block")).getByRole("heading", { name: "Копилка идей · 0" })).toBeTruthy();
+      expect(screen.getByText("Пока пусто. Скажи «Эфи, запомни идею: …» — и она появится здесь.")).toBeTruthy();
+    });
+
+    it("deleting an idea removes it from the box and from the list", async () => {
+      deleted.length = 0;
+      act(() => useContent.getState().setIdeas(ideas));
+      render(<ScriptsScene />);
+      const row = screen.getAllByTestId("idea-row")[1]!;
+      await act(async () => void fireEvent.click(within(row).getByRole("button", { name: "Удалить идею «Три завтрака одной рукой»" })));
+      await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+      expect(deleted).toEqual([2]);
+      expect(screen.getAllByTestId("idea-row")).toHaveLength(2);
+      expect(screen.queryByText("Три завтрака одной рукой")).toBeNull();
+      expect(screen.getByRole("heading", { name: "Копилка идей · 2" })).toBeTruthy();
     });
   });
 });

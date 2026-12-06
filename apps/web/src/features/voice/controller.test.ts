@@ -4,7 +4,7 @@ import type { ScriptFull } from "../../types/db";
 import type { SessionDeps } from "./session";
 
 const requests: TurnRequest[] = [];
-let outcome: TurnOutcome = { ok: true, limit: false, unauthorized: false, shootLimit: false };
+let outcome: TurnOutcome = { ok: true, limit: false, unauthorized: false, shootLimit: false, idea: null, error: null };
 let events: ((req: TurnRequest) => void) | null = null;
 vi.mock("../conversation/turn", () => ({
   runTurn: (req: TurnRequest) => {
@@ -34,7 +34,7 @@ const script: ScriptFull = {
 beforeEach(() => {
   requests.length = 0;
   events = null;
-  outcome = { ok: true, limit: false, unauthorized: false, shootLimit: false };
+  outcome = { ok: true, limit: false, unauthorized: false, shootLimit: false, idea: null, error: null };
   useStudio.getState().close();
   useStage.getState().setScene("today");
   useStage.getState().setScene("shoot");
@@ -46,6 +46,15 @@ describe("voice controller in the shoot scene", () => {
     expect(deps.isQuiet()).toBe(true);
     useStage.getState().setScene("today");
     expect(deps.isQuiet()).toBe(false);
+  });
+
+  it("holds the microphone open through silence only while a phone take is recording", async () => {
+    const { usePocket } = await import("../pocket/store");
+    expect(deps.holdOpen?.()).toBe(false);
+    usePocket.getState().setRecording(true);
+    expect(deps.holdOpen?.()).toBe(true);
+    usePocket.getState().setRecording(false);
+    expect(deps.holdOpen?.()).toBe(false);
   });
 
   it("phone prompter: sends the last 5 s, mode shoot and the script, no pos and no callbacks", async () => {
@@ -77,7 +86,7 @@ describe("voice controller in the shoot scene", () => {
   });
 
   it("the shoot limit stops sending until the shoot scene opens again", async () => {
-    outcome = { ok: true, limit: false, unauthorized: false, shootLimit: true };
+    outcome = { ok: true, limit: false, unauthorized: false, shootLimit: true, idea: null, error: null };
     const r = await deps.sendQuiet(new Float32Array(16000));
     expect(r).toEqual({ limit: false, unauthorized: false });
     expect(useVoice.getState().shootLimited).toBe(true);
@@ -90,7 +99,7 @@ describe("voice controller in the shoot scene", () => {
   });
 
   it("a break (paused for everyone, the month's cap): the phone prompter stops listening; the studio stops sending", async () => {
-    outcome = { ok: false, limit: true, unauthorized: false, shootLimit: false };
+    outcome = { ok: false, limit: true, unauthorized: false, shootLimit: false, idea: null, error: null };
     expect(await deps.sendQuiet(new Float32Array(16000))).toEqual({ limit: true, unauthorized: false });
     // the studio keeps the microphone (the text follows the voice), says why, and sends nothing more
     useStudio.getState().openFor(script, 0);
@@ -104,7 +113,7 @@ describe("voice controller in the shoot scene", () => {
   });
 
   it("an unauthorized quiet answer is passed back to the session", async () => {
-    outcome = { ok: false, limit: false, unauthorized: true, shootLimit: false };
+    outcome = { ok: false, limit: false, unauthorized: true, shootLimit: false, idea: null, error: null };
     expect(await deps.sendQuiet(new Float32Array(16000))).toEqual({ limit: false, unauthorized: true });
   });
 

@@ -12,8 +12,8 @@ function setup() {
   return { store, run };
 }
 
-Deno.test("memory tools: two strict tools, no client events", () => {
-  assertEquals([...MEMORY_TOOLS], ["remember", "forget"]);
+Deno.test("memory tools: three strict tools, no client events", () => {
+  assertEquals([...MEMORY_TOOLS], ["remember", "forget", "save_idea"]);
   for (const t of MEMORY_TOOL_DEFS) assertEquals(t.input_schema.additionalProperties, false);
 });
 
@@ -65,4 +65,40 @@ Deno.test("forget: a fact or a day of this blogger only; a missing one is an err
   for (const bad of [{ kind: "note", id: 1 }, { kind: "fact", id: 0 }, { kind: "fact", id: 1.5 }, { kind: "fact" }, { kind: "fact", id: 1, x: 1 }]) {
     assert((await run("forget", bad)).isError, JSON.stringify(bad));
   }
+});
+
+Deno.test("save_idea: stored as said, once; it works in the gentle mode too (pocket Efi §6)", async () => {
+  const { store, run } = setup();
+  assertEquals(await run("save_idea", { text: " «снять утро с малышом» " }), { result: "Записала в копилку.", isError: false, events: [] });
+  assertEquals((await store.ideas("u1", 10)).map((i) => i.text), ["снять утро с малышом"]);
+  const again = await run("save_idea", { text: "Снять утро с малышом" });
+  assertEquals(again, { result: "Эта идея уже в копилке.", isError: false, events: [] });
+  const calm = await run("save_idea", { text: "рецепт овсянки в банке" }, { crisis: true });
+  assertEquals(calm.result, "Записала в копилку.");
+  assertEquals(await store.countIdeas("u1"), 2);
+  assert((await run("save_idea", { text: "аб" })).isError, "under 3 characters");
+  assert((await run("save_idea", { text: "x".repeat(301) })).isError, "over 300 characters");
+  const extra = await run("save_idea", { text: "идея", extra: 1 });
+  assert(extra.isError);
+  assert(extra.result.startsWith("INVALID_INPUT"));
+});
+
+Deno.test("save_idea: a full bank asks to delete old ideas", async () => {
+  const { store, run } = setup();
+  for (let i = 1; i <= 100; i++) await store.addIdea("u1", `идея номер ${i}`);
+  const full = await run("save_idea", { text: "ещё одна идея" });
+  assertEquals(full.result, "В копилке уже 100 идей: предложи блогеру удалить старые в «Сценариях».");
+  assert(full.isError);
+});
+
+Deno.test("forget: kind idea removes this blogger's idea only", async () => {
+  const { store, run } = setup();
+  const mine = await store.addIdea("u1", "снять утро с малышом");
+  const theirs = await store.addIdea("u2", "чужая идея");
+  assertEquals((await run("forget", { kind: "idea", id: mine.idea!.id })).result, "Забыла.");
+  assertEquals(await store.countIdeas("u1"), 0);
+  const other = await run("forget", { kind: "idea", id: theirs.idea!.id });
+  assertEquals(other.result, "Такой записи нет.");
+  assert(other.isError);
+  assertEquals(await store.countIdeas("u2"), 1);
 });

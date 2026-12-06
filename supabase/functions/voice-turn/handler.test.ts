@@ -130,7 +130,7 @@ Deno.test("the system prompt is cached and the state block is not; tools stream 
     "show_scene", "tag_object", "get_ration", "log_food", "undo_food", "calc_allowance", "log_weight", "update_nutrition_profile",
     "pause_coaching", "get_today", "list_scripts", "open_script", "request_script", "revise_script", "get_locations",
     "show_locations", "save_location", "start_shoot", "send_to_telegram", "update_profile", "add_competitor", "remove_competitor",
-    "get_research", "run_research", "remember", "forget",
+    "get_research", "run_research", "remember", "forget", "save_idea",
   ]);
   assert(req.system[1]!.text.includes("Рацион: профиль не заполнен"));
   assert(req.tools.every((t) => t.eager_input_streaming));

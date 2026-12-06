@@ -40,6 +40,8 @@ Deno.serve(async (req) => {
         // §10.7, N-8: messages (the transcripts of the conversation) 30 days, usage_events 13 months.
         await db.from("messages").delete().lt("created_at", new Date(Date.now() - 30 * 86_400_000).toISOString());
         await db.from("usage_events").delete().lt("created_at", new Date(Date.now() - 396 * 86_400_000).toISOString());
+        // pocket Efi §14, §10.7: the texts of the day's stories 30 days (ideas stay until the blogger deletes them).
+        await db.from("stories").delete().lt("day", new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10));
         // F-54a: night summaries 7 days (the conversation reads the same 7).
         await db.from("day_summaries").delete().lt("day", new Date(Date.now() - SUMMARY_KEEP_DAYS * 86_400_000).toISOString().slice(0, 10));
       },

@@ -5,6 +5,12 @@ import { createLiveWriter } from "./content-live.ts";
 import { createMockFrameChecker } from "./frame-check.ts";
 import type { FrameChecker } from "./frame-check.ts";
 import { createLiveFrameChecker } from "./frame-check-live.ts";
+import { createMockPlaceChecker } from "./place-check.ts";
+import type { PlaceChecker } from "./place-check.ts";
+import { createLivePlaceChecker } from "./place-check-live.ts";
+import { createMockFoodPhoto } from "./food-photo.ts";
+import type { FoodPhotoChecker } from "./food-photo.ts";
+import { createLiveFoodPhoto } from "./food-photo-live.ts";
 import { envOpt, servicesMode } from "./env.ts";
 import { liveTg, mockTg } from "./telegram.ts";
 import type { Tg } from "./telegram.ts";
@@ -31,6 +37,16 @@ export function runtimeWriter(): ScriptWriter {
 /** «Проверь кадр» in the studio: the fixed answer in mock mode, Haiku live. */
 export function runtimeFrameChecker(): FrameChecker {
   return servicesMode() === "mock" ? createMockFrameChecker() : createLiveFrameChecker();
+}
+
+/** The place with the rear camera (pocket Efi §9): the fixed answer in mock mode, Haiku live. */
+export function runtimePlaceChecker(): PlaceChecker {
+  return servicesMode() === "mock" ? createMockPlaceChecker() : createLivePlaceChecker();
+}
+
+/** Food by photo (pocket Efi §10): two fixed dishes in mock mode, Haiku live. */
+export function runtimeFoodPhoto(): FoodPhotoChecker {
+  return servicesMode() === "mock" ? createMockFoodPhoto() : createLiveFoodPhoto();
 }
 
 /** The bot token is read lazily: a function without BOT_TOKEN still answers, sending fails with an error. */

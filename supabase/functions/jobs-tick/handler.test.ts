@@ -3,7 +3,8 @@ import { createMockWriter } from "../_shared/content.ts";
 import { createMockAnalyzer, createMockCollector, createMockTranscriber, MOCK_ACCOUNTS } from "../_shared/research.ts";
 import type { Analyzer } from "../_shared/research.ts";
 import { MemoryStore, RecordingTg } from "../_shared/testing.ts";
-import { handleTick, localTime } from "./handler.ts";
+import { runJob, todayView } from "../_shared/content-service.ts";
+import { handleTick, localTime, NIGHT_TOPIC_TRIES, SEEN_DAYS } from "./handler.ts";
 import type { TickDeps } from "./handler.ts";
 
 async function setup(nowIso: string, opts: { research?: boolean; analyzer?: Analyzer } = {}) {
@@ -79,6 +80,124 @@ Deno.test("no digest for /stop, a blocked bot, or when the script limit stops th
   await s.tick();
   assertEquals(s.store.jobs.length, 0);
   assertEquals(s.store.profiles[0]!.digest_sent_on, "2026-11-17"); // given up for today, no retry every minute
+});
+
+Deno.test("the topics job: an unused idea goes into the first topic, three stories of the day, a rerun adds none", async () => {
+  const { store, deps } = await setup("2026-11-17T03:01:00Z"); // 09:01 in Bishkek
+  const older = (await store.addIdea("u1", "Завтрак для мамы на бегу")).idea!;
+  const newest = (await store.addIdea("u1", "Плов за 20 минут")).idea!;
+  const job = await store.createJob("u1", "topics", {});
+  assert(await runJob(deps, job.id));
+  assertEquals((await store.getJob(job.id))!.state, "done");
+  // Ideas go newest first, so idea 1 of the prompt is the newest one.
+  assertEquals(store.topics.map((t) => t.idea_id ?? null), [newest.id, null, null]);
+  assertEquals(store.ideaRows.find((i) => i.id === newest.id)!.used_topic_id, store.topics[0]!.id);
+  assertEquals(store.ideaRows.find((i) => i.id === older.id)!.used_topic_id, null);
+  const stories = await store.storiesForDay("u1", "2026-11-17");
+  assertEquals(stories.map((s) => s.n), [1, 2, 3]);
+
+  const again = await store.createJob("u1", "topics", {});
+  assert(await runJob(deps, again.id));
+  assertEquals(store.topics.length, 3);
+  assertEquals((await store.storiesForDay("u1", "2026-11-17")).length, 3);
+
+  const view = await todayView({ store, userId: "u1", profile: store.profiles[0]!, now: deps.now(), writer: deps.writer, tg: deps.tg, background: () => {} });
+  assertEquals(view.stories.map((s) => s.text), stories.map((s) => s.text));
+});
+
+// Bishkek is UTC+6: 23:10Z on 16.11 is 05:10 on 17.11.
+async function seenSetup(nowIso: string, seenIso = "2026-11-16T10:00:00Z") {
+  const s = await setup(nowIso);
+  s.store.lastSeen.set("u1", seenIso);
+  return s;
+}
+
+Deno.test("night topics at 05:00–06:00 local for everyone seen in 3 days, even with notifications off and a blocked bot", async () => {
+  const { store, tick } = await seenSetup("2026-11-16T23:10:00Z");
+  store.profiles[0]!.notifications = false;
+  store.profiles[0]!.bot_blocked = true;
+  const r = await (await tick()).json();
+  assertEquals([r.night_topics, r.topics_started, r.digests], [1, 0, 0]);
+  assertEquals(store.jobs.map((j) => [j.kind, j.payload]), [["topics", { day: "2026-11-17", night: true }]]);
+  assertEquals(store.topics.length, 3);
+  assertEquals((await (await tick()).json()).night_topics, 0, "once: the topics are there now");
+});
+
+Deno.test("no night topics: seen over 3 days ago, outside 05:00–06:00, topics already there, a topics job queued", async () => {
+  assertEquals(SEEN_DAYS, 3);
+  const old = await seenSetup("2026-11-16T23:10:00Z", "2026-11-12T22:00:00Z");
+  assertEquals((await (await old.tick()).json()).night_topics, 0);
+  assertEquals(old.store.jobs.length, 0);
+
+  for (const at of ["2026-11-16T22:59:00Z", "2026-11-17T00:00:00Z"]) { // 04:59 and 06:00
+    const s = await seenSetup(at);
+    assertEquals((await (await s.tick()).json()).night_topics, 0, at);
+    assertEquals(s.store.jobs.length, 0, at);
+  }
+
+  const has = await seenSetup("2026-11-16T23:10:00Z");
+  await has.store.insertTopics("u1", [{ day: "2026-11-17", title: "Тема", why: "Почему", color: "a", source: "niche" }]);
+  assertEquals((await (await has.tick()).json()).night_topics, 0);
+
+  const queued = await seenSetup("2026-11-16T23:10:00Z");
+  await queued.store.createJob("u1", "topics", {});
+  assertEquals((await (await queued.tick()).json()).night_topics, 0);
+  assertEquals(queued.store.jobs.length, 1);
+});
+
+Deno.test("no night topics while paid calls are paused or the cap is spent, and no error", async () => {
+  const paused = await seenSetup("2026-11-16T23:10:00Z");
+  paused.store.settings.paused = true;
+  const r1 = await paused.tick();
+  assertEquals(r1.status, 200);
+  assertEquals((await r1.json()).night_topics, 0);
+  assertEquals(paused.store.jobs.length, 0);
+
+  const cap = await seenSetup("2026-11-16T23:10:00Z");
+  cap.store.settings.monthly_cap_usd = 0;
+  const r2 = await cap.tick();
+  assertEquals(r2.status, 200);
+  assertEquals((await r2.json()).night_topics, 0);
+  assertEquals(cap.store.jobs.length, 0);
+});
+
+Deno.test("the night's research run still going: no niche topics before 05:50, at 05:50 they are written", async () => {
+  const { store, tick, setNow } = await seenSetup("2026-11-16T21:05:00Z"); // 03:05: the nightly run starts
+  await store.createRun("u1", "nightly");
+  setNow("2026-11-16T23:20:00Z"); // 05:20
+  assertEquals((await (await tick()).json()).night_topics, 0);
+  setNow("2026-11-16T23:50:00Z"); // 05:50
+  assertEquals((await (await tick()).json()).night_topics, 1);
+  assertEquals(store.jobs.map((j) => j.payload), [{ day: "2026-11-17", night: true }]);
+});
+
+Deno.test("digest_time 05:30: one topics job (the night one); the digest waits for it, then goes with the topics", async () => {
+  const { store, tg, deps, tick } = await seenSetup("2026-11-16T23:30:00Z");
+  store.profiles[0]!.digest_time = "05:30:00";
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const base = deps.writer;
+  deps.writer = { ...base, topics: async (p, day, ideas) => (await gate, base.topics(p, day, ideas)) };
+  // The first tick without settling: the night job is still writing.
+  const r1 = await (await handleTick(new Request("https://x/", { method: "POST", headers: { "x-cron-secret": "s3cret" } }), deps)).json();
+  assertEquals([r1.night_topics, r1.topics_started, r1.digests], [1, 0, 0]);
+  assertEquals(tg.sent.length, 0);
+  release();
+  const r2 = await (await tick()).json(); // the night job finishes during this tick or right after it
+  const r3 = await (await tick()).json();
+  assertEquals(r2.digests + r3.digests, 1);
+  assertEquals(store.jobs.length, 1, "no second topics job for the digest");
+  assert(tg.sent.at(-1)!.text.includes(store.topics[0]!.title), tg.sent.at(-1)!.text);
+});
+
+Deno.test("someone first seen at 08:00: no night topics; the digest prepares them as before (digest: true)", async () => {
+  const { store, tick, setNow } = await setup("2026-11-16T23:10:00Z"); // 05:10, never seen yet
+  assertEquals((await (await tick()).json()).night_topics, 0);
+  store.lastSeen.set("u1", "2026-11-17T02:00:00Z"); // 08:00
+  setNow("2026-11-17T03:01:00Z"); // 09:01
+  const r = await (await tick()).json();
+  assertEquals([r.night_topics, r.topics_started], [0, 1]);
+  assertEquals(store.jobs.map((j) => j.payload), [{ day: "2026-11-17", digest: true }]);
 });
 
 Deno.test("stuck jobs are picked up: queued over a minute, running over three", async () => {
@@ -362,4 +481,15 @@ Deno.test("night summary: a store error in the summaries step does not stop the 
   const res = await tick();
   assertEquals(res.status, 200);
   assert(cleaned, "cleanup ran");
+});
+
+Deno.test("night topics whose writing fails are tried twice a night, not every minute (the day's script jobs stay for the blogger)", async () => {
+  const { store, deps, tick, setNow } = await seenSetup("2026-11-16T23:10:00Z"); // 05:10
+  deps.writer = createMockWriter({ failOn: /еда/ });
+  for (let m = 10; m < 25; m++) {
+    setNow(`2026-11-16T23:${m}:00Z`);
+    await tick();
+  }
+  assertEquals(store.jobs.map((j) => [j.kind, j.state]), [["topics", "failed"], ["topics", "failed"]]);
+  assertEquals(NIGHT_TOPIC_TRIES, 2);
 });

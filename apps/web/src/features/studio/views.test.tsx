@@ -60,7 +60,7 @@ const card = (id: number, status: "ready" | "shot") => ({ id, title: `Сцена
 const todayWith = (third: "ready" | "shot"): TodayView => ({
   day: "2026-12-05",
   topics: [card(7, "ready"), card(2, "shot"), card(3, third)].map((s, i) => ({ id: i + 1, title: `Тема ${i + 1}`, why: "", color: "a" as const, source: "niche" as const, script: s })),
-  extra: [], writing: 0, shot: third === "shot" ? 2 : 1, total: 3,
+  extra: [], writing: 0, shot: third === "shot" ? 2 : 1, total: 3, stories: [], topicsAt: null,
 });
 
 function Harness() {

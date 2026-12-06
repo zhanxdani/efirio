@@ -9,9 +9,12 @@ export const FRAME_MAX_BYTES = 150_000;
 export const TAG_MS = 10_000;
 
 export type CameraError = "denied" | "unavailable";
+/** Front (the blogger) or rear (pocket Efi: the room, the plate). */
+export type Facing = "user" | "environment";
 
 interface CameraState {
   on: boolean;
+  facing: Facing;
   starting: boolean;
   error: CameraError | null;
   stream: MediaStream | null;
@@ -24,6 +27,7 @@ let tagTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useCamera = create<CameraState>((set) => ({
   on: false,
+  facing: "user",
   starting: false,
   error: null,
   stream: null,
@@ -53,21 +57,42 @@ function captureVideo(): HTMLVideoElement {
   return video;
 }
 
-export async function startCamera(): Promise<boolean> {
+// Every start and stop takes a new number: a start that finds a newer one when its stream or video comes (a quick
+// close and open, React StrictMode's second mount) stops its own stream and leaves the camera to the newer call.
+let generation = 0;
+
+/** Turns the camera on; asking for the other side while it is on stops the current stream and starts that one.
+ *  A start overtaken by a newer start or stop answers false and leaves nothing running. */
+export async function startCamera(facing: Facing = "user"): Promise<boolean> {
   const s = useCamera.getState();
-  if (s.on || s.starting) return s.on;
+  if (s.starting) return s.on;
+  if (s.on && s.facing === facing) return true;
+  if (s.on) {
+    s.stream?.getTracks().forEach((t) => t.stop());
+    if (video) video.srcObject = null;
+    useCamera.setState({ on: false, stream: null });
+  }
+  const my = ++generation;
   useCamera.setState({ starting: true, error: null });
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false,
     });
+    const overtaken = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      if (video && video.srcObject === stream) video.srcObject = null;
+      return false;
+    };
+    if (my !== generation) return overtaken();
     const v = captureVideo();
     v.srcObject = stream;
     await v.play().catch(() => {});
-    useCamera.setState({ on: true, starting: false, stream });
+    if (my !== generation) return overtaken();
+    useCamera.setState({ on: true, starting: false, stream, facing });
     return true;
   } catch (e) {
+    if (my !== generation) return false;
     const denied = e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError");
     useCamera.setState({ on: false, starting: false, stream: null, error: denied ? "denied" : "unavailable" });
     return false;
@@ -76,6 +101,7 @@ export async function startCamera(): Promise<boolean> {
 
 /** One button turns it off (F-26); a paused session turns it off too. */
 export function stopCamera(): void {
+  generation++; // a start still on its way stops its own stream when it comes
   const { stream } = useCamera.getState();
   stream?.getTracks().forEach((t) => t.stop());
   if (video) video.srcObject = null;

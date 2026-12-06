@@ -177,6 +177,14 @@ export interface DaySummary {
   text: string;
 }
 
+/** An idea in the bank (pocket Efi §6, migration 0019): as said, 3–300 characters; used_topic_id once it became a topic. */
+export interface IdeaRow {
+  id: number;
+  text: string;
+  used_topic_id: number | null;
+  created_at: string;
+}
+
 export interface NewMessage {
   user_id: string;
   role: "user" | "assistant";
@@ -247,6 +255,8 @@ export interface TopicRow {
   color: TopicColor;
   source: "research" | "niche";
   evidence_video_ids?: number[];
+  /** The idea from the bank this topic took (pocket Efi §6). */
+  idea_id?: number | null;
   created_at: string;
 }
 
@@ -258,6 +268,25 @@ export interface NewTopic {
   source: "research" | "niche";
   /** The reels that show the pattern (F-48), research topics only. */
   evidence_video_ids?: number[];
+  idea_id?: number | null;
+}
+
+/** A story of the day (pocket Efi §7, migration 0019): what to show and the exact words, 10–15 seconds. */
+export interface StoryRow {
+  id: number;
+  day: string;
+  n: number;
+  topic_id: number | null;
+  show: string;
+  text: string;
+  status: "ready" | "shot";
+}
+
+export interface NewStory {
+  day: string;
+  n: number;
+  show: string;
+  text: string;
 }
 
 export interface Beat {
@@ -373,6 +402,8 @@ export interface ResearchStats {
   pending?: { video_id: number; url: string }[];
   /** Strong reels that go to the analysis. */
   analysis_ids?: number[];
+  /** Ideas from the bank sent with the analysis, in the prompt's order (idea N is idea_ids[N-1]). */
+  idea_ids?: number[];
   missing?: string[];
   private?: string[];
   fallback?: boolean;

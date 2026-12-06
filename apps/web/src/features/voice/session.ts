@@ -75,6 +75,9 @@ export interface SessionDeps<A> {
   onUnauthorized(): void;
   /** True while the phrase should go out quietly (the prompter is reading along). */
   isQuiet(): boolean;
+  /** True while the microphone must stay open through silence: a video take records its sound from it (the phone
+   *  recorder). The minute of silence is then counted again instead of pausing. */
+  holdOpen?(): boolean;
   /** A quiet phrase: no thinking, no speaking; only `unauthorized` or `limit` in the answer changes the session. */
   sendQuiet(audio: Float32Array): Promise<TurnResult>;
   setTimer(fn: () => void, ms: number): unknown;
@@ -333,7 +336,10 @@ export class VoiceSession<A> {
 
   private armIdle() {
     this.clearIdle();
-    this.idle = this.deps.setTimer(() => void this.pause(), AUTOPAUSE_MS);
+    this.idle = this.deps.setTimer(() => {
+      if (this.deps.holdOpen?.()) this.armIdle();
+      else void this.pause();
+    }, AUTOPAUSE_MS);
   }
 
   private clearIdle() {

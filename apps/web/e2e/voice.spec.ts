@@ -90,7 +90,7 @@ test("a spoken phrase without the camera opens a scene: «покажи раци�
 test("walkie-talkie mode: the phrase is recorded while the wave is held, without the VAD", async ({ page }) => {
   await signIn(page);
   await page.getByRole("button", { name: /Настройки/ }).first().click();
-  const sw = page.getByRole("switch", { name: /рация/ });
+  const sw = page.getByRole("switch", { name: /^Рация/ });
   await sw.click();
   await expect(sw).toBeChecked();
   await page.request.post(`${API}/dev/transcript?text=${encodeURIComponent("покажи рацион")}`);

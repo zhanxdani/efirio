@@ -3,6 +3,7 @@ import { Viewfinder } from "../../camera/Viewfinder";
 import { RationScene } from "../../ration/RationScene";
 import { ResearchScene } from "../../research/ResearchScene";
 import { LocationsScene, ScriptScene, ScriptsScene, ShootScene, TodayScene } from "../../content/ContentScenes";
+import { TaskScene } from "../../pocket/TaskScene";
 import { useStage } from "../store";
 import { BreakScene } from "./BreakScene";
 import { SettingsScene } from "./SettingsScene";
@@ -20,6 +21,8 @@ export function SceneView({ userName = "" }: { userName?: string }) {
   // SPEC §10.3: the ration scene always carries «Это не медицинская рекомендация».
   if (s === "ration") return <RationScene />;
   if (s === "today") return <TodayScene name={userName} />;
+  // Pocket Efi: «Дело на 10 минут» (setScene turns it into today on a laptop).
+  if (s === "task") return <TaskScene />;
   if (s === "scripts") return <ScriptsScene />;
   if (s === "script") return <ScriptScene />;
   if (s === "shoot") return <ShootScene />;

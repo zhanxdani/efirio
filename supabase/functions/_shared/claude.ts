@@ -63,6 +63,12 @@ export const DEFAULT_MOCK_SCRIPT: MockRule[] = [
     tool: { name: "calc_allowance", input: { food: "чипсы", kcal_per_unit: 10, unit: "piece" } },
     reply: "Вот столько можно, пересчёт на экране.",
   },
+  // the idea bank (pocket Efi §6), before «запиши» of the ration
+  {
+    match: /запомни идею|в копилку/i,
+    tool: { name: "save_idea", input: (t: string) => ({ text: t.match(/(?:запомни идею|в копилку)[:,]?\s*(.+)$/i)?.[1] ?? t }) },
+    reply: "Записала в копилку.",
+  },
   {
     match: /съел|выпил|запиши/i,
     preface: "Записываю.",

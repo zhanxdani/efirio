@@ -1,8 +1,11 @@
 // Memory tools of the conversation model (smarter Efi, 05.12.2026; F-54, F-54a). The server executes them; the
 // input is validated first (eager input streaming may deliver truncated JSON). Facts are stored only when the
-// blogger asks (owner's decision); forget removes a fact or a night summary of this blogger only. No client events:
+// blogger asks (owner's decision); forget removes a fact, a night summary or an idea of this blogger only; save_idea puts an
+// idea in the bank (pocket Efi §6). No client events:
 // the settings read the facts under RLS.
 import type { Store } from "./store.ts";
+import { IDEA_MAX, IDEA_MIN, IDEAS_MAX, saveIdea } from "./ideas.ts";
+import { tidyPhrase } from "./tidy.ts";
 import type { ToolDef, ToolOutcome, ToolState } from "./tools.ts";
 
 export const FACT_MIN = 3;
@@ -26,16 +29,29 @@ export const MEMORY_TOOL_DEFS: ToolDef[] = [
   {
     name: "forget",
     description:
-      "Забыть, когда блогер просит («забудь, что…», «забудь, о чём мы вчера говорили»). kind fact — факт, kind day — сводка дня; " +
-      "id бери из блока состояния, вслух не называй.",
+      "Забыть, когда блогер просит («забудь, что…», «забудь, о чём мы вчера говорили», «удали идею про…»). kind fact — факт, " +
+      "kind day — сводка дня, kind idea — идея из копилки; id бери из блока состояния, вслух не называй.",
     eager_input_streaming: true,
     input_schema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: ["fact", "day"], description: "fact — факт, day — сводка дня" },
+        kind: { type: "string", enum: ["fact", "day", "idea"], description: "fact — факт, day — сводка дня, idea — идея из копилки" },
         id: { type: "integer", minimum: 1, description: "id из блока состояния" },
       },
       required: ["kind", "id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "save_idea",
+    description:
+      "Записать идею для блога в копилку, только когда блогер сам просит: «запомни идею…», «запиши в копилку…». " +
+      "Текст — как сказал блогер. Ночью идеи становятся темами.",
+    eager_input_streaming: true,
+    input_schema: {
+      type: "object",
+      properties: { text: { type: "string", description: `Идея, ${IDEA_MIN}–${IDEA_MAX} символов` } },
+      required: ["text"],
       additionalProperties: false,
     },
   },
@@ -58,9 +74,7 @@ function onlyKeys(input: unknown, keys: string[]): input is Record<string, unkno
 }
 
 /** Spaces collapsed, quotes at the edges dropped. */
-export function tidyFact(raw: string): string {
-  return raw.replace(/\s+/g, " ").trim().replace(/^["'«„“”]+|["'»“”]+$/g, "").trim();
-}
+export const tidyFact = tidyPhrase;
 
 export async function runMemoryTool(name: string, input: unknown, state: ToolState, ctx: MemoryToolCtx): Promise<ToolOutcome> {
   if (name === "remember") {
@@ -79,10 +93,23 @@ export async function runMemoryTool(name: string, input: unknown, state: ToolSta
   if (name === "forget") {
     if (!onlyKeys(input, ["kind", "id"])) return invalid("only the fields kind and id are allowed");
     const { kind, id } = input;
-    if (kind !== "fact" && kind !== "day") return invalid("kind must be fact or day");
+    if (kind !== "fact" && kind !== "day" && kind !== "idea") return invalid("kind must be fact, day or idea");
     if (typeof id !== "number" || !Number.isInteger(id) || id < 1) return invalid("id must be a positive integer");
-    const done = kind === "fact" ? await ctx.store.deleteMemoryFact(ctx.userId, id) : await ctx.store.deleteDaySummary(ctx.userId, id);
+    const done = kind === "fact"
+      ? await ctx.store.deleteMemoryFact(ctx.userId, id)
+      : kind === "day"
+      ? await ctx.store.deleteDaySummary(ctx.userId, id)
+      : await ctx.store.deleteIdea(ctx.userId, id);
     return done ? said("Забыла.") : said("Такой записи нет.", true);
+  }
+  if (name === "save_idea") {
+    // An idea is about the blog, not health: it is stored in the gentle mode too (pocket Efi §6).
+    if (!onlyKeys(input, ["text"])) return invalid("only the field text is allowed");
+    if (typeof input.text !== "string") return invalid("text must be a string");
+    const r = await saveIdea(ctx.store, ctx.userId, input.text);
+    if (!r.ok && r.code === "invalid") return invalid(`text must be ${IDEA_MIN}..${IDEA_MAX} characters`);
+    if (!r.ok) return said(`В копилке уже ${IDEAS_MAX} идей: предложи блогеру удалить старые в «Сценариях».`, true);
+    return said(r.duplicate ? "Эта идея уже в копилке." : "Записала в копилку.");
   }
   return said(`Неизвестный инструмент ${name}`, true);
 }

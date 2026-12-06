@@ -7,7 +7,8 @@
 //   analyzing → done: three topics with their evidence reels and scripts for the blogger's day.
 //   Any failure → failed with the text; the owner is told; the blogger gets topics by niche (F-51).
 import type { ScriptWriter } from "./content.ts";
-import { day as contentDay, localMidnightIso, startJob, TOPIC_COLORS, writerProfile } from "./content-service.ts";
+import { day as contentDay, ideaIdFor, localMidnightIso, saveDayExtras, startJob, TOPIC_COLORS, writerProfile } from "./content-service.ts";
+import { IDEAS_IN_PROMPT } from "./ideas.ts";
 import type { ContentCtx } from "./content-service.ts";
 import { decideLimits } from "./limits.ts";
 import type { LimitCode } from "./limits.ts";
@@ -251,14 +252,18 @@ async function stepTranscribing(deps: ResearchDeps, run: ResearchRun) {
   const profile = await deps.store.getProfileById(run.user_id);
   if (!profile) throw new ResearchError("нет профиля");
   const reels = await deps.store.getVideos(stats.analysis_ids ?? []);
+  const ideas = await deps.store.unusedIdeas(run.user_id, IDEAS_IN_PROMPT);
   const { batchId } = await deps.analyzer.submit({
     profile: writerProfile(profile),
     day: localDay(deps.now(), profile.timezone),
     strong: reels.map((v) => ({ id: v.id, username: v.username, views: v.views, likes: v.likes, comments: v.comments, posted_at: v.posted_at, caption: v.caption, transcript: v.transcript })),
     total: run.video_ids.length,
     accounts: stats.usernames ?? [],
+    ideas,
   });
-  await deps.store.advanceRun(run.id, "transcribing", { state: "analyzing", batch_id: batchId, stats: next });
+  await deps.store.advanceRun(run.id, "transcribing", {
+    state: "analyzing", batch_id: batchId, stats: { ...next, idea_ids: ideas.map((i) => i.id) },
+  });
 }
 
 async function stepAnalyzing(deps: ResearchDeps, run: ResearchRun) {
@@ -276,12 +281,15 @@ async function stepAnalyzing(deps: ResearchDeps, run: ResearchRun) {
   const profile = await deps.store.getProfileById(run.user_id);
   if (!profile) throw new ResearchError("нет профиля");
   const day = localDay(deps.now(), profile.timezone);
+  const ideaIds = run.stats?.idea_ids ?? [];
   const topics = await deps.store.insertTopics(run.user_id, r.value.topics.map((t, i) => ({
     day, title: t.title, why: t.why, color: TOPIC_COLORS[i]!, source: "research" as const, evidence_video_ids: t.evidence,
+    idea_id: ideaIdFor(t.idea, ideaIds),
   })));
   for (const [i, t] of topics.entries()) {
     await deps.store.insertScript(run.user_id, { ...r.value.topics[i]!.script, topic_id: t.id, day });
   }
+  await saveDayExtras(deps.store, run.user_id, day, topics, r.value.stories);
   await deps.store.advanceRun(run.id, "analyzing", {
     state: "done", finished_at: deps.now().toISOString(), stats: { ...(run.stats ?? {}), pending: [] },
   });

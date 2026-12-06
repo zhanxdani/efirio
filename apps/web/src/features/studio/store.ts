@@ -19,7 +19,9 @@ import type { StudioSettings } from "./settings";
 import { scriptWords } from "./words";
 import type { ScriptWords } from "./words";
 
-export type StudioPhase = "check" | "prompt" | "done";
+/** «ready»: the phone recorder is open and the take waits for the record button — the text stands at its first word
+ *  and neither the voice nor the frame loop moves it (a rehearsal must not end a take or mark the script shot). */
+export type StudioPhase = "check" | "prompt" | "done" | "ready";
 export type StudioCommand = "next" | "back" | "stop" | "shot" | "again";
 
 export interface TakeResult {
@@ -58,7 +60,8 @@ interface StudioState {
   probe: { s: number; levels: number[] };
   /** The browser refused the microphone: the switch stays off. */
   micBlocked: boolean;
-  openFor: (script: ScriptFull, now: number) => void;
+  /** check: false — straight on the prompter, without «Проверь кадр»; hold: true — the phone recorder's «ready». */
+  openFor: (script: ScriptFull, now: number, opts?: { check?: boolean; hold?: boolean }) => void;
   close: () => void;
   setSetting: <K extends keyof StudioSettings>(k: K, v: StudioSettings[K]) => void;
   startTake: (now: number) => void;
@@ -71,6 +74,8 @@ interface StudioState {
   nudge: (dir: 1 | -1) => void;
   finishTake: (now: number) => void;
   againTake: (now: number) => void;
+  /** A fresh take of the same number that waits for the record button (phone recorder). */
+  holdTake: (now: number) => void;
   nextScript: () => Promise<void>;
   setCheck: (c: CheckState) => void;
   setNoise: (n: number) => void;
@@ -130,10 +135,11 @@ export const useStudio = create<StudioState>((set, get) => ({
   ...closed,
   settings: loadStudioSettings(),
 
-  openFor: (script, now) => {
+  openFor: (script, now, opts) => {
     const w = scriptWords(script);
     const s = get().settings;
-    set({ ...closed, open: true, script, w, take: 1, ...freshTake(w, s.mult, now), phase: s.camera ? "check" : "prompt" });
+    const phase: StudioPhase = opts?.hold ? "ready" : (opts?.check ?? s.camera) ? "check" : "prompt";
+    set({ ...closed, open: true, script, w, take: 1, ...freshTake(w, s.mult, now), phase });
   },
 
   close: () => set({ ...closed }),
@@ -244,6 +250,11 @@ export const useStudio = create<StudioState>((set, get) => ({
     const st = get();
     if (!st.script) return;
     set({ take: st.take + 1, ...freshTake(st.w, st.settings.mult, now), lastSeq: st.seq });
+  },
+
+  holdTake: (now) => {
+    const { w, settings, seq } = get();
+    set({ ...freshTake(w, settings.mult, now), phase: "ready", lastSeq: seq });
   },
 
   nextScript: async () => {

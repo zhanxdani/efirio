@@ -28,7 +28,7 @@ const card = (id: number, status: ScriptCard["status"], topic_id: number | null)
 const today = (topicScripts: ScriptCard[], extra: ScriptCard[] = []): TodayView => ({
   day: "2026-12-05",
   topics: topicScripts.map((s, i) => ({ id: i + 1, title: `Тема ${i + 1}`, why: "", color: "a" as const, source: "niche" as const, script: s })),
-  extra, writing: 0, shot: 0, total: topicScripts.length + extra.length,
+  extra, writing: 0, shot: 0, total: topicScripts.length + extra.length, stories: [], topicsAt: null,
 });
 
 const S = () => useStudio.getState();
@@ -53,6 +53,33 @@ describe("studio store (laptop studio)", () => {
     act(() => S().setSetting("camera", false));
     act(() => S().openFor(script(1), 0));
     expect(S().phase).toBe("prompt");
+  });
+
+  it("{ check: false } opens straight on the prompter even with the camera on; without opts — «Проверь кадр»", () => {
+    act(() => S().openFor(script(1), 0, { check: false }));
+    expect(S().phase).toBe("prompt");
+    act(() => S().close());
+    act(() => S().openFor(script(1), 0));
+    expect(S().phase).toBe("check");
+  });
+
+  it("the phone recorder: { hold: true } waits for the record button — nothing moves and nothing is marked shot", () => {
+    act(() => S().openFor(script(1), 0, { check: false, hold: true }));
+    expect([S().phase, S().take]).toEqual(["ready", 1]);
+    act(() => S().frame(1, 1, 1000));
+    act(() => S().command("next", 1000));
+    act(() => S().command("shot", 1000));
+    act(() => S().applyPosition(10, S().phraseMark()));
+    expect([S().phase, S().wordIndex()]).toEqual(["ready", 0]);
+    expect(markShot).not.toHaveBeenCalled();
+    act(() => S().startTake(2000));
+    expect(S().phase).toBe("prompt");
+    act(() => S().command("shot", 5000));
+    expect(markShot).toHaveBeenCalledWith(1);
+    // «Ещё дубль»: take 2 waits for the button again, from the first word
+    act(() => S().againTake(6000));
+    act(() => S().holdTake(6000));
+    expect([S().take, S().phase, S().wordIndex()]).toEqual([2, "ready", 0]);
   });
 
   it("settings are remembered on the device; a broken value gives the defaults", () => {

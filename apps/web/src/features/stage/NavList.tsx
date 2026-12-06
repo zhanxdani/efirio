@@ -8,17 +8,15 @@ import type { Scene } from "../../types/db";
 
 export const NAV_SCENES: Scene[] = ["today", "ration", "scripts", "research", "settings"];
 
-/** Scene shortcuts (F-11). On the laptop the value on the right is the memory chip of §11.2 / F-32 («осталось 25 ккал»). */
-export function NavList({ withValues }: { withValues: boolean }) {
+/** The live value of a scene's row (F-32): «3 темы», «2 готовы», «осталось 640 ккал», «58 роликов»; «пусто» without one. */
+export function useSceneValue(): (s: Scene) => string {
   const { t } = useTranslation();
-  const scene = useStage((s) => s.scene);
-  const setScene = useStage((s) => s.setScene);
   const ration = useRation((s) => s.view);
   const today = useContent((s) => s.today);
   const scripts = useContent((s) => s.scripts);
   const research = useResearch((s) => s.view);
   const p = usePriv();
-  const value = (s: Scene): string => {
+  return (s: Scene): string => {
     if (s === "today") return today && today.topics.length ? t("content.nav_topics", { count: today.topics.length }) : t("nav.empty");
     if (s === "scripts") {
       const ready = scripts?.ready ?? (today ? today.total - today.shot : 0);
@@ -30,6 +28,22 @@ export function NavList({ withValues }: { withValues: boolean }) {
     if (ration.remaining === null) return t("ration.nav_fill");
     return t("ration.nav_left", { left: p(ration.remaining) });
   };
+}
+
+/** Pressing a scene's row: the ration opened by hand forgets the last «сколько можно» answer (§7.2); the scene that is
+ *  already open is read again (a press means «покажи свежее»). */
+export function goToScene(s: Scene): void {
+  const stage = useStage.getState();
+  if (s === "ration") useRation.getState().clearAllowance();
+  if (s === stage.scene && (s === "today" || s === "scripts")) void refreshContent([s]);
+  stage.setScene(s);
+}
+
+/** Scene shortcuts (F-11). On the laptop the value on the right is the memory chip of §11.2 / F-32 («осталось 25 ккал»). */
+export function NavList({ withValues }: { withValues: boolean }) {
+  const { t } = useTranslation();
+  const scene = useStage((s) => s.scene);
+  const value = useSceneValue();
   return (
     <nav aria-label={t("nav.scenes")}>
       <ul className="flex flex-col gap-1">
@@ -40,13 +54,7 @@ export function NavList({ withValues }: { withValues: boolean }) {
               <button
                 type="button"
                 aria-current={current ? "page" : undefined}
-                onClick={() => {
-                  // opened by hand: the last «сколько можно» answer is not repeated (§7.2)
-                  if (s === "ration") useRation.getState().clearAllowance();
-                  // the scene that is already open is read again (a press means «покажи свежее»)
-                  if (s === scene && (s === "today" || s === "scripts")) void refreshContent([s]);
-                  setScene(s);
-                }}
+                onClick={() => goToScene(s)}
                 className={`w-full min-h-[46px] px-3 rounded-[14px] flex items-center justify-between gap-2 text-left ${current ? "bg-accent-soft font-bold" : "font-medium hover:bg-surface"}`}
               >
                 <span>{t(`nav.${s}`)}</span>

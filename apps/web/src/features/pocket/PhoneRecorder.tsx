@@ -245,7 +245,8 @@ export function PhoneRecorder({ walkie, onUnavailable }: { walkie: boolean; onUn
     setState("idle");
   });
   const flip = async () => {
-    if (state !== "idle" || flipping.current) return;
+    // not before the camera is on: a start during a start answers false, which would read as «no camera»
+    if (state !== "idle" || flipping.current || !useCamera.getState().stream) return;
     flipping.current = true;
     const prev = useCamera.getState().facing;
     const ok = await startCamera(prev === "user" ? "environment" : "user");
@@ -351,7 +352,7 @@ export function PhoneRecorder({ walkie, onUnavailable }: { walkie: boolean; onUn
               <i aria-hidden="true" />
             </button>
             {state === "idle"
-              ? <button type="button" className="rec-round" aria-label={t("recorder.flip")} onClick={() => void flip()}><SwitchCamera size={22} aria-hidden="true" /></button>
+              ? <button type="button" className="rec-round" aria-label={t("recorder.flip")} disabled={!stream} onClick={() => void flip()}><SwitchCamera size={22} aria-hidden="true" /></button>
               : <span className="rec-round-gap" />}
           </div>
         </>

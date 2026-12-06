@@ -4,7 +4,7 @@ import { createMockAnalyzer, createMockCollector, createMockTranscriber, MOCK_AC
 import type { Analyzer } from "../_shared/research.ts";
 import { MemoryStore, RecordingTg } from "../_shared/testing.ts";
 import { runJob, todayView } from "../_shared/content-service.ts";
-import { handleTick, localTime, SEEN_DAYS } from "./handler.ts";
+import { handleTick, localTime, NIGHT_TOPIC_TRIES, SEEN_DAYS } from "./handler.ts";
 import type { TickDeps } from "./handler.ts";
 
 async function setup(nowIso: string, opts: { research?: boolean; analyzer?: Analyzer } = {}) {
@@ -481,4 +481,15 @@ Deno.test("night summary: a store error in the summaries step does not stop the 
   const res = await tick();
   assertEquals(res.status, 200);
   assert(cleaned, "cleanup ran");
+});
+
+Deno.test("night topics whose writing fails are tried twice a night, not every minute (the day's script jobs stay for the blogger)", async () => {
+  const { store, deps, tick, setNow } = await seenSetup("2026-11-16T23:10:00Z"); // 05:10
+  deps.writer = createMockWriter({ failOn: /еда/ });
+  for (let m = 10; m < 25; m++) {
+    setNow(`2026-11-16T23:${m}:00Z`);
+    await tick();
+  }
+  assertEquals(store.jobs.map((j) => [j.kind, j.state]), [["topics", "failed"], ["topics", "failed"]]);
+  assertEquals(NIGHT_TOPIC_TRIES, 2);
 });

@@ -18,7 +18,7 @@ import { decideLimits, shootSecondsLeft, voiceSecondsLeft } from "../_shared/lim
 import type { LimitKind } from "../_shared/limits.ts";
 import { SUMMARIES_IN_CONTEXT, SUMMARY_KEEP_DAYS } from "../_shared/day-summary.ts";
 import { stateBlock, systemPrompt } from "../_shared/prompts.ts";
-import { IDEAS_IN_STATE, saveIdea } from "../_shared/ideas.ts";
+import { clipIdea, IDEAS_IN_STATE, saveIdea } from "../_shared/ideas.ts";
 import { addDays, localDay } from "../_shared/ration.ts";
 import { loadView, pauseCoaching, rationLine } from "../_shared/ration-service.ts";
 import type { RationCtx } from "../_shared/ration-service.ts";
@@ -315,7 +315,8 @@ export async function handleVoiceTurn(req: Request, deps: VoiceDeps): Promise<Re
     if (input.idea) {
       // §6: the idea screen. The words go to the bank as said: no model, nothing spoken, not a conversation message.
       background.push(deps.store.patchProfile(userId, { last_seen_at: deps.now().toISOString() }).catch(() => {}));
-      const saved = await saveIdea(deps.store, userId, text);
+      // A long phrase is kept up to 300 characters (a spoken idea cannot be counted while it is said).
+      const saved = await saveIdea(deps.store, userId, clipIdea(text));
       await Promise.all(background);
       if (!saved.ok) return sendError(saved.code === "full" ? "ideas_full" : "empty");
       send("idea", { id: saved.idea.id, text: saved.idea.text, duplicate: saved.duplicate });

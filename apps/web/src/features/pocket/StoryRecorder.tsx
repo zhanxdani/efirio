@@ -154,7 +154,8 @@ export function StoryRecorder() {
     guard.confirm(() => useStage.getState().setPocketView("card"));
   };
   const flip = () => {
-    if (state !== "idle") return;
+    // not before the camera is on: a start during a start answers false, which would read as «no camera»
+    if (state !== "idle" || !useCamera.getState().stream) return;
     const prev = useCamera.getState().facing;
     void startCamera(prev === "user" ? "environment" : "user").then((ok) => {
       if (!ok) void startCamera(prev).then((back) => back || setNoCamera(true));
@@ -288,7 +289,7 @@ export function StoryRecorder() {
               <i aria-hidden="true" />
             </button>
             {state === "idle" && !noCamera
-              ? <button type="button" className="rec-round" aria-label={t("recorder.flip")} onClick={flip}><SwitchCamera size={22} aria-hidden="true" /></button>
+              ? <button type="button" className="rec-round" aria-label={t("recorder.flip")} disabled={!stream} onClick={flip}><SwitchCamera size={22} aria-hidden="true" /></button>
               : <span className="rec-round-gap" />}
           </div>
         </>

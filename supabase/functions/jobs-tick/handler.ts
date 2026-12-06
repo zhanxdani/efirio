@@ -10,7 +10,8 @@
 //    words). They are cleaned up after 7 days with the rest (index.ts).
 // 6. Night topics (pocket Efi §8): at 05:00–06:00 local, topics of the day (with three stories and bank ideas) for
 //    everyone seen in the last 3 days, notifications and the bot aside; the job event is silent in the app. A night
-//    research run still going holds them until 05:50. Pause, cap and the daily script limit stay inside startJob;
+//    research run still going holds them until 05:50. A night whose writing fails is tried twice, not every minute.
+//    Pause, cap and the daily script limit stay inside startJob;
 //    the digest then finds the topics ready (or the job pending) and does not write its own.
 // TODO(spec): the cap notifications (§9.6.4) arrive in stage 5.
 import type { LlmClient } from "../_shared/claude.ts";
@@ -48,6 +49,9 @@ export const MORNING_FROM = "05:00";
 export const MORNING_TO = "06:00";
 export const MORNING_LAST_CALL = "05:50";
 export const SEEN_DAYS = 3;
+/** A night whose topics fail is tried this many times, not every minute of the window: each try is a paid call and
+ *  one of the blogger's script jobs of the day. */
+export const NIGHT_TOPIC_TRIES = 2;
 /** The crisis check reads the whole day (not only what the summary reads). */
 const SUMMARY_SCAN_MESSAGES = 1000;
 /** A cap notification key lives longer than a month. */
@@ -116,6 +120,8 @@ async function nightTopics(deps: TickDeps, now: Date): Promise<number> {
     const today = localDay(now, c.timezone);
     if ((await deps.store.topicsForDay(c.id, today)).length > 0) continue;
     if ((await deps.store.pendingJobs(c.id)).some((j) => j.kind === "topics")) continue;
+    // topics jobs of this local day that left no topics have failed: after NIGHT_TOPIC_TRIES of them the night gives up
+    if ((await deps.store.countJobsSince(c.id, localMidnightIso(now, c.timezone), ["topics"])) >= NIGHT_TOPIC_TRIES) continue;
     if (local < MORNING_LAST_CALL) {
       const runs = await deps.store.runsSince(c.id, localMidnightIso(now, c.timezone));
       if (runs.some((r) => !["done", "failed"].includes(r.state))) continue; // its topics are coming

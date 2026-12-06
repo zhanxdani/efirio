@@ -143,3 +143,13 @@ Deno.test("an ordinary turn sees the bank in the state block; «запомни �
   await turn(deps, "запомни идею: рецепт овсянки в банке");
   assertEquals((await store.ideas("u1", 10)).map((i) => i.text), ["рецепт овсянки в банке", "снять утро с малышом"]);
 });
+
+Deno.test("a long spoken idea (over 300 characters) is kept up to the last whole word, not refused as noise", async () => {
+  const { deps, store } = await setup();
+  const long = Array.from({ length: 60 }, (_, i) => `слово${i}`).join(" "); // about 470 characters
+  const ev = await ideaTurn(deps, long);
+  assertEquals(ev.map((e) => e.type), ["idea", "done"]);
+  const text = (await store.ideas("u1", 10))[0]!.text;
+  assert([...text].length <= 300 && [...text].length > 250, String([...text].length));
+  assert(long.startsWith(text) && long[text.length] === " ", "cut at a word boundary");
+});

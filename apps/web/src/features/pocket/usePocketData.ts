@@ -1,5 +1,5 @@
-// Everything the task picker needs (pocket Efi §3), from the stores the app already keeps; when the task scene opens,
-// today, the idea box, the places and the times of today's meals are read again.
+// Everything the task picker needs (pocket Efi §3), from the stores the app already keeps; when the task scene opens
+// and each time its card comes back, today, the idea box, the places and the times of today's meals are read again.
 import { useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { useProfile } from "../auth/useProfile";
@@ -26,6 +26,9 @@ export function usePocketData(): PocketData {
   const timezone = useProfile().data?.timezone ?? DEFAULT_TZ;
   const now = useMinute();
   const scene = useStage((s) => s.scene);
+  // every change of the scene's view reads again («Дело сделано» right after a task, then the card): what was just
+  // done must not be offered again
+  const view = useStage((s) => s.pocketView);
   const today = useContent((s) => s.today);
   const ideas = useContent((s) => s.ideas);
   const locations = useContent((s) => s.locations);
@@ -46,7 +49,7 @@ export function usePocketData(): PocketData {
     return () => {
       live = false;
     };
-  }, [scene, userId, day, ready]);
+  }, [scene, userId, day, ready, view]);
 
   return {
     today,

@@ -102,6 +102,34 @@ describe("the task scene", () => {
     expect(screen.queryByRole("button", { name: "другое дело" })).toBeNull();
   });
 
+  it("a meal logged from the task scene is not offered again: the meal times are read again when the card comes back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${DAY}T12:30:00Z`)); // lunch in the profile's zone (UTC)
+    const { fetchMealTimes } = await import("../ration/store");
+    const meals = vi.mocked(fetchMealTimes);
+    meals.mockReset();
+    meals.mockResolvedValueOnce([]).mockResolvedValue([`${DAY}T12:31:00Z`]);
+    setData({});
+    useRation.setState({
+      view: {
+        day: DAY, coaching: true, complete: true, daily_kcal: 1800, eaten: 0, remaining: 1800, entries: [], goal: null,
+        weight: { last: null, last_day: null, series: [] },
+      },
+    });
+    render(<TaskScene />);
+    expect(await screen.findByRole("heading", { name: "Запиши обед" })).toBeTruthy();
+    // the plate is shot and logged on the food screen; «Готово» → «Дело сделано» → «Ещё дело»
+    act(() => {
+      usePocket.getState().finish("food", Date.now());
+      useStage.getState().setPocketView("done");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Ещё дело" }));
+    expect(await screen.findByText("На сегодня всё. Отдохни.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Запиши обед" })).toBeNull();
+    meals.mockReset();
+    meals.mockResolvedValue([]);
+  });
+
   it("while data loads: a placeholder without buttons, not «На сегодня всё»", () => {
     setData({ ideas: null });
     render(<TaskScene />);

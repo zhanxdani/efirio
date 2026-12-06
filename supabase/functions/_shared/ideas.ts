@@ -15,6 +15,15 @@ export const IDEA_STATE_CHARS = 60;
 /** Spaces collapsed, quotes at the edges dropped (as facts). */
 export const tidyIdea = tidyPhrase;
 
+/** A phrase said on the idea screen may run long: it is kept up to the last whole word within IDEA_MAX. */
+export function clipIdea(raw: string): string {
+  const chars = [...tidyIdea(raw)];
+  if (chars.length <= IDEA_MAX) return chars.join("");
+  const head = chars.slice(0, IDEA_MAX + 1).join("");
+  const at = head.lastIndexOf(" ");
+  return (at >= IDEA_MIN ? head.slice(0, at) : chars.slice(0, IDEA_MAX).join("")).trim();
+}
+
 export type SaveIdeaResult = { ok: true; idea: IdeaRow; duplicate: boolean } | { ok: false; code: "invalid" | "full" };
 
 export async function saveIdea(store: Store, userId: string, raw: string): Promise<SaveIdeaResult> {

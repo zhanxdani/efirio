@@ -43,6 +43,7 @@ const startCamera = vi.fn(async (facing: Facing = "user"): Promise<boolean> => {
   useCamera.setState({ on: true, facing, error: null, stream: new FakeStream([new FakeTrack("video", "cam")]) as unknown as MediaStream });
   return true;
 });
+const startCameraImpl = startCamera.getMockImplementation()!;
 const stopCamera = vi.fn(() => useCamera.setState({ on: false, stream: null }));
 vi.mock("../camera/camera", async (orig) => ({
   ...(await orig<typeof import("../camera/camera")>()),
@@ -183,6 +184,18 @@ describe("the stories screen", () => {
     expect((screen.getByTestId("story-shutter") as HTMLButtonElement).disabled).toBe(true);
     act(() => useCamera.setState({ on: true, facing: "user", error: null, stream: new FakeStream([new FakeTrack("video", "cam")]) as unknown as MediaStream }));
     expect((screen.getByTestId("story-shutter") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("⟲ while the camera is still starting does nothing: no «Камера недоступна» (a start during a start answers false)", async () => {
+    startCamera.mockImplementationOnce(() => new Promise<boolean>(() => {})); // the first start is on its way
+    startCamera.mockImplementationOnce(async () => false).mockImplementationOnce(async () => false); // as the real camera
+    await open();
+    await tap("Сменить камеру");
+    expect(startCamera).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Камера недоступна/)).toBeNull();
+    expect((screen.getByTestId("story-shutter") as HTMLButtonElement).disabled).toBe(true); // still waiting for the camera
+    startCamera.mockReset();
+    startCamera.mockImplementation(startCameraImpl);
   });
 
   it("no voice session: the prompter's microphone does not start, a listening session pauses; the recording's microphone opens and closes on exit", async () => {

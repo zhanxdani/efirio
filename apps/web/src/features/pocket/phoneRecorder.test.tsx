@@ -65,6 +65,7 @@ const startCamera = vi.fn(async (facing: Facing = "user"): Promise<boolean> => {
   useCamera.setState({ on: true, facing, error: null, stream: new FakeStream([new FakeTrack("video", "cam")]) as unknown as MediaStream });
   return true;
 });
+const startCameraImpl = startCamera.getMockImplementation()!;
 const stopCamera = vi.fn(() => useCamera.setState({ on: false, stream: null }));
 vi.mock("../camera/camera", async (orig) => ({
   ...(await orig<typeof import("../camera/camera")>()),
@@ -295,6 +296,18 @@ describe("phone recorder: the screen", () => {
     expect(screen.getByTestId("phone-recorder").querySelector("video")!.style.transform).toBe("");
     await record();
     expect(noBtn("Сменить камеру")).toBeNull();
+  });
+
+  it("⟲ while the camera is still starting does nothing: the recorder stays (a start during a start answers false)", async () => {
+    startCamera.mockImplementationOnce(() => new Promise<boolean>(() => {})); // the first start is on its way
+    startCamera.mockImplementationOnce(async () => false).mockImplementationOnce(async () => false); // as the real camera
+    await open();
+    await tap("Сменить камеру");
+    expect(startCamera).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("phone-recorder")).toBeTruthy();
+    expect(useStage.getState().toast).toBeNull();
+    startCamera.mockReset();
+    startCamera.mockImplementation(startCameraImpl);
   });
 
   it("the shoot limit: the «Перерыв» line, the steps by tap, the recording goes on; no toast", async () => {

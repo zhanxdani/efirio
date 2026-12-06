@@ -308,7 +308,7 @@ export function ResearchScene() {
         {view.topics.length > 0 && (
           <Button variant="secondary" onClick={() => useStage.getState().setScene("scripts")}>{t("research.open_scripts")}</Button>
         )}
-        <Button variant="secondary" onClick={() => useStage.getState().setScene("settings")}>{t("research.edit_list")}</Button>
+        <Button variant="secondary" onClick={() => useStage.getState().openSettings("competitors")}>{t("research.edit_list")}</Button>
       </div>
     </section>
   );

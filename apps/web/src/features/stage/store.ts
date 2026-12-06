@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { isDesktopNow } from "../../app/useMediaQuery";
 import type { Scene } from "../../types/db";
 import type { TaskCard } from "../pocket/pickTask";
+import type { SettingsRow } from "../settings/SettingsPage";
 import { usePocket } from "../pocket/store";
 
 export type BreakKind = { kind: "cap"; until: string | null } | { kind: "paused" };
@@ -24,6 +25,10 @@ interface StageState {
   /** Set by cap_reached / paused errors: the stage shows the «Перерыв» screen instead of the scene. */
   pause: BreakKind | null;
   menuOpen: boolean;
+  /** The phone's menu sheet shows the menu or the settings page (pocket Efi §16). */
+  menuPage: "menu" | "settings";
+  /** The settings row shown open: in the sheet on a phone, in the settings scene on a laptop. */
+  settingsRow: SettingsRow | null;
   chatOpen: boolean;
   toast: string | null;
   pocketView: PocketView;
@@ -31,6 +36,10 @@ interface StageState {
   setInFrame: (v: boolean) => void;
   setPause: (p: BreakKind | null) => void;
   setMenuOpen: (v: boolean) => void;
+  /** Opens the phone's menu sheet (on the menu or on the settings page) and remembers that the menu was opened. */
+  openMenu: (page?: "menu" | "settings", row?: SettingsRow) => void;
+  /** The settings: the sheet's settings page on a phone (the scene stays), the settings scene on a laptop. */
+  openSettings: (row?: SettingsRow) => void;
   setChatOpen: (v: boolean) => void;
   showToast: (text: string | null) => void;
   setPocketView: (v: PocketView) => void;
@@ -56,11 +65,14 @@ export const useStage = create<StageState>((set, get) => ({
   inFrame: false,
   pause: null,
   menuOpen: false,
+  menuPage: "menu",
+  settingsRow: null,
   chatOpen: false,
   toast: null,
   pocketView: "card",
   // The task scene is the phone's (pocket Efi §1): on a laptop it is today. Opening it shows the task card.
   setScene: (scene) => {
+    if (scene === "settings") return get().openSettings();
     const s: Scene = scene === "task" && isDesktopNow() ? "today" : scene;
     if (s !== get().scene && leaveGuard && !leaveGuard(s)) return;
     set(s === "task" ? { scene: s, menuOpen: false, pocketView: "card" } : { scene: s, menuOpen: false });
@@ -68,6 +80,16 @@ export const useStage = create<StageState>((set, get) => ({
   setInFrame: (inFrame) => set({ inFrame }),
   setPause: (pause) => set({ pause }),
   setMenuOpen: (menuOpen) => set({ menuOpen }),
+  openMenu: (page = "menu", row) => {
+    usePocket.getState().openMenu(Date.now());
+    set({ menuOpen: true, menuPage: page, settingsRow: row ?? null });
+  },
+  // On a phone `settings` is not a scene any more: «открой настройки» opens the sheet on the settings page.
+  openSettings: (row) => {
+    if (!isDesktopNow()) return get().openMenu("settings", row);
+    if (get().scene !== "settings" && leaveGuard && !leaveGuard("settings")) return;
+    set({ scene: "settings", menuOpen: false, settingsRow: row ?? null });
+  },
   setChatOpen: (chatOpen) => set({ chatOpen }),
   showToast: (toast) => set({ toast }),
   setPocketView: (pocketView) => set({ pocketView }),

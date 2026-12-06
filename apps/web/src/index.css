@@ -64,6 +64,21 @@
 :root[data-accent="powder"] { --accent: #ffb8d2; --on-accent: #1c1530; }
 
 /* low screens (iPhone SE, a short laptop window): the login tightens so its button stays in view */
+/* the settings page in the light menu sheet (pocket Efi §16): the stage's tokens take the light layer's inks */
+.on-light {
+  --stage: var(--bg);
+  --stage-2: var(--surface);
+  --stage-3: var(--surface-2);
+  --stage-line: var(--line);
+  --s-ink: var(--ink);
+  --s-ink-2: var(--ink-2);
+  --s-ink-3: var(--ink-3);
+  --s-mute: var(--ink-3);
+  --s-ok: var(--ok);
+  --s-warn: var(--warn);
+  --s-danger: var(--danger);
+}
+
 @custom-variant short (@media (max-height: 680px));
 
 @theme inline {

@@ -2,8 +2,11 @@ import { Menu } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Avatar } from "../../shared/ui/Avatar";
 import { useCamera } from "../camera/camera";
+import { useContent } from "../content/store";
+import { usePocket } from "../pocket/store";
 import { MemoryChip } from "../ration/MemoryChip";
 import { useVoice } from "../voice/controller";
+import { menuDot } from "./MenuList";
 import { useStage } from "./store";
 
 /** Like stories (§11.4): usually the day's scripts, white when shot; in `shoot` the steps, the current one accent. */
@@ -24,7 +27,9 @@ export function StageHeader({ name, onSky }: { name: string; onSky: boolean }) {
   const cameraOn = useCamera((s) => s.on);
   const paused = onBreak || status === "paused";
   const offline = status === "error";
-  const setMenuOpen = useStage((s) => s.setMenuOpen);
+  const openedAt = usePocket((s) => s.menuOpenedAt);
+  const topicsAt = useContent((s) => (s.today?.topicsAt ? Date.parse(s.today.topicsAt) : null));
+  const dot = menuDot({ openedAt, topicsAt: topicsAt !== null && Number.isFinite(topicsAt) ? topicsAt : null });
   return (
     <>
     <header className={`flex items-center gap-3 px-4 pt-3 pb-2 min-h-[56px] ${onSky ? "on-sky" : ""}`}>
@@ -43,13 +48,15 @@ export function StageHeader({ name, onSky }: { name: string; onSky: boolean }) {
         </span>
       )}
       {onSky && (
+        // pocket Efi §16: a white 3D button with the word; the dot shows where to press, never a number
         <button
           type="button"
-          onClick={() => setMenuOpen(true)}
-          aria-label={t("nav.menu")}
-          className="b3d sky-btn w-11 h-11 rounded-[14px] inline-flex items-center justify-center"
+          onClick={() => useStage.getState().openMenu()}
+          className="b3d sky-btn relative h-11 pl-3 pr-4 rounded-[14px] inline-flex items-center gap-2 font-semibold"
         >
-          <Menu size={20} strokeWidth={2} />
+          <Menu size={20} strokeWidth={2} aria-hidden="true" />
+          {t("nav.menu")}
+          {dot && <i className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-accent ring-2 ring-white" aria-hidden="true" data-testid="menu-dot" />}
         </button>
       )}
     </header>

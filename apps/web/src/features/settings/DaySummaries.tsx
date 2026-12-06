@@ -13,7 +13,7 @@ export function dayLabel(day: string): string {
 }
 
 /** F-54a: what Efi remembers of the last days; the blogger reads and deletes the summaries (RLS: select and delete own). */
-export function DaySummaries() {
+export function DaySummaries({ bare = false }: { bare?: boolean } = {}) {
   const { t } = useTranslation();
   const { userId } = useAuth();
   const qc = useQueryClient();
@@ -29,7 +29,7 @@ export function DaySummaries() {
   const list = summaries.data ?? [];
   return (
     <div>
-      <h2 className="font-semibold mb-1">{t("settings.memory_days")}</h2>
+      {!bare && <h2 className="font-semibold mb-1">{t("settings.memory_days")}</h2>}
       <p className="t-small text-s-ink-3 mb-3">{t("settings.memory_days_hint")}</p>
       {summaries.isSuccess && list.length === 0 && <p className="t-body text-s-ink-2">{t("settings.memory_days_empty")}</p>}
       <ul className="flex flex-col gap-2" data-testid="day-summaries">

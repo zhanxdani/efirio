@@ -5,6 +5,19 @@ import { supabase } from "../../shared/lib/supabase";
 import { type Accent, isAccent, type Profile } from "../../types/db";
 import { useAuth } from "./AuthProvider";
 
+/** profiles.assistant_name and display_name: 1–40 characters (migration 0019 checks the same on the server). */
+export const NAME_MAX = 40;
+
+export type Tone = Profile["tone"];
+
+/** The profile fields the settings page changes in one place. */
+export interface ProfilePatch {
+  assistant_name?: string;
+  display_name?: string | null;
+  voice_key?: string;
+  tone?: Tone;
+}
+
 const COLUMNS = "id, display_name, first_name, assistant_name, accent, tone, timezone, voice_key, walkie_mode, niche, blog_tone, ig_username, digest_time";
 
 export function useProfile() {
@@ -62,6 +75,27 @@ export function useSetWalkie() {
     onMutate: (walkie_mode) => {
       const previous = qc.getQueryData<Profile>(["profile", userId]);
       qc.setQueryData<Profile | undefined>(["profile", userId], (p) => (p ? { ...p, walkie_mode } : p));
+      return { previous };
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.previous) qc.setQueryData(["profile", userId], ctx.previous);
+    },
+  });
+}
+
+/** The assistant's name, how Efi calls the blogger, the voice and the character (pocket Efi §16). The page shows the
+ *  new value at once; a failed save puts the saved one back and the caller says so. */
+export function useSetProfileField() {
+  const { userId } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (patch: ProfilePatch) => {
+      const { error } = await supabase().from("profiles").update(patch).eq("id", userId!);
+      if (error) throw error;
+    },
+    onMutate: (patch) => {
+      const previous = qc.getQueryData<Profile>(["profile", userId]);
+      qc.setQueryData<Profile | undefined>(["profile", userId], (p) => (p ? { ...p, ...patch } : p));
       return { previous };
     },
     onError: (_e, _v, ctx) => {

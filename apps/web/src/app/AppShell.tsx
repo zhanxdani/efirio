@@ -115,6 +115,14 @@ export function AppShell() {
     };
   }, []);
 
+  // The laptop screen stands still (06.12.2026): the layout fits the window, so the page's own scroll is off while the
+  // app is open; the sign-in page keeps it (a short window needs it there).
+  useEffect(() => {
+    if (!desktop) return;
+    document.documentElement.classList.add("app-fixed");
+    return () => document.documentElement.classList.remove("app-fixed");
+  }, [desktop]);
+
   useEffect(() => {
     if (scene !== "shoot") setNoCamera(false);
   }, [scene]);

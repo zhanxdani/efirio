@@ -115,6 +115,10 @@
 }
 
 html, body, #root { height: 100%; }
+/* no bounce of the page (06.12.2026): the browser reads this from <html> only, a value on <body> is ignored */
+html, body { overscroll-behavior: none; }
+/* the laptop app fits the window and scrolls only inside its panels: the page itself stands still (AppShell sets it) */
+html.app-fixed, html.app-fixed body { overflow: hidden; }
 body {
   margin: 0;
   background: var(--page);
@@ -123,7 +127,6 @@ body {
   font-size: 16px;
   line-height: 24px;
   -webkit-font-smoothing: antialiased;
-  overscroll-behavior: none;
 }
 /* in the base layer, so that colour utilities on a button win (an unlayered rule beat them: white text on the accent) */
 @layer base {

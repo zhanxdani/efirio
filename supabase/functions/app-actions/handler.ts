@@ -32,6 +32,7 @@ import {
   validateFoodItem,
   validateNutritionPatch,
   validateWeight,
+  withoutAdvice,
 } from "../_shared/ration-service.ts";
 import type { NutritionPatch, RationCtx } from "../_shared/ration-service.ts";
 import { researchView, startRun } from "../_shared/research-service.ts";
@@ -304,7 +305,8 @@ async function placeCheck(deps: ActionDeps, profile: Profile, frame: Uint8Array 
 
 /**
  * Food by photo (pocket Efi §10): the dishes are logged as camera entries by the server (the client computes no
- * calories); the answer carries them, the ration view and `soft` (hard words lately: the client keeps it gentle).
+ * calories); the answer carries them, the ration view and `soft` (hard words lately: the view comes without the norm,
+ * what is left and the goal).
  */
 async function foodPhotoAction(deps: ActionDeps, profile: Profile, frame: Uint8Array | null): Promise<Response> {
   if (!deps.foodPhoto) return fail("not_available", "food photo is not available", 501);
@@ -325,9 +327,11 @@ async function foodPhotoAction(deps: ActionDeps, profile: Profile, frame: Uint8A
   const ration: RationCtx = { store: deps.store, userId: profile.id, timezone: profile.timezone, tone: profile.tone, now };
   const rows = await addFood(ration, toFoodItems(r.value), "camera");
   const [view, recent] = await Promise.all([loadView(ration), deps.store.recentMessages(profile.id, 20)]);
+  // §10.3, F-28: in the gentle mode the answer has no norm and nothing «left» — decided here, not in the app.
+  const soft = crisisActive(recent, "", now);
   return json({
     items: rows.map((f) => ({ id: f.id, name: f.name, qty: f.qty, unit: f.unit, kcal: f.kcal })),
-    ration: view,
-    soft: crisisActive(recent, "", now),
+    ration: soft ? withoutAdvice(view) : view,
+    soft,
   });
 }

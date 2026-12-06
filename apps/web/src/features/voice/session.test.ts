@@ -29,6 +29,9 @@ interface Quiet {
   send: (audio: Float32Array) => Promise<TurnResult>;
 }
 
+/** A video take is being recorded with this session's microphone (the phone recorder). */
+let holding = false;
+
 function makeSession(
   room: Room,
   turn: (n: number, onSay: (s: Say) => void) => Promise<TurnResult>,
@@ -96,6 +99,7 @@ function makeSession(
     onPause: () => pauses.push(Date.now()),
     onUnauthorized: () => void unauthorized.push(1),
     isQuiet: () => quiet.on,
+    holdOpen: () => holding,
     sendQuiet: (a) => quiet.send(a),
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
@@ -332,6 +336,26 @@ describe("voice session (SPEC §4.4)", () => {
       expect(session.status).toBe("listening");
       await settle(2000);
       expect(session.status).toBe("paused");
+    });
+
+    it("while a video take is recording, silence does not pause the session: the microphone is the video's sound", async () => {
+      const room = new Room();
+      const { session } = makeSession(room, answer, {
+        on: true,
+        send: () => Promise.resolve({ limit: false, unauthorized: false }),
+      });
+      await session.press();
+      holding = true;
+      try {
+        await settle(AUTOPAUSE_MS * 2 + 5000); // two minutes without a word: b-roll inside a take
+        expect(session.status).toBe("listening");
+        expect(room.closed).toBe(0);
+        holding = false; // the take is over: the usual minute of silence counts from here
+        await settle(AUTOPAUSE_MS + 1000);
+        expect(session.status).toBe("paused");
+      } finally {
+        holding = false;
+      }
     });
 
     it("with isQuiet false everything is as before", async () => {

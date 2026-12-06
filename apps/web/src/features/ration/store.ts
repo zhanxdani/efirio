@@ -168,6 +168,12 @@ export async function deleteFood(id: number): Promise<void> {
 export async function foodPhoto(frame: Blob): Promise<FoodPhotoResult> {
   const { data } = await supabase().auth.getSession();
   const r = await photoAction<FoodPhotoResult>("food_photo", frame, data.session?.access_token ?? null);
-  useRation.getState().set(r.ration);
+  if (!r.soft) useRation.getState().set(r.ration);
+  else {
+    // The gentle mode (§10.3): the answer comes without the norm and does not touch the ration — the scene's view
+    // is read again as usual instead of taking the answer's.
+    const owner = useRation.getState().owner;
+    if (owner) void refreshRation(owner.userId, owner.timezone);
+  }
   return r;
 }

@@ -8,6 +8,7 @@ import { runTurn } from "../conversation/turn";
 import type { TurnOutcome } from "../conversation/turn";
 import { useContent } from "../content/store";
 import { useChat } from "../conversation/store";
+import { usePocket } from "../pocket/store";
 import { useStage } from "../stage/store";
 import { useStudio } from "../studio/store";
 import { encodeWav, HoldRecorder, openMic, readLevel } from "./audio";
@@ -173,6 +174,8 @@ export const session = new VoiceSession<LiveAudio>({
   },
   // The shoot scene listens quietly: the phone prompter takes commands, the laptop studio also follows the words.
   isQuiet: () => useStage.getState().scene === "shoot",
+  // A phone take records its sound from this microphone: a silent minute inside it (b-roll) must not close it.
+  holdOpen: () => usePocket.getState().recording,
   async sendQuiet(samples) {
     if (useVoice.getState().shootLimited || useVoice.getState().onBreak) return { limit: false, unauthorized: false };
     const max = SHOOT_TAIL_SECONDS * SAMPLE_RATE;

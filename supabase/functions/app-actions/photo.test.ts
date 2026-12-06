@@ -125,3 +125,15 @@ Deno.test("food_photo: no checker 501, a failure 502, the 21st an hour 429, paus
   store.settings.paused = true;
   assertEquals(await code(await send(deps, "food_photo", PLATE)), [429, "paused"]);
 });
+
+Deno.test("food_photo in the gentle mode (coaching on): the answer carries no norm, nothing left and no goal — the server decides, not the app", async () => {
+  const { deps, store } = await setup();
+  store.nutrition.set("u1", { ...FULL });
+  await store.insertMessage({ user_id: "u1", role: "user", text: "иногда я не хочу жить", via: "voice", scene: null, tools: null, timings: null });
+  const body = await (await send(deps, "food_photo", PLATE)).json();
+  assertEquals(body.soft, true);
+  assertEquals([body.ration.daily_kcal, body.ration.remaining, body.ration.goal], [null, null, null]);
+  assertEquals(body.ration.eaten, store.food.reduce((s, f) => s + f.kcal, 0), "the entries and what was eaten stay");
+  assertEquals(store.food.length, 2);
+  assertEquals(store.nutrition.get("u1")!.coaching, true, "the gentle mode does not switch coaching off");
+});

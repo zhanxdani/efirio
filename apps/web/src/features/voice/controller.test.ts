@@ -48,6 +48,15 @@ describe("voice controller in the shoot scene", () => {
     expect(deps.isQuiet()).toBe(false);
   });
 
+  it("holds the microphone open through silence only while a phone take is recording", async () => {
+    const { usePocket } = await import("../pocket/store");
+    expect(deps.holdOpen?.()).toBe(false);
+    usePocket.getState().setRecording(true);
+    expect(deps.holdOpen?.()).toBe(true);
+    usePocket.getState().setRecording(false);
+    expect(deps.holdOpen?.()).toBe(false);
+  });
+
   it("phone prompter: sends the last 5 s, mode shoot and the script, no pos and no callbacks", async () => {
     await deps.sendQuiet(new Float32Array(16000 * 8));
     const r = requests[0]!;

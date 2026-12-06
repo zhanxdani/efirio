@@ -165,6 +165,14 @@ describe("«Еда» by photo (pocket Efi §8)", () => {
     expect(within(screen.getByTestId("food-sheet")).queryByText(/осталось/)).toBeNull();
   });
 
+  it("soft mode: the server's answer has no norm; the ration scene's own view is not replaced by it", async () => {
+    photoAction.mockResolvedValue(answer({ soft: true, ration: ration({ daily_kcal: null, remaining: null, entries: [PLOV] }) }));
+    await open();
+    await tap("Сфотографировать");
+    expect(within(screen.getByTestId("food-sheet")).queryByText(/осталось/)).toBeNull();
+    expect(useRation.getState().view?.daily_kcal).toBe(1900); // the gentle mode does not touch the ration (§10.3)
+  });
+
   it("no food in the frame: «Не вижу еды. Сфоткай тарелку сверху.», and the viewfinder again", async () => {
     photoAction.mockRejectedValueOnce(new ApiError("not_food", "no food", 422));
     await open();

@@ -76,11 +76,35 @@ export function codeChoices(correct: string): string[] {
   return list;
 }
 
-/** First hop of x-forwarded-for, else a constant (rate limits then share one bucket, which is the safe side). */
+/** Cloudflare's stand-in address for a Worker calling another zone: the Worker, not the caller. */
+const CLOUDFLARE_WORKER_IP = "2a06:98c0:3600::103";
+
+function looksLikeIp(v: string): boolean {
+  return v.length <= 45 && /^[0-9a-f:.]+$/.test(v) && /[:.]/.test(v);
+}
+
+/** Private, loopback and link-local ranges plus Cloudflare's Worker address: a hop inside the platform, never a caller. */
+function isProxyAddress(ip: string): boolean {
+  return ip === CLOUDFLARE_WORKER_IP || ip === "::1" ||
+    /^(10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
+    /^f[cd][0-9a-f]{2}:|^fe[89ab][0-9a-f]:/.test(ip);
+}
+
+/**
+ * The caller's address for rate limits: the one the platform vouches for, never one the caller can write.
+ * 1. cf-connecting-ip: set by the Supabase platform on every request (Cloudflare overwrites it).
+ * 2. Otherwise (local stack, self-hosting) the hop of x-forwarded-for added by the nearest proxy that is not
+ *    itself a proxy address. Proxies append on the right; the left of the list is whatever the caller sent,
+ *    so the first hop is never used.
+ * 3. Otherwise a constant: rate limits then share one bucket, which is the safe side.
+ */
 export function clientIp(req: Request): string {
-  const fwd = req.headers.get("x-forwarded-for") ?? req.headers.get("cf-connecting-ip") ?? "";
-  const first = fwd.split(",")[0]?.trim();
-  return first ? first : "unknown";
+  const cf = (req.headers.get("cf-connecting-ip") ?? "").trim().toLowerCase();
+  if (looksLikeIp(cf) && !isProxyAddress(cf)) return cf;
+  const hops = (req.headers.get("x-forwarded-for") ?? "").split(",").map((h) => h.trim().toLowerCase());
+  while (hops.length > 1 && isProxyAddress(hops[hops.length - 1]!)) hops.pop();
+  const nearest = hops[hops.length - 1]!;
+  return looksLikeIp(nearest) ? nearest : "unknown";
 }
 
 /** "Chrome, macOS": the device label shown in the bot (SPEC F-3). */

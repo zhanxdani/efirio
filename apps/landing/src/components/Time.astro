@@ -1,7 +1,8 @@
 ---
-/** Большое время-барабан: цифры прокручиваются, когда экран появляется. Иконка приходит слотом. */
-interface Props { t: string }
-const { t } = Astro.props;
+/** Большое время-барабан: цифры прокручиваются, когда экран появляется. Иконка приходит слотом.
+ *  `o3` — 3D-предмет этого экрана (чашка, хлопушка…): якорь у значка, рисует его `sky3d.ts`. */
+interface Props { t: string; o3?: string }
+const { t, o3 } = Astro.props;
 let d = 0;
 const parts = [...t].map((ch) => {
   if (ch === ':') return { colon: true as const };
@@ -16,5 +17,5 @@ const parts = [...t].map((ch) => {
       ? <span class="colon">:</span>
       : <span class="dg" data-n={p.n}><span style={`transition-delay:${p.delay}ms`}>{p.col.map((v) => <b>{v}</b>)}</span></span>)}
   </span>
-  <span class="pic" aria-hidden="true"><slot /></span>
+  <span class="pic" aria-hidden="true"><slot />{o3 && <i class="o3" data-o3={o3}></i>}</span>
 </div>

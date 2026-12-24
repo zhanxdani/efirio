@@ -2,6 +2,7 @@ import Lenis from 'lenis';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import type { Dyn, Stage } from '../i18n/types';
+import { SKY } from './skyState';
 
 gsap.registerPlugin(ScrollTrigger);
 /* на телефоне панель браузера прячется при прокрутке: такие «ресайзы» ScrollTrigger пропускает */
@@ -258,7 +259,7 @@ export function start(): void {
     while (i < A.length - 2 && y >= A[i + 1]) i++;
     const tt = clamp((y - A[i]) / (A[i + 1] - A[i])), e = sm(clamp((tt - 0.3) / 0.4));
     const a = SEC[i], b = SEC[i + 1];
-    const top = toHex(mix(a.top, b.top, e)), bot = toHex(mix(a.bot, b.bot, e));
+    const topC = mix(a.top, b.top, e), botC = mix(a.bot, b.bot, e), top = toHex(topC), bot = toHex(botC);
     /* красим только сам фон и шапку: переменные на :root заставляли пересчитывать стили всей страницы на каждом кадре */
     if (top + bot !== lastSky) {
       lastSky = top + bot;
@@ -286,9 +287,12 @@ export function start(): void {
     rays.style.transform = sun.style.transform;
     const sx = Math.round(clamp((sp[0] / W - 0.5) * 2, -1, 1) * 4) / 4, sh = Math.round((1 - n) * 4) / 4;
     if (sx !== lastSx || sh !== lastSh) { lastSx = sx; lastSh = sh; root.style.setProperty('--sx', String(sx)); root.style.setProperty('--sh', String(sh)); }
-    sun.style.setProperty('--sun-c', toHex(mix([255, 122, 61], [255, 212, 92], clamp(Math.sin(Math.PI * clamp(f)) * 2.4))));
+    const sunC = mix([255, 122, 61], [255, 212, 92], clamp(Math.sin(Math.PI * clamp(f)) * 2.4));
+    sun.style.setProperty('--sun-c', toHex(sunC));
     const hm = hd < 12 ? hd + 24 : hd, mp = arc((hm - 20) / 10.5, W, H);
     moon.style.transform = `translate3d(${mp[0].toFixed(1)}px,${mp[1].toFixed(1)}px,0)`;
+    /* то же самое читает 3D-небо */
+    SKY.top = topC; SKY.bot = botC; SKY.night = n; SKY.hour = hd; SKY.sun = sp; SKY.moon = mp; SKY.sunC = sunC;
     SEC.forEach((o, j) => { barB[j].style.transform = `scaleX(${clamp((y + H / 2 - o.y0) / o.hh).toFixed(3)})`; });
     roadFrame();
   }
@@ -484,6 +488,7 @@ export function start(): void {
     sun.style.setProperty('--sz', `${innerWidth >= 900 ? 170 : 116}px`);
     drawRoad(); lastK = null; req();
     ScrollTrigger.refresh();
+    SKY.rev++;
   };
   if (!RM) {
     const l = new Lenis({ lerp: 0.1, anchors: true, autoRaf: false });
@@ -523,4 +528,30 @@ export function start(): void {
   addEventListener('load', measure);
   void document.fonts.ready.then(measure);
   measure();
+
+  /* ---------- 3D-небо ---------- */
+  /* Подгружается после первого экрана и только там, где есть WebGL. Не вышло или устройство не тянет — остаётся обычное небо.
+     `?3d=0` выключает сцену, `?3d=force` не даёт ей выключиться из-за низкой частоты кадров (для снимков). */
+  const want = new URLSearchParams(location.search).get('3d');
+  const saver = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+  const glCanvas = document.querySelector<HTMLCanvasElement>('#gl');
+  const hasGL = (): boolean => {
+    try {
+      const g = document.createElement('canvas').getContext('webgl2');
+      g?.getExtension('WEBGL_lose_context')?.loseContext();
+      return !!g;
+    } catch { return false; }
+  };
+  if (glCanvas && want !== '0' && !saver && hasGL()) {
+    const boot = (): void => {
+      void import('./sky3d')
+        .then((m) => m.startSky3d(glCanvas, {
+          reduced: RM, force: want === 'force',
+          onReady: () => root.classList.add('gl3d'),
+          onFail: () => root.classList.remove('gl3d'),
+        }))
+        .catch(() => root.classList.remove('gl3d'));
+    };
+    if ('requestIdleCallback' in window) requestIdleCallback(boot, { timeout: 1500 }); else setTimeout(boot, 400);
+  }
 }

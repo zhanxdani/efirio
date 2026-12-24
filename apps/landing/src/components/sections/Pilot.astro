@@ -6,9 +6,11 @@ const { t } = Astro.props;
 ---
 <section id="pilot" data-h="31" data-top="#FFA9C6" data-bot="#FFE49C" data-rays>
   <div class="reacts" aria-hidden="true"></div>
+  <i class="o3" data-o3="star" aria-hidden="true" style="--ds:96px;--dx:89%;--dy:23%;"></i>
+  <i class="o3" data-o3="heart" aria-hidden="true" style="--ds:60px;--dx:56%;--dy:82%;"></i>
   <div class="wrap two">
     <div class="txt">
-      <Time t="07:00"><svg viewBox="0 0 28 28" class="spin"><circle cx="14" cy="14" r="5"/><path d="M14 3.5v3M14 21.5v3M3.5 14h3M21.5 14h3M6.6 6.6l2.1 2.1M19.3 19.3l2.1 2.1M6.6 21.4l2.1-2.1M19.3 8.7l2.1-2.1"/></svg></Time>
+      <Time t="07:00" o3="heart"><svg viewBox="0 0 28 28" class="spin"><circle cx="14" cy="14" r="5"/><path d="M14 3.5v3M14 21.5v3M3.5 14h3M21.5 14h3M6.6 6.6l2.1 2.1M19.3 19.3l2.1 2.1M6.6 21.4l2.1-2.1M19.3 8.7l2.1-2.1"/></svg></Time>
       <h2>{t.pilot.h2}</h2>
       <p class="lead">{t.pilot.lead}</p>
     </div>

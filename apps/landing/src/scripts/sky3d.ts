@@ -400,7 +400,7 @@ export async function startSky3d(canvas: HTMLCanvasElement, opt: Sky3dOptions): 
   };
   requestAnimationFrame(tick);
 
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${import.meta.env.BASE_URL.replace(/\/$/, '')}/models/day.glb`);
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/models/day.glb'); /* сайт всегда лежит в корне домена */
   if (dead) return;
   gltf.scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;

@@ -758,7 +758,7 @@ export class FakeAuth implements AuthService {
 export interface SentMessage {
   chatId: number;
   text: string;
-  keyboard?: { inline_keyboard: { text: string; url?: string; callback_data?: string }[][] };
+  keyboard?: { inline_keyboard: { text: string; url?: string; callback_data?: string; web_app?: { url: string } }[][] };
 }
 
 /** Records what the bot would send; `failWith` makes the next send throw (e.g. a 403 from Telegram). */

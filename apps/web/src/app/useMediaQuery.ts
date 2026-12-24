@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { inTelegram } from "../shared/lib/telegram";
 
 export function useMediaQuery(query: string): boolean {
   const get = () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(query).matches : false);
@@ -17,9 +18,10 @@ export function useMediaQuery(query: string): boolean {
 /** The laptop layout starts at 1024 px (SPEC N-2). */
 export const DESKTOP_QUERY = "(min-width: 1024px)";
 
-/** The same check outside React (stores, event handlers): a laptop-wide window right now. */
+/** The same check outside React (stores, event handlers): a laptop-wide window right now. Inside Telegram the app is
+ *  always the phone one (F-4c): the studio lives in a browser. */
 export function isDesktopNow(): boolean {
-  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(DESKTOP_QUERY).matches;
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(DESKTOP_QUERY).matches && !inTelegram();
 }
 
 /** The QR code is shown only where there is a mouse and room for it: a laptop; a phone gets the Telegram button (05.12.2026). */

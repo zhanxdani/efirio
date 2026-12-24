@@ -60,7 +60,11 @@ Deno.test("morning digest by niche (F-50): topics first, the digest on the next 
   assertEquals(tg.sent.length, 1);
   assert(tg.sent[0]!.text.startsWith("Доброе утро. Три темы на сегодня: "));
   assert(tg.sent[0]!.text.endsWith("Разбора конкурентов сегодня не было."));
-  assertEquals(tg.sent[0]!.keyboard?.inline_keyboard[0]?.[0]?.url, "https://lefiria.vercel.app");
+  // F-4b: «Открыть» opens the Mini App inside Telegram, «В браузере» is the plain link
+  assertEquals(tg.sent[0]!.keyboard?.inline_keyboard[0], [
+    { text: "Открыть", web_app: { url: "https://lefiria.vercel.app" } },
+    { text: "В браузере", url: "https://lefiria.vercel.app" },
+  ]);
   assertEquals(store.profiles[0]!.digest_sent_on, "2026-11-17");
 
   setNow("2026-11-17T05:00:00Z"); // later that day: nothing more

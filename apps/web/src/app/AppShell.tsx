@@ -21,8 +21,9 @@ import { stopCamera } from "../features/camera/camera";
 import { session, setWalkie } from "../features/voice/controller";
 import { StudioScreen } from "../features/studio/StudioScreen";
 import { PhoneRecorder } from "../features/pocket/PhoneRecorder";
-import { canRecord } from "../features/pocket/recorder";
+import { recordBlock } from "../features/pocket/recorder";
 import { useStudio } from "../features/studio/store";
+import { inTelegram } from "../shared/lib/telegram";
 import { DESKTOP_QUERY, useMediaQuery } from "./useMediaQuery";
 
 function isTyping(el: EventTarget | null): boolean {
@@ -33,7 +34,8 @@ function isTyping(el: EventTarget | null): boolean {
  *  and phone (the header on the sky, the stage below it). */
 export function AppShell() {
   const { t } = useTranslation();
-  const desktop = useMediaQuery(DESKTOP_QUERY);
+  // Inside Telegram the app is always the phone one, however wide the window (F-4c).
+  const desktop = useMediaQuery(DESKTOP_QUERY) && !inTelegram();
   const phase = useSkyPhase();
   const profile = useProfile();
   const { status } = useAuth();
@@ -47,7 +49,8 @@ export function AppShell() {
   // MediaRecorder — the old prompter (F-42) with a toast; the next visit to the scene tries again.
   const [noCamera, setNoCamera] = useState(false);
   const wantRecorder = !desktop && scene === "shoot" && hasScript;
-  const recorderOk = canRecord() && !noCamera;
+  const block = recordBlock();
+  const recorderOk = block === null && !noCamera;
   useHistory();
   useRationSync();
   useContentSync();
@@ -127,8 +130,8 @@ export function AppShell() {
     if (scene !== "shoot") setNoCamera(false);
   }, [scene]);
   useEffect(() => {
-    if (wantRecorder && !recorderOk) useStage.getState().showToast(t("toast.no_recorder"));
-  }, [wantRecorder, recorderOk, t]);
+    if (wantRecorder && !recorderOk) useStage.getState().showToast(t(block === "telegram" ? "toast.no_recorder_tg" : "toast.no_recorder"));
+  }, [wantRecorder, recorderOk, block, t]);
 
   // Walkie-talkie mode is a profile setting (F-19).
   const walkie = profile.data?.walkie_mode ?? false;
@@ -191,7 +194,7 @@ export function AppShell() {
     <div className={`relative h-dvh ${phase === "night" ? "night" : ""}`}>
       <Sky phase={phase} wide={false} />
       <div className="relative z-10 h-full flex justify-center">
-        <main className="h-full w-full max-w-[520px] flex flex-col pt-[env(safe-area-inset-top)]">
+        <main className="h-full w-full max-w-[520px] flex flex-col pt-[var(--safe-top)]">
           <Stage assistantName={name} userName={userName} variant="full" />
         </main>
       </div>

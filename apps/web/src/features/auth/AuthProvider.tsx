@@ -2,6 +2,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Session as SbSession } from "@supabase/supabase-js";
 import { supabase } from "../../shared/lib/supabase";
 import type { Session } from "../../shared/lib/api";
+import { inTelegram, tgUserId } from "../../shared/lib/telegram";
+
+/** Set by «Выйти» inside Telegram: the sign-in page then waits for a press instead of signing in again (F-4a). */
+export const TG_SIGNED_OUT = "lefiria.tg.out";
+
+/** Inside Telegram the phone's Telegram account decides who is signed in: a session left by another account is not ours. */
+function foreignSession(s: SbSession | null): boolean {
+  const id = tgUserId();
+  return s !== null && id !== null && s.user.email !== `tg_${id}@users.invalid`;
+}
 
 type Status = "loading" | "signed_out" | "signed_in";
 
@@ -24,9 +34,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const sb = supabase();
     let alive = true;
     void sb.auth.getSession().then(({ data }) => {
+      let current = data.session;
+      if (foreignSession(current)) {
+        // Only this phone forgets it: the other account stays signed in elsewhere. Not awaited: the request can be
+        // slow, and its late answer must not throw out the sign-in that follows.
+        void sb.auth.signOut({ scope: "local" });
+        current = null;
+      }
       if (!alive) return;
-      setSession(data.session);
-      setStatus(data.session ? "signed_in" : "signed_out");
+      setSession(current);
+      setStatus(current ? "signed_in" : "signed_out");
     });
     const { data: sub } = sb.auth.onAuthStateChange((_event, next) => {
       setSession(next);
@@ -46,6 +63,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    if (inTelegram()) {
+      try {
+        sessionStorage.setItem(TG_SIGNED_OUT, "1");
+      } catch {
+        // no storage: the sign-in page signs in again by itself, one press on «Выйти» more
+      }
+    }
     await supabase().auth.signOut();
     setSession(null);
     setStatus("signed_out");

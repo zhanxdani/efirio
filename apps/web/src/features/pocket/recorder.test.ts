@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MIN_TAKE_MS, pickMime, saveVideo, TakeRecorder, videoFileName, type Take } from "./recorder";
+import { canRecord, MIN_TAKE_MS, pickMime, recordBlock, saveVideo, TakeRecorder, videoFileName, type Take } from "./recorder";
+import type { TgWebApp } from "../../shared/lib/telegram";
 
 type Track = { kind: "video" | "audio"; id: string; readyState: "live" | "ended" };
 const track = (kind: Track["kind"], id: string = kind): Track => ({ kind, id, readyState: "live" });
@@ -162,5 +163,50 @@ describe("saveVideo", () => {
     expect(await saveVideo(take, "a.mp4", { canShare: undefined as unknown as Navigator["canShare"], share: undefined as unknown as Navigator["share"] })).toBe("downloaded");
     expect(click).toHaveBeenCalled();
     expect(createObjectURL).toHaveBeenCalled();
+  });
+});
+
+/** Inside Telegram: the script is on the page and carries launch data. */
+function asTelegram(on: boolean) {
+  (window as { Telegram?: { WebApp?: Partial<TgWebApp> } }).Telegram = on ? { WebApp: { initData: "auth_date=1&hash=aa" } } : undefined;
+}
+
+describe("recordBlock (F-4c: a take must have a way out of the phone's memory)", () => {
+  const share = async () => {};
+  afterEach(() => {
+    asTelegram(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("a browser with MediaRecorder records; without it there is nothing to record with", () => {
+    vi.stubGlobal("MediaRecorder", class {});
+    expect(recordBlock({})).toBeNull();
+    expect(canRecord()).toBe(true);
+    vi.stubGlobal("MediaRecorder", undefined);
+    expect(recordBlock({})).toBe("no_recorder");
+    expect(canRecord()).toBe(false);
+  });
+
+  it("inside Telegram recording is on only where «Поделиться» takes a video: otherwise the take could not be kept", () => {
+    vi.stubGlobal("MediaRecorder", class {});
+    asTelegram(true);
+    expect(recordBlock({})).toBe("telegram");
+    expect(recordBlock({ share, canShare: () => false })).toBe("telegram");
+    expect(recordBlock({ share, canShare: () => true })).toBeNull();
+  });
+});
+
+describe("saveVideo inside Telegram", () => {
+  const take: Take = { blob: new Blob(["v"], { type: "video/mp4" }), mime: "video/mp4", ext: "mp4", ms: 2000 };
+  afterEach(() => asTelegram(false));
+
+  it("never pretends to download: without «Поделиться» the save fails and the take stays", async () => {
+    asTelegram(true);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const none = { canShare: undefined as unknown as Navigator["canShare"], share: undefined as unknown as Navigator["share"] };
+    expect(await saveVideo(take, "a.mp4", none)).toBe("failed");
+    const refused = vi.fn(async () => { throw new DOMException("no gesture", "NotAllowedError"); });
+    expect(await saveVideo(take, "a.mp4", { canShare: () => true, share: refused })).toBe("failed");
+    expect(click).not.toHaveBeenCalled();
   });
 });

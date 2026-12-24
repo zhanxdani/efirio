@@ -248,7 +248,8 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
       const text = research.length >= 3 ? digestResearchText(done?.stats?.collected ?? done?.video_ids.length ?? 0, research) : digestText(topics);
       try {
         await deps.tg.sendMessage(c.telegram_id, text, {
-          inline_keyboard: [[{ text: "Открыть", url: deps.appUrl }]],
+          // F-4b: the Mini App inside Telegram, and the plain link for a laptop browser
+          inline_keyboard: [[{ text: "Открыть", web_app: { url: deps.appUrl } }, { text: "В браузере", url: deps.appUrl }]],
         });
       } catch (e) {
         if (e instanceof TelegramError && e.isBlocked) await deps.store.patchProfile(c.id, { bot_blocked: true });

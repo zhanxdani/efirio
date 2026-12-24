@@ -70,7 +70,11 @@ Deno.test("/start inv_<code>: creates the user, counts the invite, greets with a
   assertEquals(p.is_owner, false);
   assertEquals(store.invites[0]!.used_count, 1);
   assertStringIncludes(tg.last().text, "Привет, Айгерим");
-  const url = tg.last().keyboard!.inline_keyboard[0]![0]!.url!;
+  // F-4b: the first button opens Lefiria inside Telegram (the Mini App), the second is the one-time link for a browser
+  const rows = tg.last().keyboard!.inline_keyboard;
+  assertEquals(rows[0], [{ text: "Открыть Lefiria", web_app: { url: "https://efirio.example" } }]);
+  assertEquals(rows[1]![0]!.text, "Открыть в браузере");
+  const url = rows[1]![0]!.url!;
   assert(/^https:\/\/efirio\.example\/auth#t=[0-9a-f]{64}$/.test(url), url);
   // the link is a one-time login request for this Telegram user
   assertEquals(store.logins.length, 1);
@@ -146,6 +150,11 @@ Deno.test("/login sends a 10-minute link; strangers get the invite message", asy
   await processUpdate(msg(7, "/login"), deps);
   assertStringIncludes(tg.last().text, "10 минут");
   assertEquals(store.logins.at(-1)!.expires_at, "2026-11-13T10:10:00.000Z");
+  // F-4b: the link for a browser first (that is what /login is for), the Mini App next to it
+  const rows = tg.last().keyboard!.inline_keyboard;
+  assertEquals(rows[0]![0]!.text, "Войти");
+  assert(rows[0]![0]!.url!.startsWith("https://efirio.example/auth#t="));
+  assertEquals(rows[1], [{ text: "Открыть в Telegram", web_app: { url: "https://efirio.example" } }]);
 });
 
 Deno.test("/stop and /resume toggle notifications; unknown commands and plain text get hints", async () => {

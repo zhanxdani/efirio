@@ -46,6 +46,8 @@ export const authStart = () => postJson<DeviceStart>("auth-start", {});
 export const authPoll = (publicId: string, secret: string) =>
   postJson<PollResult>("auth-poll", { public_id: publicId, secret });
 export const authExchange = (token: string) => postJson<{ session: Session }>("auth-exchange", { token });
+/** F-4a: inside Telegram the Mini App's signed launch data is the proof; the server checks the signature. */
+export const authTelegram = (initData: string) => postJson<{ session: Session }>("auth-telegram", { init_data: initData });
 
 export type TurnEvent =
   | { type: "transcript"; data: { text: string } }

@@ -198,6 +198,17 @@ describe("the stories screen", () => {
     startCamera.mockImplementation(startCameraImpl);
   });
 
+  it("inside Telegram without the system «Поделиться»: no recording, and the hint says why (F-4c)", async () => {
+    (window as { Telegram?: unknown }).Telegram = { WebApp: { initData: "auth_date=1&hash=aa" } };
+    try {
+      await open();
+      expect(screen.getByText(/В Telegram на этом телефоне видео не сохранить/)).toBeTruthy();
+      expect(screen.queryByText(/Камера недоступна/)).toBeNull();
+    } finally {
+      (window as { Telegram?: unknown }).Telegram = undefined;
+    }
+  });
+
   it("no voice session: the prompter's microphone does not start, a listening session pauses; the recording's microphone opens and closes on exit", async () => {
     fakeSession.active = true;
     await open();

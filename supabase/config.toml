@@ -16,6 +16,9 @@ verify_jwt = false
 verify_jwt = false
 [functions.auth-exchange]
 verify_jwt = false
+# The Mini App login (F-4a): Telegram's signature on init_data is checked inside.
+[functions.auth-telegram]
+verify_jwt = false
 
 # The user JWT is verified inside (admin.auth.getUser), so errors use our own JSON/SSE shape.
 [functions.voice-turn]

@@ -462,6 +462,18 @@ describe("phone recorder: no recording", () => {
     expect(useStage.getState().toast).toBe("Камера недоступна — покажу текст без записи");
   });
 
+  it("inside Telegram without the system «Поделиться» → the old prompter and a toast that says why (F-4c)", async () => {
+    (window as { Telegram?: unknown }).Telegram = { WebApp: { initData: "auth_date=1&hash=aa" } };
+    try {
+      await open();
+      expect(screen.queryByTestId("phone-recorder")).toBeNull();
+      expect(screen.getByTestId("stage")).toBeTruthy();
+      expect(useStage.getState().toast).toBe("В Telegram на этом телефоне видео не сохранить — покажу текст без записи. Чтобы снять, открой Lefiria в браузере");
+    } finally {
+      (window as { Telegram?: unknown }).Telegram = undefined;
+    }
+  });
+
   it("the camera is refused → the old prompter and the toast", async () => {
     camera = "denied";
     await open();

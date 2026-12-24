@@ -294,6 +294,17 @@ describe("laptop studio screen", () => {
     expect(screen.getByText("Зеркало · не записывается")).toBeTruthy();
   });
 
+  it("inside Telegram a wide window is still the phone: no studio, the studio lives in a browser (F-4c)", () => {
+    (window as { Telegram?: unknown }).Telegram = { WebApp: { initData: "auth_date=1&hash=aa" } };
+    try {
+      openStudio();
+      expect(screen.queryByTestId("studio")).toBeNull();
+      expect(document.documentElement.classList.contains("app-fixed")).toBe(false);
+    } finally {
+      (window as { Telegram?: unknown }).Telegram = undefined;
+    }
+  });
+
   it("a window narrower than 1024 px goes back to the phone shoot scene with the same script", () => {
     const { rerender } = openStudio();
     desktop = false;

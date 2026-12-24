@@ -2,6 +2,7 @@
 // It changes at most once a minute and only when the part of the day changes: the app runs the microphone,
 // VAD and the camera, so there is no animation and no per-frame style work.
 import { useEffect, useState } from "react";
+import { setTelegramColor } from "./telegram";
 
 export type SkyPhase = "morning" | "day" | "evening" | "night";
 
@@ -29,6 +30,7 @@ function setThemeColor(color: string): void {
     document.head.appendChild(meta);
   }
   meta.content = color;
+  setTelegramColor(color);
 }
 
 /** The part of the day on this device; re-read once a minute. Keeps the browser bar the colour of the sky. */

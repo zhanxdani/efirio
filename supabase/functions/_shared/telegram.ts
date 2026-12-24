@@ -55,6 +55,8 @@ export interface InlineButton {
   text: string;
   url?: string;
   callback_data?: string;
+  /** Opens the page inside Telegram as a Mini App (private chats only). */
+  web_app?: { url: string };
 }
 export type InlineKeyboard = { inline_keyboard: InlineButton[][] };
 

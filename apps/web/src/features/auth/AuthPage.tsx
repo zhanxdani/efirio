@@ -1,17 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Send } from "lucide-react";
 import { LAPTOP_LOGIN_QUERY, useMediaQuery } from "../../app/useMediaQuery";
-import { authExchange, type DeviceStart } from "../../shared/lib/api";
+import { ApiError, authExchange, authTelegram, type DeviceStart } from "../../shared/lib/api";
 import { isEmbeddedBrowser, lacksMediaDevices } from "../../shared/lib/embedded";
+import { readEnv } from "../../shared/lib/env";
 import { qrMatrix, qrPath } from "../../shared/lib/qr";
 import { useSkyPhase } from "../../shared/lib/sky";
+import { tg } from "../../shared/lib/telegram";
 import { Button } from "../../shared/ui/Button";
 import { Logo } from "../../shared/ui/Logo";
 import { Sky } from "../../shared/ui/Sky";
 import { DELETED_FLAG } from "../settings/AccountSection";
-import { useAuth } from "./AuthProvider";
+import { TG_SIGNED_OUT, useAuth } from "./AuthProvider";
 import { useLoginFlow } from "./useLoginFlow";
 
 function tokenFromHash(hash: string): string | null {
@@ -41,18 +43,19 @@ export function AuthPage() {
   const phase = useSkyPhase();
   const laptop = useMediaQuery(LAPTOP_LOGIN_QUERY);
   const { t } = useTranslation();
+  const telegram = tg() !== null;
   if (status === "signed_in") return <Navigate to="/" replace />;
   return (
     <div className={`relative min-h-dvh ${phase === "night" ? "night" : ""}`}>
       <Sky phase={phase} wide={laptop} />
-      <main className="relative z-10 min-h-dvh mx-auto w-full max-w-[440px] flex flex-col px-5 pt-[calc(env(safe-area-inset-top)+20px)] pb-[calc(env(safe-area-inset-bottom)+20px)] lg:justify-center">
+      <main className="relative z-10 min-h-dvh mx-auto w-full max-w-[440px] flex flex-col px-5 pt-[calc(var(--safe-top)+20px)] pb-[calc(var(--safe-bottom)+20px)] lg:justify-center">
         <div className="on-sky">
           <Logo className="text-[22px]" />
           <h1 className="font-display font-extrabold text-[34px] leading-[1.08] tracking-[-0.03em] mt-6 short:text-[28px] short:mt-4">{t("auth.title")}</h1>
-          {!token && <p className="t-body opacity-85 mt-3 short:mt-2">{t(laptop ? "auth.subtitle" : "auth.subtitle_phone")}</p>}
+          {!token && !telegram && <p className="t-body opacity-85 mt-3 short:mt-2">{t(laptop ? "auth.subtitle" : "auth.subtitle_phone")}</p>}
         </div>
         {deleted && <p className="panel-card t-body text-ink p-4 mt-5" role="status">{t("settings.deleted")}</p>}
-        {token ? <LinkExchange token={token} /> : <DeviceLogin laptop={laptop} />}
+        {token ? <LinkExchange token={token} /> : telegram ? <TelegramLogin /> : <DeviceLogin laptop={laptop} />}
       </main>
     </div>
   );
@@ -86,6 +89,97 @@ function LinkExchange({ token }: { token: string }) {
       ) : (
         <p className="t-body text-ink-2" role="status">{t("auth.exchanging")}</p>
       )}
+    </div>
+  );
+}
+
+/** The last sign-in this page started by itself, per tab: a session that does not hold must not loop (F-4a). */
+const TG_AUTO_AT = "lefiria.tg.auto";
+const TG_AUTO_PAUSE_MS = 30_000;
+
+/** Only reads: React may call it twice (StrictMode). */
+function mayAutoSignIn(): boolean {
+  try {
+    if (sessionStorage.getItem(TG_SIGNED_OUT) === "1") return false;
+    const last = Number(sessionStorage.getItem(TG_AUTO_AT));
+    return !(Number.isFinite(last) && last > 0 && Date.now() - last < TG_AUTO_PAUSE_MS);
+  } catch {
+    return true; // no storage: sign in; a session that does not hold then ends at the server's limit of tries
+  }
+}
+
+type TgLoginState = "idle" | "busy" | "no_profile" | "blocked" | "stale" | "failed";
+
+const TG_LOGIN_ERRORS: Record<string, TgLoginState> = {
+  no_profile: "no_profile",
+  blocked: "blocked",
+  init_data_expired: "stale",
+  invalid_init_data: "stale",
+};
+
+/** F-4a: inside Telegram there is no code: the Mini App's signed data is exchanged for a session. Who has no access
+ *  yet leaves a request in the bot, as from the landing. */
+function TelegramLogin() {
+  const { t } = useTranslation();
+  const { signInWithSession } = useAuth();
+  const navigate = useNavigate();
+  const [auto] = useState(mayAutoSignIn);
+  const started = useRef(false); // StrictMode mounts twice in development: one sign-in all the same
+  const [state, setState] = useState<TgLoginState>(auto ? "busy" : "idle");
+  const bot = readEnv().botUsername;
+
+  const signIn = useCallback(async () => {
+    const app = tg();
+    if (!app) return setState("failed");
+    setState("busy");
+    try {
+      sessionStorage.removeItem(TG_SIGNED_OUT);
+    } catch {
+      // nothing to clear
+    }
+    try {
+      const { session } = await authTelegram(app.initData);
+      await signInWithSession(session);
+      navigate("/", { replace: true });
+    } catch (e) {
+      setState((e instanceof ApiError && TG_LOGIN_ERRORS[e.code]) || "failed");
+    }
+  }, [signInWithSession, navigate]);
+
+  useEffect(() => {
+    if (!auto || started.current) return;
+    started.current = true;
+    try {
+      sessionStorage.setItem(TG_AUTO_AT, String(Date.now()));
+    } catch {
+      // see mayAutoSignIn
+    }
+    void signIn();
+  }, [auto, signIn]);
+
+  if (state === "busy") return <p className="panel-card text-ink-2 t-body p-5 mt-6" role="status">{t("auth.exchanging")}</p>;
+  if (state === "idle") {
+    return (
+      <Button variant="ink" className="w-full mt-6 text-[17px]" onClick={() => void signIn()}>
+        {t("auth.tg_sign_in")}
+      </Button>
+    );
+  }
+  return (
+    <div className="panel-card text-ink p-5 mt-6 flex flex-col gap-4">
+      <p role="alert" className="t-body">{t(`auth.tg_${state}`)}</p>
+      {state === "no_profile" && bot && (
+        <Button
+          onClick={() => {
+            const app = tg();
+            app?.openTelegramLink(`https://t.me/${bot}?start=demo`);
+            app?.close(); // the request is written in the chat with the bot, under this window
+          }}
+        >
+          {t("auth.tg_request")}
+        </Button>
+      )}
+      {state === "failed" && <Button onClick={() => void signIn()}>{t("auth.tg_retry")}</Button>}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 // MediaRecorder; the take stays in memory until it is shared or downloaded. Nothing is uploaded: the video lives only
 // on the phone.
 import { useEffect } from "react";
+import { canShareFiles, inTelegram } from "../../shared/lib/telegram";
 
 export const MIN_TAKE_MS = 1000;
 export const REEL_MAX_MS = 180_000;
@@ -38,8 +39,16 @@ export function pickMime(isSupported: (m: string) => boolean): VideoFormat | nul
 }
 
 /** Can this browser record a take at all (no MediaRecorder → the plain prompter instead, design §4)? */
+/** Why this device does not record: no MediaRecorder at all, or (F-4c) Telegram here cannot hand a file to the system
+ *  «Поделиться» — a take would have no way out of memory, so we do not start one. null: it records. */
+export function recordBlock(nav: Partial<Pick<Navigator, "share" | "canShare">> = navigator): "no_recorder" | "telegram" | null {
+  if (typeof MediaRecorder === "undefined") return "no_recorder";
+  if (inTelegram() && !canShareFiles(nav)) return "telegram";
+  return null;
+}
+
 export function canRecord(): boolean {
-  return typeof MediaRecorder !== "undefined";
+  return recordBlock() === null;
 }
 
 function defaultFormat(): VideoFormat {
@@ -181,6 +190,8 @@ export async function saveVideo(take: Take, fileName: string, nav: Pick<Navigato
       // NotAllowedError and the like (no user gesture left): fall back to the file
     }
   }
+  // Inside Telegram a download from memory goes nowhere: saying «в Загрузках» would lose the take (F-4c).
+  if (inTelegram()) return "failed";
   return download(file);
 }
 

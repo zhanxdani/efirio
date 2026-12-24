@@ -144,7 +144,10 @@ async function send(deps: BotDeps, chatId: number, text: string, keyboard?: Inli
 async function sendWelcome(deps: BotDeps, chatId: number, profile: Profile, from: TgUser) {
   const link = await issueLoginLink(deps.store, from.id, deps.appUrl, deps.now());
   const name = profile.display_name ?? from.first_name ?? "блогер";
-  await send(deps, chatId, T.welcome(name), { inline_keyboard: [[{ text: T.openButton, url: link }]] });
+  // F-4b: inside Telegram first (the Mini App signs in by itself), the one-time link for a browser below
+  await send(deps, chatId, T.welcome(name), {
+    inline_keyboard: [[{ text: T.openButton, web_app: { url: deps.appUrl } }], [{ text: T.openBrowserButton, url: link }]],
+  });
 }
 
 const inviteLink = (deps: BotDeps, code: string) => `https://t.me/${deps.botUsername}?start=inv_${code}`;
@@ -295,7 +298,9 @@ async function onLogin(from: TgUser, chatId: number, deps: BotDeps) {
   if (!profile) return await send(deps, chatId, T.inviteRequired);
   if (profile.status === "blocked") return await send(deps, chatId, T.blocked);
   const link = await issueLoginLink(deps.store, from.id, deps.appUrl, deps.now());
-  await send(deps, chatId, T.loginLink, { inline_keyboard: [[{ text: T.loginButton, url: link }]] });
+  await send(deps, chatId, T.loginLink, {
+    inline_keyboard: [[{ text: T.loginButton, url: link }], [{ text: T.openTelegramButton, web_app: { url: deps.appUrl } }]],
+  });
 }
 
 /** t.me/<bot>?start=login_<public_id>: ask which code the login page shows (SPEC F-3). */

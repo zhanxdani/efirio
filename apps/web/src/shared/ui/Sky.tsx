@@ -3,7 +3,7 @@ import { SKY, type SkyPhase } from "../lib/sky";
 
 type Deco = { kind: "sun" | "warm-sun" | "moon" | "cloud"; style: CSSProperties };
 
-const top = (px: number) => `calc(env(safe-area-inset-top) + ${px}px)`;
+const top = (px: number) => `calc(var(--safe-top) + ${px}px)`;
 
 /** Where the sun, the moon and the clouds stand: around the stage on the laptop, around the header on the phone. */
 const DECO: Record<"wide" | "narrow", Record<SkyPhase, Deco[]>> = {

@@ -119,7 +119,7 @@ Deno.test("is_owner follows OWNER_TELEGRAM_IDS at login", async () => {
 Deno.test("F-4: the link token is exchanged once", async () => {
   const w = world();
   await w.tgMsg(5, "/start");
-  const url = w.tg.last().keyboard!.inline_keyboard[0]![0]!.url!;
+  const url = w.tg.last().keyboard!.inline_keyboard[1]![0]!.url!;
   const token = url.split("#t=")[1]!;
   const first = await (await w.exchange({ token })).json();
   assertEquals(first.session, { access_token: "at-5", refresh_token: "rt-5" });
@@ -131,7 +131,7 @@ Deno.test("F-4: the link token is exchanged once", async () => {
 Deno.test("F-4: the link lives 10 minutes; unknown tokens fail", async () => {
   const w = world();
   await w.tgMsg(5, "/start");
-  const token = w.tg.last().keyboard!.inline_keyboard[0]![0]!.url!.split("#t=")[1]!;
+  const token = w.tg.last().keyboard!.inline_keyboard[1]![0]!.url!.split("#t=")[1]!;
   w.clock.t = new Date("2026-11-13T10:10:01Z");
   assertEquals((await w.exchange({ token })).status, 401);
   assertEquals((await w.exchange({ token: "f".repeat(64) })).status, 401);
@@ -160,7 +160,7 @@ Deno.test("only the hash of a secret or token is stored", async () => {
   const w = world();
   await w.tgMsg(5, "/start");
   const { secret } = await (await w.start()).json();
-  const token = w.tg.last().keyboard!.inline_keyboard[0]![0]!.url!.split("#t=")[1]!;
+  const token = w.tg.last().keyboard!.inline_keyboard[1]![0]!.url!.split("#t=")[1]!;
   for (const l of w.store.logins) {
     assert(l.secret_hash !== secret && l.secret_hash !== token);
     assertEquals(l.secret_hash.length, 64);

@@ -56,7 +56,7 @@ export function Stage({ assistantName, userName = "", variant }: { assistantName
         <StageSubtitle />
       </button>
 
-      <div className="flex items-center gap-2 px-4 pb-4" style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
+      <div className="flex items-center gap-2 px-4 pb-4" style={{ paddingBottom: "max(16px, var(--safe-bottom))" }}>
         <button
           type="button"
           aria-label={t(cameraOn ? "camera.off" : "camera.toggle")}

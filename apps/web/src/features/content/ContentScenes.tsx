@@ -8,6 +8,7 @@ import type { ScriptCard, TopicColor } from "../../types/db";
 import { captureFrame, useCamera } from "../camera/camera";
 import { useStage } from "../stage/store";
 import { DESKTOP_QUERY, useMediaQuery } from "../../app/useMediaQuery";
+import { inTelegram } from "../../shared/lib/telegram";
 import { PlaceView } from "../pocket/PlaceView";
 import { IdeasBlock } from "./IdeasBlock";
 import {
@@ -292,7 +293,7 @@ export function LocationsScene() {
   const [picked, setPicked] = useState<number | null>(null);
   const [name, setName] = useState("");
   // On a phone a new place is found with the back camera (pocket Efi §7); the laptop keeps the front-camera form.
-  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const desktop = useMediaQuery(DESKTOP_QUERY) && !inTelegram();
   const [finding, setFinding] = useState(false);
 
   async function remember(e: FormEvent) {

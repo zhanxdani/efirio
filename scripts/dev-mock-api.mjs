@@ -620,6 +620,17 @@ http.createServer(async (req, res) => {
     return send(res, 200, ok ? { status: "approved", session: session() } : { status: "pending" });
   }
   if (path === "/functions/v1/auth-exchange" && req.method === "POST") return send(res, 200, { session: session() });
+  // F-4a: the Mini App's launch data. The mock does not check Telegram's signature: `user.id` 1 is the mock profile,
+  // anyone else has no access yet.
+  if (path === "/functions/v1/auth-telegram" && req.method === "POST") {
+    const { init_data } = JSON.parse((await readBody(req)).toString() || "{}");
+    if (typeof init_data !== "string" || !init_data) return send(res, 400, { error: { code: "bad_request", message: "init_data is required" } });
+    let id = null;
+    try { id = JSON.parse(new URLSearchParams(init_data).get("user") ?? "null")?.id ?? null; } catch { id = null; }
+    if (id === null) return send(res, 401, { error: { code: "invalid_init_data", message: "bad launch data" } });
+    if (id !== 1) return send(res, 403, { error: { code: "no_profile", message: "no profile" } });
+    return send(res, 200, { session: session() });
+  }
   if (path === "/dev/cap0") { CAP0 = url.searchParams.get("on") === "1"; return send(res, 200, { cap0: CAP0 }); }
   if (path === "/dev/approve") { approved = true; return send(res, 200, { ok: true }); }
   if (path === "/dev/transcript") { transcriptNext = url.searchParams.get("text") ?? ""; return send(res, 200, { transcript: transcriptNext }); }

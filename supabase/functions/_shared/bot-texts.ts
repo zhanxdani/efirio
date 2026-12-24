@@ -7,6 +7,8 @@ export const T = {
   inviteUsedUp: "Это приглашение уже использовано.",
   blocked: "Доступ к Lefiria закрыт.",
   openButton: "Открыть Lefiria",
+  openBrowserButton: "Открыть в браузере",
+  openTelegramButton: "Открыть в Telegram",
   loginLink: "Ссылка для входа действует 10 минут.",
   loginButton: "Войти",
   loginConfirm: (device: string) => `Вход в Lefiria на новом устройстве (${device}). Какой код на экране?`,

@@ -115,6 +115,12 @@
 }
 
 html, body, #root { height: 100%; }
+/* safe areas (F-4c): the browser's own; inside Telegram also Telegram's — in full screen its buttons sit over the page */
+:root { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
+html.tg {
+  --safe-top: max(env(safe-area-inset-top, 0px), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px)));
+}
 /* no bounce of the page (06.12.2026): the browser reads this from <html> only, a value on <body> is ignored */
 html, body { overscroll-behavior: none; }
 /* the laptop app fits the window and scrolls only inside its panels: the page itself stands still (AppShell sets it) */
@@ -518,7 +524,7 @@ body {
 /* ---------- phone recorder (pocket Efi §4, prototype screens 2–3) ---------- */
 .rec { position: fixed; inset: 0; z-index: 30; background: #000; color: #fff; overflow: hidden; }
 .rec-feed { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.rec-top { position: absolute; left: 0; right: 0; top: 0; z-index: 5; padding: calc(env(safe-area-inset-top) + 12px) 14px 0; }
+.rec-top { position: absolute; left: 0; right: 0; top: 0; z-index: 5; padding: calc(var(--safe-top) + 12px) 14px 0; }
 .rec-segs { display: flex; gap: 6px; }
 .rec-segs i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.3); }
 .rec-segs i[data-state="done"] { background: #fff; }
@@ -534,7 +540,7 @@ body {
 /* the text by the lens: a dark gradient, the step's in-frame line, then about four lines of words */
 .rec-text {
   position: absolute; left: 0; right: 0; top: 0; z-index: 4; display: block; width: 100%; text-align: left; color: inherit;
-  padding: calc(env(safe-area-inset-top) + 92px) 22px 60px;
+  padding: calc(var(--safe-top) + 92px) 22px 60px;
   background: linear-gradient(rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.5) 62%, transparent);
 }
 .rec-show { display: block; font-size: 14px; font-weight: 600; color: #ffd0e2; margin-bottom: 10px; }
@@ -545,9 +551,9 @@ body {
 .rec-flow .c { color: #fff; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 4px; text-underline-offset: 7px; }
 .rec-bot {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
-  padding: 0 26px calc(env(safe-area-inset-bottom) + 32px);
+  padding: 0 26px calc(var(--safe-bottom) + 32px);
 }
-.rec-hint { position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 124px); text-align: center; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
+.rec-hint { position: absolute; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 124px); text-align: center; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
 .rec-hint span { background: rgba(0, 0, 0, 0.45); padding: 5px 10px; border-radius: 999px; }
 .rec-round, .rec-round-gap { width: 50px; height: 50px; border-radius: 50%; }
 .rec-round { display: grid; place-items: center; background: rgba(0, 0, 0, 0.45); color: #fff; }
@@ -559,13 +565,13 @@ body {
 /* «Дубль снят» over the camera: the stage colours */
 .rec-saved {
   position: absolute; inset: 0; z-index: 6; overflow-y: auto; background: var(--stage); color: var(--s-ink);
-  padding: calc(env(safe-area-inset-top) + 12px) 22px calc(env(safe-area-inset-bottom) + 24px);
+  padding: calc(var(--safe-top) + 12px) 22px calc(var(--safe-bottom) + 24px);
 }
 .rec-saved .rec-x { background: var(--stage-2); color: var(--s-ink); }
 .rec-thumb { position: relative; margin-top: 14px; aspect-ratio: 9 / 16; max-height: 46dvh; margin-inline: auto; border-radius: 22px; overflow: hidden; background: #000; }
 .rec-thumb video { width: 100%; height: 100%; object-fit: cover; }
 .rec-dialog-back { position: absolute; inset: 0; z-index: 10; display: grid; place-items: end center; padding: 16px; background: rgba(0, 0, 0, 0.5); }
-.rec-dialog { width: 100%; max-width: 420px; border-radius: 24px; padding: 20px; background: var(--stage); color: var(--s-ink); margin-bottom: env(safe-area-inset-bottom); }
+.rec-dialog { width: 100%; max-width: 420px; border-radius: 24px; padding: 20px; background: var(--stage); color: var(--s-ink); margin-bottom: var(--safe-bottom); }
 @media (prefers-reduced-motion: reduce) {
   .rec-flow, .rec-shutter i { transition: none; }
   .rec-chip i { animation: none; }
@@ -596,7 +602,7 @@ body {
 @media (prefers-reduced-motion: reduce) { .idea-orb[data-live="true"], .idea-caret { animation: none; } }
 
 /* The rear viewfinder (pocket Efi §7, §8): white corners, accent marks in their cells, a white sheet from below. */
-.rear-corners { position: absolute; inset: calc(env(safe-area-inset-top) + 84px) 22px 200px; z-index: 3; pointer-events: none; }
+.rear-corners { position: absolute; inset: calc(var(--safe-top) + 84px) 22px 200px; z-index: 3; pointer-events: none; }
 .rear-corners::before, .rear-corners::after, .rear-corners i::before, .rear-corners i::after {
   content: ""; position: absolute; width: 26px; height: 26px; border: 3px solid rgba(255, 255, 255, 0.95);
 }
@@ -616,7 +622,7 @@ body {
 }
 .rear-sheet {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; background: #fff; color: var(--ink);
-  border-radius: 30px 30px 0 0; padding: 14px 20px calc(env(safe-area-inset-bottom) + 22px);
+  border-radius: 30px 30px 0 0; padding: 14px 20px calc(var(--safe-bottom) + 22px);
   box-shadow: 0 -20px 40px -20px rgba(0, 0, 0, 0.5);
 }
 .rear-grab { width: 40px; height: 5px; border-radius: 3px; background: #d9d1e4; margin: 0 auto 14px; }

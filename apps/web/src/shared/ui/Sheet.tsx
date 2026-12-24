@@ -31,7 +31,7 @@ export function Sheet({ open, onClose, title, children, onBack, backLabel }: {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative sheet-in bg-panel text-ink rounded-t-[28px] max-h-[85dvh] flex flex-col outline-none pb-[env(safe-area-inset-bottom)] shadow-[0_-20px_40px_-20px_rgba(28,21,48,0.35)]"
+        className="relative sheet-in bg-panel text-ink rounded-t-[28px] max-h-[85dvh] flex flex-col outline-none pb-[var(--safe-bottom)] shadow-[0_-20px_40px_-20px_rgba(28,21,48,0.35)]"
       >
         <i className="mx-auto mt-2 w-10 h-1 rounded-full bg-surface-2" aria-hidden="true" />
         <header className="flex items-center justify-between gap-2 px-5 pt-2 pb-2">

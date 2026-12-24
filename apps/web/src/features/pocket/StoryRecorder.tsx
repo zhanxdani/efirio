@@ -12,7 +12,7 @@ import { setLeaveGuard, useStage } from "../stage/store";
 import { mmss } from "../studio/PrompterView";
 import { openMic } from "../voice/audio";
 import { session } from "../voice/controller";
-import { canRecord, saveVideo, STORY_MAX_MS, TakeRecorder, useWakeLock, videoFileName } from "./recorder";
+import { recordBlock, saveVideo, STORY_MAX_MS, TakeRecorder, useWakeLock, videoFileName } from "./recorder";
 import type { Take } from "./recorder";
 import { usePocket } from "./store";
 import { storyPress } from "./storyButton";
@@ -37,6 +37,7 @@ export function StoryRecorder() {
   const [savedOnce, setSavedOnce] = useState(false);
   const [notes, setNotes] = useState<string[]>([]);
   const [noCamera, setNoCamera] = useState(false);
+  const [noShare, setNoShare] = useState(false);
   const [micOff, setMicOff] = useState(false);
   const facing = useCamera((s) => s.facing);
   const stream = useCamera((s) => s.stream);
@@ -169,7 +170,11 @@ export function StoryRecorder() {
       // (before the camera starts: a pausing session turns the camera off).
       if (session.active) await session.pause();
       if (!alive) return;
-      const ok = canRecord() && (await startCamera("user"));
+      if (recordBlock() === "telegram") {
+        setNoShare(true); // a take could not be kept (F-4c): the camera is not even started
+        return setNoCamera(true);
+      }
+      const ok = recordBlock() === null && (await startCamera("user"));
       if (!alive) return;
       if (!ok) return setNoCamera(true);
       try {
@@ -218,7 +223,7 @@ export function StoryRecorder() {
     </div>
   );
   const close = <button type="button" className="rec-x" aria-label={t("recorder.exit")} onClick={exit}><X size={20} aria-hidden="true" /></button>;
-  const hint = noCamera ? t("stories_rec.no_camera") : micOff ? t("stories_rec.mic_blocked") : t("stories_rec.hint");
+  const hint = noShare ? t("stories_rec.no_share_tg") : noCamera ? t("stories_rec.no_camera") : micOff ? t("stories_rec.mic_blocked") : t("stories_rec.hint");
 
   return (
     <div className="rec" data-testid="story-recorder" aria-label={t("stories_rec.title")}>

@@ -1,7 +1,9 @@
-/** Живое 3D-небо лендинга: солнце, луна, облака, звёзды и предметы дня. Один холст за контентом.
+/** Живое 3D-небо лендинга: солнце, луна, облака и звёзды. Один холст за контентом.
  *  Время суток и цвета считает `landing.ts` и кладёт в `SKY`; здесь только рисование.
- *  Единицы сцены — пиксели экрана: плоскость z = 0 совпадает с экраном, поэтому предметы встают ровно на свои якоря в вёрстке.
- *  Модели — `public/models/day.glb` (собирает `models/build.py` в Blender). */
+ *  Единицы сцены — пиксели экрана: плоскость z = 0 совпадает с экраном.
+ *  Здесь только то, что НЕ привязано к тексту. Холст стоит на месте, а страницу на телефоне двигает сам браузер, не дожидаясь скрипта:
+ *  всё, что рисуется здесь «рядом с текстом», при прокрутке отстаёт и дёргается. Такие предметы — картинки в вёрстке (`Obj.astro`).
+ *  Модели — `public/models/sky.glb` (собирает `models/build.py` в Blender). */
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, FrontSide, Group, HemisphereLight,
   Mesh, MeshStandardMaterial, NoToneMapping, Object3D, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Points, Scene,
@@ -13,7 +15,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SKY, type RGB } from './skyState';
 
 export interface Sky3dOptions {
-  /** Человек просил меньше движения: предметы стоят, кадр рисуется только при прокрутке. */
+  /** Человек просил меньше движения: кадр рисуется только при прокрутке. */
   reduced: boolean;
   /** Не выключать сцену при низкой частоте кадров (для снимков в браузере без видеокарты). */
   force: boolean;
@@ -50,71 +52,7 @@ function glowTexture(): CanvasTexture {
   return t;
 }
 
-/* ---------- что делает каждый предмет ---------- */
-interface Part { o: Object3D; p: Vector3; s: Vector3; rz: number }
-interface Item {
-  el: HTMLElement; kind: string; pivot: Group; tilt: Group; model: Object3D; parts: Record<string, Part>;
-  x: number; y: number; size: number; seed: number; vis: number; clapAt: number;
-}
-interface Kind { model: string; rot: [number, number, number]; k: number; bob: number; anim?: (it: Item, t: number) => void }
-
-const part = (it: Item, name: string): Part | undefined => it.parts[name];
-
-const KINDS: Record<string, Kind> = {
-  cup: {
-    model: 'cup', rot: [0.42, -0.55, 0.04], k: 1.3, bob: 0.035,
-    anim(it, t) {
-      it.model.rotation.y = Math.sin(t * 0.5) * 0.22;
-      for (let i = 1; i <= 3; i++) {
-        const p = part(it, `steam${i}`);
-        if (!p) continue;
-        const ph = (t * 0.22 + i / 3) % 1, k = Math.sin(Math.PI * ph);
-        p.o.position.set(p.p.x + Math.sin(t * 1.4 + i * 2.1) * 0.05, p.p.y + (ph - 0.5) * 0.42, p.p.z);
-        p.o.scale.copy(p.s).multiplyScalar(0.15 + 0.95 * k);
-      }
-    },
-  },
-  plate: { model: 'plate', rot: [0.92, 0, 0.06], k: 1.2, bob: 0.03, anim(it, t) { it.model.rotation.y = t * 0.32; } },
-  clapper: {
-    model: 'clapper', rot: [0.1, -0.42, -0.07], k: 1.15, bob: 0.03,
-    anim(it, t) {
-      const arm = part(it, 'clap_arm');
-      if (!arm) return;
-      /* хлопает, когда экран появился, и потом каждые шесть секунд */
-      const d = (t - it.clapAt) % 6;
-      const shut = d < 0.1 ? d / 0.1 : d < 0.3 ? 1 : d < 0.95 ? 1 - smooth((d - 0.3) / 0.65) : 0;
-      arm.o.rotation.z = arm.rz * (1 - shut);
-    },
-  },
-  plane: {
-    model: 'plane', rot: [0.5, -1.05, 0.38], k: 1.2, bob: 0.05,
-    anim(it, t) {
-      const a = t * 0.7 + it.seed;
-      it.pivot.position.x += Math.sin(a) * it.size * 0.16;
-      it.pivot.position.y += Math.sin(a * 1.6 + 1) * it.size * 0.07;
-      it.model.rotation.z = Math.cos(a) * 0.3;
-      it.model.rotation.x = Math.cos(a * 1.6 + 1) * 0.16;
-    },
-  },
-  telescope: { model: 'telescope', rot: [0.12, 0.2, 0], k: 1.3, bob: 0.02, anim(it, t) { it.model.rotation.y = Math.sin(t * 0.32) * 0.4; } },
-  heart: {
-    model: 'heart', rot: [0, 0, 0], k: 0.95, bob: 0.09,
-    anim(it, t) { it.model.rotation.y = Math.sin(t * 0.8 + it.seed) * 0.55; it.model.rotation.z = Math.sin(t * 0.55 + it.seed * 2) * 0.2; },
-  },
-  star: {
-    model: 'star', rot: [0, 0, 0], k: 0.95, bob: 0.08,
-    anim(it, t) { it.model.rotation.y = Math.sin(t * 0.6 + it.seed) * 0.5; it.model.rotation.z = Math.sin(t * 0.4 + it.seed) * 0.3; },
-  },
-};
-
 interface Cloud { o: Object3D; u: number; v: number; z: number; w: number; sp: number; par: number; ph: number }
-
-/** Положение элемента на странице без учёта transform: анимации появления не сдвигают якорь. */
-function pagePos(el: HTMLElement): [number, number] {
-  let x = 0, y = 0;
-  for (let e: HTMLElement | null = el; e; e = e.offsetParent as HTMLElement | null) { x += e.offsetLeft; y += e.offsetTop; }
-  return [x, y];
-}
 
 export async function startSky3d(canvas: HTMLCanvasElement, opt: Sky3dOptions): Promise<void> {
   const phone = matchMedia('(max-width: 899px)').matches;
@@ -238,16 +176,8 @@ export async function startSky3d(canvas: HTMLCanvasElement, opt: Sky3dOptions): 
 
   const clouds: Cloud[] = [];
   let cloudMat: MeshStandardMaterial | null = null, moonMat: MeshStandardMaterial | null = null;
-  const items: Item[] = [];
   const lib = new Map<string, Object3D>();
   let ready = false;
-
-  const measure = (): void => {
-    for (const it of items) {
-      const [x, y] = pagePos(it.el), s = it.el.offsetWidth;
-      it.x = x + s / 2; it.y = y + it.el.offsetHeight / 2; it.size = s;
-    }
-  };
 
   const build = (): void => {
     const cloudA = lib.get('cloud_a'), cloudB = lib.get('cloud_b'), cloudC = lib.get('cloud_c'), moonM = lib.get('moon');
@@ -263,16 +193,6 @@ export async function startSky3d(canvas: HTMLCanvasElement, opt: Sky3dOptions): 
       g.add(o); scene.add(g);
       clouds.push({ o: g, u: (i * 0.618 + r() * 0.2) % 1, v: (i * 0.382 + r() * 0.12) % 1, z: lerp(-900, -160, depth), w: lerp(110, 300, depth) * (phone ? 0.62 : 1) * (0.8 + r() * 0.4), sp: lerp(4, 13, depth) * (r() < 0.5 ? 1 : 0.7), par: lerp(0.05, 0.34, depth), ph: r() * 6.28 });
     }
-    document.querySelectorAll<HTMLElement>('[data-o3]').forEach((el, i) => {
-      const kind = el.dataset.o3 ?? '', K = KINDS[kind], src = K && lib.get(K.model);
-      if (!K || !src) return;
-      const model = src.clone(true), pivot = new Group(), tilt = new Group();
-      const parts: Record<string, Part> = {};
-      model.traverse((o) => { if (o.name) parts[o.name] = { o, p: o.position.clone(), s: o.scale.clone(), rz: o.rotation.z }; });
-      tilt.add(model); pivot.add(tilt); pivot.visible = false; scene.add(pivot);
-      items.push({ el, kind, pivot, tilt, model, parts, x: 0, y: 0, size: 0, seed: i * 1.7 + 0.4, vis: 0, clapAt: 0 });
-    });
-    measure();
   };
 
   /* ---------- состояние кадра ---------- */
@@ -281,14 +201,14 @@ export async function startSky3d(canvas: HTMLCanvasElement, opt: Sky3dOptions): 
     addEventListener('pointermove', (e) => { px.tx = (e.clientX / innerWidth - 0.5) * 2; px.ty = (e.clientY / innerHeight - 0.5) * 2; }, { passive: true });
   }
   /* сколько ещё кадров нарисовать в режиме «меньше движения»: два, потому что время суток приходит кадром позже прокрутки */
-  let dirty = 2, rev = -1, lastW = innerWidth, lastH = innerHeight;
+  let dirty = 2, lastW = innerWidth, lastH = innerHeight;
   addEventListener('scroll', () => { dirty = 2; }, { passive: true });
   addEventListener('resize', () => {
     dirty = 2;
     /* панель Safari прячется при прокрутке — меняется только высота, холст не трогаем */
     if (innerWidth === lastW && Math.abs(innerHeight - lastH) < 160) return;
     lastW = innerWidth; lastH = innerHeight;
-    resize(); buildStars(); measure();
+    resize(); buildStars();
   });
 
   const cTop = new Color(), cBot = new Color(), cSun = new Color(), cMoon = new Color('#BDB2FF');
@@ -296,7 +216,6 @@ export async function startSky3d(canvas: HTMLCanvasElement, opt: Sky3dOptions): 
 
   const update = (t: number, dt: number): void => {
     const n = SKY.night, day = 1 - n, y = scrollY;
-    if (SKY.rev !== rev) { rev = SKY.rev; measure(); }
     px.x += (px.tx - px.x) * Math.min(1, dt * 4); px.y += (px.ty - px.y) * Math.min(1, dt * 4);
     camera.position.x = px.x * 16; camera.position.y = -px.y * 10;
 
@@ -355,23 +274,6 @@ export async function startSky3d(canvas: HTMLCanvasElement, opt: Sky3dOptions): 
       c.o.scale.setScalar((c.w / 2.1) * k);
       c.o.rotation.z = Math.sin(t * 0.25 + c.ph) * 0.03;
     }
-
-    /* предметы дня: стоят на своих якорях, вырастают при входе на экран, слегка парят и смотрят на курсор */
-    for (const it of items) {
-      const K = KINDS[it.kind];
-      if (!K || it.size < 8) { it.pivot.visible = false; continue; }
-      const sy = it.y - y;
-      const vis = smooth(clamp((H * 1.06 - sy) / (H * 0.2))) * smooth(clamp((sy + H * 0.1) / (H * 0.2)));
-      if (vis > 0.6 && it.vis <= 0.6) it.clapAt = t - 5.55;
-      it.vis = vis;
-      it.pivot.visible = vis > 0.002;
-      if (!it.pivot.visible) continue;
-      const far = (sy - H / 2) * 0.1; /* чуть обгоняет страницу: кажется ближе карточек */
-      it.pivot.position.set(it.x - W / 2, H / 2 - sy - far + Math.sin(t * 0.9 + it.seed) * it.size * K.bob, 0);
-      it.pivot.scale.setScalar((it.size / 1.75) * K.k * (0.5 + 0.5 * vis));
-      it.tilt.rotation.set(K.rot[0] + px.y * 0.16, K.rot[1] + px.x * 0.28 + (opt.reduced ? 0 : (1 - vis) * 1.4), K.rot[2] + Math.sin(t * 0.7 + it.seed) * 0.04);
-      K.anim?.(it, t);
-    }
   };
 
   /* ---------- цикл ---------- */
@@ -400,7 +302,7 @@ export async function startSky3d(canvas: HTMLCanvasElement, opt: Sky3dOptions): 
   };
   requestAnimationFrame(tick);
 
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/models/day.glb'); /* сайт всегда лежит в корне домена */
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/models/sky.glb'); /* сайт всегда лежит в корне домена */
   if (dead) return;
   gltf.scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;
@@ -410,10 +312,16 @@ export async function startSky3d(canvas: HTMLCanvasElement, opt: Sky3dOptions): 
       cloudMat = m; m.transparent = true; m.roughness = 1; m.emissive = new Color('#FFFFFF'); m.emissiveIntensity = 0.25; m.envMapIntensity = 0.5;
     }
     if (m.name === 'moon') { moonMat = m; m.color.multiplyScalar(0.6); m.emissive = new Color('#B8ADFF'); m.roughness = 1; m.envMapIntensity = 0; }
-    if (m.name === 'paper' || m.name === 'paper_pink') m.flatShading = true;
   });
   for (const o of [...gltf.scene.children]) { o.position.set(0, 0, 0); lib.set(o.name, o); }
   build();
+  /* пока холст не виден, рисуем один кадр, где есть всё: и луна, и звёзды, и облака.
+     Иначе видеокарта готовит их прямо во время прокрутки, когда они появляются впервые, и страница спотыкается */
+  update(time, 0);
+  const all: [Object3D, boolean, boolean][] = [];
+  scene.traverse((o) => { all.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+  renderer.render(scene, camera);
+  for (const [o, v, c] of all) { o.visible = v; o.frustumCulled = c; }
   ready = true; dirty = 2;
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!dead) opt.onReady(); }));
 }

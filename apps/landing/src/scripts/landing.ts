@@ -488,7 +488,6 @@ export function start(): void {
     sun.style.setProperty('--sz', `${innerWidth >= 900 ? 170 : 116}px`);
     drawRoad(); lastK = null; req();
     ScrollTrigger.refresh();
-    SKY.rev++;
   };
   if (!RM) {
     const l = new Lenis({ lerp: 0.1, anchors: true, autoRaf: false });

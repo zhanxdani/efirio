@@ -15,11 +15,9 @@ export interface SkyState {
   moon: [number, number];
   /** Цвет солнца, 0–255. */
   sunC: RGB;
-  /** Растёт при каждом пересчёте раскладки: сцена перемеряет свои якоря. */
-  rev: number;
 }
 
 export const SKY: SkyState = {
   top: [255, 176, 200], bot: [255, 220, 163], night: 0, hour: 7,
-  sun: [0, 0], moon: [0, 0], sunC: [255, 212, 92], rev: 0,
+  sun: [0, 0], moon: [0, 0], sunC: [255, 212, 92],
 };

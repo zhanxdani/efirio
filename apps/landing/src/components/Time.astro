@@ -1,6 +1,7 @@
 ---
 /** Большое время-барабан: цифры прокручиваются, когда экран появляется. Иконка приходит слотом.
- *  `o3` — 3D-предмет этого экрана (чашка, хлопушка…): якорь у значка, рисует его `sky3d.ts`. */
+ *  `o3` — 3D-предмет этого экрана (чашка, хлопушка…): на ноутбуке стоит над цифрами, на телефоне — вместо значка. */
+import Obj from './Obj.astro';
 interface Props { t: string; o3?: string }
 const { t, o3 } = Astro.props;
 let d = 0;
@@ -17,5 +18,5 @@ const parts = [...t].map((ch) => {
       ? <span class="colon">:</span>
       : <span class="dg" data-n={p.n}><span style={`transition-delay:${p.delay}ms`}>{p.col.map((v) => <b>{v}</b>)}</span></span>)}
   </span>
-  <span class="pic" aria-hidden="true"><slot />{o3 && <i class="o3" data-o3={o3}></i>}</span>
+  <span class:list={['pic', o3 && 'has3']} aria-hidden="true"><slot />{o3 && <Obj name={o3} />}</span>
 </div>

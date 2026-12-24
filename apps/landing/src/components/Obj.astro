@@ -1,0 +1,8 @@
+---
+/** 3D-предмет: готовая картинка из Blender (`models/build.py` → `public/models/*.webp`).
+ *  Обычный `<img>` внутри страницы: прокручивается вместе с текстом, без скриптов — поэтому на телефоне не дёргается. */
+interface Props { name: string; style?: string }
+const { name, style } = Astro.props;
+const px = /^(heart|star)/.test(name) ? 420 : 640;
+---
+<img class="o3" src={`/models/${name}.webp`} width={px} height={px} alt="" aria-hidden="true" loading="lazy" decoding="async" style={style} />

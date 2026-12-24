@@ -1,8 +1,10 @@
-"""3D-модели лендинга: облака, луна, сердце, звезда и предметы дня. Собирает Blender (модуль bpy 5.x), без ручной работы.
+"""3D-модели лендинга. Собирает Blender (модуль bpy 5.x), без ручной работы.
 
-Запуск:  python models/build.py <куда.glb> [папка для картинок-превью]
-Потом файл сжимается: npx @gltf-transform/cli optimize … (см. models/README.md).
-Каждая модель — пустышка с именем (cup, plate, clapper, plane, telescope, cloud_a…) в начале координат, размер около 2 единиц.
+Запуск:  python models/build.py <sky-raw.glb> <папка для картинок> [имя …]
+  sky-raw.glb — облака и луна: их рисует живое небо (Three.js). Потом файл сжимается, см. models/README.md.
+  папка       — предметы дня готовыми картинками с прозрачным фоном (PNG): на странице это обычные <img>.
+  имя …       — перерисовать только эти картинки (cup, heart_a…).
+Каждая модель — пустышка с именем (cup, plate, clapper, plane, telescope, cloud_a…) в начале координат, радиус 1.
 """
 import math
 import random
@@ -14,7 +16,8 @@ from mathutils import Matrix, Vector
 
 random.seed(7)
 OUT = sys.argv[1]
-PREVIEW = sys.argv[2] if len(sys.argv) > 2 else None
+STILLS = sys.argv[2] if len(sys.argv) > 2 else None
+ONLY = set(sys.argv[3:])
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -358,9 +361,9 @@ def cup():
 
     h = new_obj("cup_handle", bm_mesh("cup_handle", handle), china, root)
     h.location = (0.6, 0, 0.58)
-    steam = mat("steam", "#FFFFFF", rough=0.6, emit="#FFD3E4", emit_k=0.5)
+    steam = mat("steam", "#FFFFFF", rough=0.6, emit="#FFD3E4", emit_k=0.12)
     for i, (x, z, k, tilt) in enumerate([(-0.14, 1.36, 0.14, 0.25), (0.16, 1.72, 0.18, -0.3), (-0.06, 2.12, 0.12, 0.15)]):
-        st = new_obj(f"steam{i + 1}", heart_mesh(f"steam{i + 1}", k, sub=2), steam, root)
+        st = new_obj(f"steam{i + 1}", heart_mesh(f"steam{i + 1}", k, sub=4), steam, root)
         st.location, st.rotation_euler = (x, 0, z), (0, tilt, 0)
     fit(root)
 
@@ -501,37 +504,82 @@ def telescope():
 
 telescope()
 
-# ---------- раскладка и выгрузка ----------
-for i, m in enumerate(MODELS):
-    m.location = (i * 3.0, 0, 0)
+# ---------- небо: облака и луна для Three.js ----------
+SKY = [m for m in MODELS if m.name == "moon" or m.name.startswith("cloud")]
+bpy.ops.object.select_all(action="DESELECT")
+for m in SKY:
+    for o in [m, *m.children_recursive]:
+        o.select_set(True)
+bpy.ops.export_scene.gltf(filepath=OUT, use_selection=True, export_format="GLB", export_apply=True, export_yup=True, export_texcoords=False, export_materials="EXPORT", export_animations=False, export_cameras=False, export_lights=False)
 
-bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_apply=True, export_yup=True, export_texcoords=False, export_materials="EXPORT", export_animations=False, export_cameras=False, export_lights=False)
-tris = sum(len(o.data.loop_triangles) or (o.data.calc_loop_triangles() or len(o.data.loop_triangles)) for o in bpy.data.objects if o.type == "MESH")
-print("MODELS", [m.name for m in MODELS], "triangles", tris)
+# ---------- предметы дня: картинки со светом своего экрана ----------
+# имя картинки: (модель, наклон, поворот, крен, размер в точках, цвет неба, цвет солнца, сила солнца)
+SHOTS = {
+    "cup": ("cup", 0.42, -0.55, 0.04, 640, "#FFC4DC", "#FFF1D6", 3.0),
+    "plate": ("plate", 0.86, 0.0, 0.06, 640, "#BBD6FF", "#FFF6E0", 2.1),
+    "clapper": ("clapper", 0.1, -0.42, -0.07, 640, "#FFE3A0", "#FFF3D0", 3.4),
+    "plane": ("plane", 0.95, -0.85, 0.3, 640, "#FFB49A", "#FFD9B0", 3.2),
+    "telescope": ("telescope", 0.12, 0.2, 0.0, 640, "#6A5CC8", "#D9D2FF", 2.6),
+    "heart_a": ("heart", 0.05, 0.38, 0.14, 420, "#FFC4DC", "#FFF1D6", 3.0),
+    "heart_b": ("heart", 0.1, -0.5, -0.2, 420, "#FFC4DC", "#FFF1D6", 3.0),
+    "star_a": ("star", 0.1, 0.42, 0.16, 420, "#FFE3A0", "#FFF3D0", 2.6),
+    "star_b": ("star", 0.05, -0.45, -0.22, 420, "#8F82E0", "#E6E0FF", 2.6),
+}
 
-# ---------- превью (для проверки формы глазами, в сайт не идёт) ----------
-if PREVIEW:
+
+def stills():
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = 24
-    scene.cycles.use_denoising = False
-    scene.render.resolution_x = scene.render.resolution_y = 360
+    scene.cycles.samples = 96
+    scene.cycles.use_denoising = True
+    scene.render.film_transparent = True
+    scene.render.image_settings.file_format, scene.render.image_settings.color_mode = "PNG", "RGBA"
     scene.view_settings.view_transform = "Standard"
     world = bpy.data.worlds.new("w")
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[0].default_value = (0.95, 0.72, 0.82, 1)
-    world.node_tree.nodes["Background"].inputs[1].default_value = 0.9
+    bg = world.node_tree.nodes["Background"]
     scene.world = world
-    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy, sun.data.angle = 3.0, 0.3
-    sun.rotation_euler = (math.radians(50), 0, math.radians(35))
-    coll.objects.link(sun)
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
-    cam.data.lens = 70
+    cam.data.angle, dist = math.radians(18), 0.0
+    dist = 1.06 / math.tan(math.radians(9))  # в кадр входит ±1.06: модель радиуса 1 целиком
+    cam.location, cam.rotation_euler = (0, -dist, 0), (math.pi / 2, 0, 0)
     coll.objects.link(cam)
     scene.camera = cam
+
+    def light(kind, loc, energy, size=1.0):
+        data = bpy.data.lights.new("l", kind)
+        data.energy = energy
+        if kind == "AREA":
+            data.size = size
+        else:
+            data.angle = 0.25
+        o = bpy.data.objects.new("l", data)
+        o.location = loc
+        o.rotation_euler = (-Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+        coll.objects.link(o)
+        return o
+
+    key = light("SUN", (-3, -4, 5), 3.0)
+    light("AREA", (-2.2, -3.2, 2.6), 60, 1.6)  # мягкий блик, как от окна
+    rim = light("AREA", (3.2, 2.4, 1.2), 160, 2.5)  # тёплый контур сзади отделяет предмет от фона
     for m in MODELS:
-        c = Vector(m.location)
-        cam.location = c + Vector((1.5, -3.9, 1.3))
-        cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
-        scene.render.filepath = f"{PREVIEW}/{m.name}.png"
+        for o in m.children_recursive:
+            o.hide_render = True
+    for name, (src, rx, ry, rz, px, sky, sun, power) in SHOTS.items():
+        if ONLY and name not in ONLY:
+            continue
+        root = next(m for m in MODELS if m.name == src)
+        root.matrix_world = Matrix.Rotation(rx, 4, "X") @ Matrix.Rotation(ry, 4, "Z") @ Matrix.Rotation(-rz, 4, "Y")
+        for o in root.children_recursive:
+            o.hide_render = False
+        bg.inputs[0].default_value, bg.inputs[1].default_value = srgb(sky), 0.75
+        key.data.color, key.data.energy = srgb(sun)[:3], power
+        rim.data.color = srgb("#FF9CC4")[:3]
+        scene.render.resolution_x = scene.render.resolution_y = px
+        scene.render.filepath = f"{STILLS}/{name}.png"
         bpy.ops.render.render(write_still=True)
+        for o in root.children_recursive:
+            o.hide_render = True
+
+
+if STILLS:
+    stills()

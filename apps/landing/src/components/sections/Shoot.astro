@@ -1,10 +1,13 @@
 ---
 import type { Dict } from '../../i18n/types';
+import Obj from '../Obj.astro';
 import Time from '../Time.astro';
 interface Props { t: Dict }
 const { t } = Astro.props;
 ---
 <section id="shoot" data-h="15" data-top="#FFC53D" data-bot="#FFF3C4">
+  <Obj name="cloud_gold" d={[250, '8%', '81%']} m={[124, '26%', '92px']} />
+  <Obj name="star_a" d={[92, '51%', '15%']} />
   <div class="beams" aria-hidden="true"></div>
   <div class="wrap two">
     <div class="txt">
@@ -13,6 +16,7 @@ const { t } = Astro.props;
       <p class="lead">{t.shoot.lead}</p>
     </div>
     <div class="side lift">
+      <Obj name="play" d={[200, 'calc(100% + 24px)', '27%']} m={[104, 'calc(100% - 18px)', '21%']} />
       <!-- камера в режиме записи: хлопушка, фокус, уровни звука и суфлёр поверх кадра -->
       <div class="rec-cam seq" style="--d:.15s" aria-hidden="true">
         <div class="rc-top"><span class="rec"><i></i>REC</span><span id="rect">00:00</span><span class="rc-q">4K 60</span><span class="batt"><i></i></span></div>

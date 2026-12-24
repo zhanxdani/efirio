@@ -2,14 +2,13 @@ import Lenis from 'lenis';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import type { Dyn, Stage } from '../i18n/types';
-import { SKY } from './skyState';
 
 gsap.registerPlugin(ScrollTrigger);
 /* на телефоне панель браузера прячется при прокрутке: такие «ресайзы» ScrollTrigger пропускает */
 ScrollTrigger.config({ ignoreMobileResize: true });
 
 type RGB = [number, number, number];
-interface Sec { el: HTMLElement; id: string; h: number; top: RGB; bot: RGB; n: number; r: number; au: number; tok: number; y0: number; hh: number }
+interface Sec { el: HTMLElement; id: string; h: number; top: RGB; bot: RGB; n: number; au: number; tok: number; y0: number; hh: number }
 
 const q = <T extends Element = HTMLElement>(s: string, r: ParentNode = document): T => {
   const e = r.querySelector<T>(s);
@@ -223,7 +222,7 @@ export function start(): void {
   /* ---------- секции и небо ---------- */
   const SEC: Sec[] = qa('main>section').map((el) => ({
     el, id: el.id, h: Number(el.dataset.h), top: hex(el.dataset.top ?? '#FFFFFF'), bot: hex(el.dataset.bot ?? '#FFFFFF'),
-    n: el.hasAttribute('data-night') ? 1 : 0, r: el.hasAttribute('data-rays') ? 1 : 0, au: Number(el.dataset.aurora ?? 0), tok: 0, y0: 0, hh: 1,
+    n: el.hasAttribute('data-night') ? 1 : 0, au: Number(el.dataset.aurora ?? 0), tok: 0, y0: 0, hh: 1,
   }));
   const secById = (id: string): Sec => SEC.find((s) => s.id === id) ?? SEC[0];
   const fmt = (h: number): string => { const m = Math.round(h * 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
@@ -243,18 +242,17 @@ export function start(): void {
     goTo(cur + (e.key === 'ArrowRight' ? 1 : -1)); e.preventDefault();
   });
 
-  const sun = q('#sun'), moon = q('#moon'), rays = q('#rays'), stars = starsBox, clouds = q('#clouds'), clock = q('#clockt');
+  const stars = starsBox, clock = q('#clockt');
   const skyEl = q('#sky'), hdr = q('#hdr'), aurora = q('#aurora');
-  let lastAu = -1, lastR = -1, lastN = -1, lastSx = 9, lastSh = 9;
+  let lastAu = -1, lastN = -1, lastSx = 9, lastSh = 9;
   const meta = q<HTMLMetaElement>('meta[name=theme-color]');
   let A: number[] = [], queued = false, lastSky = '', lastNight: boolean | null = null, lastClock = '', lastSi = -1;
   /* высота экрана меняется, когда Safari прячет панель с адресом; для расчётов берём устойчивую, обновляем только при смене ширины */
   let VH = innerHeight, lastW = innerWidth;
-  const arc = (f: number, W: number, H: number): [number, number] => [W * (0.1 + 0.8 * f), H * 0.9 - Math.sin(Math.PI * clamp(f)) * H * 0.6 + Math.max(-f, f - 1, 0) * H * 2.5];
   function req(): void { if (!queued) { queued = true; requestAnimationFrame(frame); } }
   function frame(): void {
     queued = false;
-    const y = scrollY, W = innerWidth, H = VH;
+    const y = scrollY, H = VH;
     let i = 0;
     while (i < A.length - 2 && y >= A[i + 1]) i++;
     const tt = clamp((y - A[i]) / (A[i + 1] - A[i])), e = sm(clamp((tt - 0.3) / 0.4));
@@ -270,29 +268,20 @@ export function start(): void {
     /* цвет панели браузера меняем только при смене экрана, а не на каждом кадре: так панель Safari не дёргается */
     const si = tt < 0.5 ? i : i + 1;
     if (si !== lastSi) { lastSi = si; meta.content = toHex(SEC[si].top); }
-    const n = a.n + (b.n - a.n) * e, r = a.r + (b.r - a.r) * e, au = a.au + (b.au - a.au) * e;
+    const n = a.n + (b.n - a.n) * e, au = a.au + (b.au - a.au) * e;
     if (Math.abs(n - lastN) > 0.002) {
       lastN = n;
-      stars.style.opacity = n.toFixed(3); clouds.style.opacity = (1 - n).toFixed(3);
-      stars.classList.toggle('off', n < 0.01); clouds.classList.toggle('off', n > 0.99);
+      stars.style.opacity = n.toFixed(3); stars.classList.toggle('off', n < 0.01);
     }
-    if (Math.abs(r - lastR) > 0.002) { lastR = r; rays.style.opacity = r.toFixed(3); rays.classList.toggle('off', r < 0.01); }
     if (Math.abs(au - lastAu) > 0.002) { lastAu = au; aurora.style.opacity = au.toFixed(3); aurora.classList.toggle('off', au < 0.01); }
     const night = n > 0.5;
     if (night !== lastNight) { lastNight = night; hdr.classList.toggle('night', night); }
     const h = a.h + (b.h - a.h) * tt, txt = fmt(h);
     if (txt !== lastClock) { lastClock = txt; clock.textContent = txt; }
-    const hd = h % 24, f = (hd - 6) / 13.6, sp = arc(f, W, H);
-    sun.style.transform = `translate3d(${sp[0].toFixed(1)}px,${sp[1].toFixed(1)}px,0)`;
-    rays.style.transform = sun.style.transform;
-    const sx = Math.round(clamp((sp[0] / W - 0.5) * 2, -1, 1) * 4) / 4, sh = Math.round((1 - n) * 4) / 4;
+    /* где сейчас солнце: от него падает тень у кнопок */
+    const hd = h % 24, sunX = 0.1 + (0.8 * (hd - 6)) / 13.6;
+    const sx = Math.round(clamp((sunX - 0.5) * 2, -1, 1) * 4) / 4, sh = Math.round((1 - n) * 4) / 4;
     if (sx !== lastSx || sh !== lastSh) { lastSx = sx; lastSh = sh; root.style.setProperty('--sx', String(sx)); root.style.setProperty('--sh', String(sh)); }
-    const sunC = mix([255, 122, 61], [255, 212, 92], clamp(Math.sin(Math.PI * clamp(f)) * 2.4));
-    sun.style.setProperty('--sun-c', toHex(sunC));
-    const hm = hd < 12 ? hd + 24 : hd, mp = arc((hm - 20) / 10.5, W, H);
-    moon.style.transform = `translate3d(${mp[0].toFixed(1)}px,${mp[1].toFixed(1)}px,0)`;
-    /* то же самое читает 3D-небо */
-    SKY.top = topC; SKY.bot = botC; SKY.night = n; SKY.hour = hd; SKY.sun = sp; SKY.moon = mp; SKY.sunC = sunC;
     SEC.forEach((o, j) => { barB[j].style.transform = `scaleX(${clamp((y + H / 2 - o.y0) / o.hh).toFixed(3)})`; });
     roadFrame();
   }
@@ -459,11 +448,14 @@ export function start(): void {
   }
 
   /* ---------- бесшовность: текст и карточки ведёт прокрутка ---------- */
+  /* Пальцем страницу прокручивает сам браузер, не дожидаясь скрипта: сдвинутая скриптом карточка дрожит и отстаёт.
+     Поэтому на телефоне и планшете скрипт ничего не двигает, текст только проявляется. */
+  const touch = matchMedia('(pointer: coarse), (max-width: 899px)').matches;
   if (!RM) {
     qa('section .txt').forEach((el) => {
-      gsap.fromTo(el, { autoAlpha: 0, y: 60 }, { autoAlpha: 1, y: 0, ease: 'none', scrollTrigger: { trigger: el, start: 'top 95%', end: 'top 55%', scrub: true } });
+      gsap.fromTo(el, { autoAlpha: 0, y: touch ? 0 : 60 }, { autoAlpha: 1, y: 0, ease: 'none', scrollTrigger: { trigger: el, start: 'top 95%', end: 'top 55%', scrub: true } });
     });
-    qa('section .side').forEach((el) => {
+    if (!touch) qa('section .side').forEach((el) => {
       gsap.fromTo(el, { y: 70 }, { y: -70, ease: 'none', scrollTrigger: { trigger: el.closest('section') ?? el, start: 'top bottom', end: 'bottom top', scrub: true } });
     });
   }
@@ -485,7 +477,6 @@ export function start(): void {
     SEC.forEach((o) => { o.y0 = o.el.offsetTop; o.hh = o.el.offsetHeight; });
     A = SEC.map((o) => o.y0 + o.hh / 2 - VH / 2);
     qa('.reacts').forEach((b) => b.style.setProperty('--rise', `${(b.parentElement?.offsetHeight ?? innerHeight) + 120}px`));
-    sun.style.setProperty('--sz', `${innerWidth >= 900 ? 170 : 116}px`);
     drawRoad(); lastK = null; req();
     ScrollTrigger.refresh();
   };
@@ -525,32 +516,9 @@ export function start(): void {
     roadW = 0; measure();
   });
   addEventListener('load', measure);
+  /* 3D-картинки догружаем заранее, как только страница готова: иначе при быстрой прокрутке они появлялись бы на ходу */
+  const early = (): void => qa<HTMLImageElement>('img.o3').forEach((i) => { if (i.offsetWidth) i.loading = 'eager'; });
+  if (document.readyState === 'complete') early(); else addEventListener('load', early);
   void document.fonts.ready.then(measure);
   measure();
-
-  /* ---------- 3D-небо ---------- */
-  /* Подгружается после первого экрана и только там, где есть WebGL. Не вышло или устройство не тянет — остаётся обычное небо.
-     `?3d=0` выключает сцену, `?3d=force` не даёт ей выключиться из-за низкой частоты кадров (для снимков). */
-  const want = new URLSearchParams(location.search).get('3d');
-  const saver = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
-  const glCanvas = document.querySelector<HTMLCanvasElement>('#gl');
-  const hasGL = (): boolean => {
-    try {
-      const g = document.createElement('canvas').getContext('webgl2');
-      g?.getExtension('WEBGL_lose_context')?.loseContext();
-      return !!g;
-    } catch { return false; }
-  };
-  if (glCanvas && want !== '0' && !saver && hasGL()) {
-    const boot = (): void => {
-      void import('./sky3d')
-        .then((m) => m.startSky3d(glCanvas, {
-          reduced: RM, force: want === 'force',
-          onReady: () => root.classList.add('gl3d'),
-          onFail: () => root.classList.remove('gl3d'),
-        }))
-        .catch(() => root.classList.remove('gl3d'));
-    };
-    if ('requestIdleCallback' in window) requestIdleCallback(boot, { timeout: 1500 }); else setTimeout(boot, 400);
-  }
 }

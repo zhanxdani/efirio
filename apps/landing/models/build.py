@@ -1,10 +1,9 @@
-"""3D-модели лендинга. Собирает Blender (модуль bpy 5.x), без ручной работы.
+"""Всё объёмное на лендинге. Собирает и снимает Blender (модуль bpy 5.x), без ручной работы.
 
-Запуск:  python models/build.py <sky-raw.glb> <папка для картинок> [имя …]
-  sky-raw.glb — облака и луна: их рисует живое небо (Three.js). Потом файл сжимается, см. models/README.md.
-  папка       — предметы дня готовыми картинками с прозрачным фоном (PNG): на странице это обычные <img>.
-  имя …       — перерисовать только эти картинки (cup, heart_a…).
-Каждая модель — пустышка с именем (cup, plate, clapper, plane, telescope, cloud_a…) в начале координат, радиус 1.
+Запуск:  python models/build.py <папка для картинок> [имя …]
+  папка — готовые картинки с прозрачным фоном (PNG); в WebP их переводит models/pack.py.
+  имя … — перерисовать только эти картинки (cup, heart_a…), список — в таблице SHOTS.
+Каждая модель — пустышка с именем (cup, plate, sun_dawn…) в начале координат, радиус 1.
 """
 import math
 import random
@@ -15,9 +14,8 @@ import bmesh
 from mathutils import Matrix, Vector
 
 random.seed(7)
-OUT = sys.argv[1]
-STILLS = sys.argv[2] if len(sys.argv) > 2 else None
-ONLY = set(sys.argv[3:])
+STILLS = sys.argv[1]
+ONLY = set(sys.argv[2:])
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -34,7 +32,7 @@ def srgb(hex_: str):
 MATS = {}
 
 
-def mat(name, color, rough=0.45, metal=0.0, emit=None, emit_k=1.0, coat=0.0, vertex_color=False):
+def mat(name, color, rough=0.45, metal=0.0, emit=None, emit_k=1.0, coat=0.0, vertex_color=False, sss=0.0):
     if name in MATS:
         return MATS[name]
     m = bpy.data.materials.new(name)
@@ -49,6 +47,10 @@ def mat(name, color, rough=0.45, metal=0.0, emit=None, emit_k=1.0, coat=0.0, ver
     if emit:
         b.inputs["Emission Color"].default_value = srgb(emit)
         b.inputs["Emission Strength"].default_value = emit_k
+    if sss:  # свет чуть проходит внутрь: облако и солнце мягкие, а не пластмассовые
+        b.inputs["Subsurface Weight"].default_value = sss
+        b.inputs["Subsurface Radius"].default_value = (0.5, 0.3, 0.2)
+        b.inputs["Subsurface Scale"].default_value = 0.25
     if vertex_color:
         n = m.node_tree.nodes.new("ShaderNodeVertexColor")
         n.layer_name = "Color"
@@ -113,7 +115,7 @@ def sphere(name, r=1.0, loc=(0, 0, 0), scale=(1, 1, 1), sub=3, material=None, pa
     return o
 
 
-def box(name, size, loc=(0, 0, 0), bevel=0.04, material=None, parent=None, rot=(0, 0, 0)):
+def box(name, size, loc=(0, 0, 0), bevel=0.04, material=None, parent=None, rot=(0, 0, 0), segs=3):
     def build(bm):
         bmesh.ops.create_cube(bm, size=1.0)
         bmesh.ops.scale(bm, vec=size, verts=bm.verts)
@@ -122,7 +124,7 @@ def box(name, size, loc=(0, 0, 0), bevel=0.04, material=None, parent=None, rot=(
     o.location, o.rotation_euler = loc, rot
     if bevel:
         b = o.modifiers.new("b", "BEVEL")
-        b.width, b.segments = bevel, 3
+        b.width, b.segments = bevel, segs
         w = o.modifiers.new("w", "WEIGHTED_NORMAL")
         w.keep_sharp = True
         bake(o, 50)
@@ -225,8 +227,8 @@ def model(name):
 # ---------- облака ----------
 def cloud(name, puffs):
     root = model(name)
-    balls = [((x, 0.0 + dy, z), r) for x, z, r, dy in puffs]
-    blob(name + "_m", balls, voxel=0.075, smooth=10, tris=2400, material=mat("cloud", "#FFFFFF", rough=1.0), parent=root)
+    balls = [((x, dy, z), r) for x, z, r, dy in puffs]
+    blob(name + "_m", balls, voxel=0.035, smooth=26, tris=90000, material=mat("cloud", "#FFFFFF", rough=0.9, sss=0.35), parent=root)
     fit(root)
 
 
@@ -235,12 +237,38 @@ cloud("cloud_b", [(-0.9, 0.0, 0.52, 0), (-0.15, 0.3, 0.78, 0.04), (0.7, 0.1, 0.6
 cloud("cloud_c", [(-1.5, -0.05, 0.42, 0), (-0.85, 0.1, 0.6, 0.06), (-0.05, 0.22, 0.74, -0.03), (0.75, 0.3, 0.8, 0.05), (1.5, 0.0, 0.5, -0.04), (0.3, -0.22, 0.55, 0.1), (-0.5, -0.22, 0.5, -0.08), (1.0, -0.22, 0.46, 0.04)])
 
 
+# ---------- солнце: утреннее, полуденное, закатное ----------
+def sun(name, ball, ray):
+    root = model(name)
+    sphere(name + "_ball", 0.62, sub=6, scale=(1, 0.8, 1), material=mat(name + "_ball", ball, rough=0.28, coat=1.0, sss=0.25, emit=ball, emit_k=0.12), parent=root)
+    m = mat(name + "_ray", ray, rough=0.3, coat=1.0, sss=0.2, emit=ray, emit_k=0.1)
+    for i in range(12):
+        a, long = 2 * math.pi * i / 12, i % 2 == 1
+        h, r = (0.2, 0.095) if long else (0.14, 0.08)
+
+        def capsule(bm):
+            bmesh.ops.create_uvsphere(bm, u_segments=40, v_segments=24, radius=r)
+            for v in bm.verts:
+                v.co.z += h / 2 if v.co.z > 0 else -h / 2
+
+        o = new_obj(f"{name}_ray{i}", bm_mesh(f"{name}_ray{i}", capsule), m, root)
+        d = 0.82 + h / 2
+        o.location, o.rotation_euler = (math.sin(a) * d, 0, math.cos(a) * d), (0, a, 0)
+        o.visible_shadow = o.visible_glossy = False  # лучи не пачкают шар своими тенями
+    fit(root, 1.4)  # плоская и широкая: так лучи доходят почти до края кадра
+
+
+sun("sun_dawn", "#FFC22E", "#FF9F1C")
+sun("sun_noon", "#FFD93B", "#FFB81F")
+sun("sun_set", "#FF8A3C", "#FF5E57")
+
+
 # ---------- луна ----------
 def moon():
     root = model("moon")
 
     def build(bm):
-        bmesh.ops.create_icosphere(bm, subdivisions=5, radius=1.0)
+        bmesh.ops.create_icosphere(bm, subdivisions=7, radius=1.0)
         col = bm.loops.layers.color.new("Color")
         craters = []
         rnd = random.Random(3)
@@ -268,11 +296,7 @@ def moon():
                 t = shade[loop.vert.index]
                 loop[col] = (t, t, t, 1.0)
 
-    o = new_obj("moon_m", bm_mesh("moon_m", build), mat("moon", "#F2ECFF", rough=0.85, vertex_color=True), root)
-    d = o.modifiers.new("d", "DECIMATE")
-    d.ratio = 0.36
-    bake(o)
-    o.data.polygons.foreach_set("use_smooth", [True] * len(o.data.polygons))
+    o = new_obj("moon_m", bm_mesh("moon_m", build), mat("moon", "#F2ECFF", rough=0.9, vertex_color=True), root)
     fit(root)
 
 
@@ -280,7 +304,7 @@ moon()
 
 
 # ---------- сердце и звезда ----------
-def heart_mesh(name, k=1.0, sub=4):
+def heart_mesh(name, k=1.0, sub=6):
     """Сердце — поверхность (x² + 9/4·y² + z² − 1)³ − x²z³ − 9/80·y²z³ = 0: по каждому лучу из центра ищем, где она проходит."""
 
     def f(p):
@@ -322,8 +346,6 @@ def star():
 
     o = new_obj("star_m", bm_mesh("star_m", build), mat("star", GOLD, rough=0.25, coat=1.0, emit=GOLD, emit_k=0.35), root)
     o.modifiers.new("s", "SUBSURF").levels = 3
-    d = o.modifiers.new("d", "DECIMATE")
-    d.ratio = 0.5
     bake(o)
     fit(root)
 
@@ -504,32 +526,181 @@ def telescope():
 
 telescope()
 
-# ---------- небо: облака и луна для Three.js ----------
-SKY = [m for m in MODELS if m.name == "moon" or m.name.startswith("cloud")]
-bpy.ops.object.select_all(action="DESELECT")
-for m in SKY:
-    for o in [m, *m.children_recursive]:
-        o.select_set(True)
-bpy.ops.export_scene.gltf(filepath=OUT, use_selection=True, export_format="GLB", export_apply=True, export_yup=True, export_texcoords=False, export_materials="EXPORT", export_animations=False, export_cameras=False, export_lights=False)
+# ---------- 08:00 — будильник ----------
+def alarm():
+    root = model("alarm")
+    pink, gold, ink = mat("clock_pink", PINK, rough=0.22, coat=1.0), mat("clock_gold", GOLD, rough=0.2, coat=1.0), mat("clock_ink", INK, rough=0.35)
+    ax = (math.pi / 2, 0, 0)
+    cyl("clock_body", 0.72, 0.72, 0.46, rot=ax, segs=96, material=pink, parent=root, bevel=0.12)
+    cyl("clock_face", 0.57, 0.57, 0.04, loc=(0, -0.235, 0), rot=ax, segs=96, material=mat("clock_face", CREAM, rough=0.4), parent=root, bevel=0.015)
+    for i in range(12):
+        a = math.pi * i / 6
+        big = i % 3 == 0
+        box(f"tick{i}", (0.05 if big else 0.03, 0.02, 0.11 if big else 0.06), loc=(math.sin(a) * 0.47, -0.262, math.cos(a) * 0.47), bevel=0.008, material=ink, parent=root, rot=(0, a, 0))
+    for nm, deg, length, w in (("hour", 240, 0.27, 0.075), ("minute", 0, 0.39, 0.055)):  # ровно 08:00
+        a = math.radians(deg)
+        box(nm, (w, 0.03, length), loc=(math.sin(a) * length / 2, -0.285, math.cos(a) * length / 2), bevel=0.012, material=ink, parent=root, rot=(0, a, 0))
+    sphere("clock_pin", 0.06, loc=(0, -0.3, 0), scale=(1, 0.6, 1), sub=4, material=pink, parent=root)
+    for sgn in (-1, 1):
+        a = math.radians(34 * sgn)
+        bell = lathe(f"bell{sgn}", [(0, 0.2), (0.12, 0.19), (0.23, 0.12), (0.29, 0.0), (0.27, -0.02), (0, -0.02)], segs=64, material=gold, parent=root)
+        bell.location, bell.rotation_euler = (math.sin(a) * 0.8, 0, math.cos(a) * 0.8), (0, a, 0)
+        sphere(f"bell_knob{sgn}", 0.055, loc=(math.sin(a) * 1.03, 0, math.cos(a) * 1.03), sub=4, material=pink, parent=root)
+        f = math.radians(180 - 32 * sgn)
+        leg = cyl(f"clock_leg{sgn}", 0.075, 0.055, 0.28, loc=(math.sin(f) * 0.8, 0, math.cos(f) * 0.8), rot=(0, f, 0), material=gold, parent=root, bevel=0.03)
+        leg.name = f"clock_leg{sgn}"
+    cyl("hammer_rod", 0.025, 0.025, 0.22, loc=(0, 0, 0.8), material=ink, parent=root)
+    sphere("hammer", 0.085, loc=(0, 0, 0.94), scale=(1.2, 1, 0.8), sub=4, material=pink, parent=root)
+    fit(root)
 
-# ---------- предметы дня: картинки со светом своего экрана ----------
-# имя картинки: (модель, наклон, поворот, крен, размер в точках, цвет неба, цвет солнца, сила солнца)
+
+alarm()
+
+
+# ---------- 11:30 — яблоко ----------
+def apple():
+    root = model("apple")
+    lathe("apple_m", [(0, -0.62), (0.2, -0.7), (0.45, -0.62), (0.68, -0.25), (0.76, 0.12), (0.66, 0.46), (0.42, 0.62), (0.18, 0.58), (0.05, 0.42), (0, 0.38)], segs=96, material=mat("apple", "#FF3B4E", rough=0.18, coat=1.0, sss=0.1), parent=root, sub=2)
+    stem = cyl("apple_stem", 0.035, 0.05, 0.42, loc=(0.03, 0, 0.62), rot=(0, 0.16, 0), material=mat("stem", "#6B3B22", rough=0.6), parent=root, bevel=0.01)
+    stem.name = "apple_stem"
+    lf = sphere("apple_leaf", 0.3, loc=(0.32, 0, 0.8), scale=(1, 0.42, 0.12), sub=4, material=mat("apple_leaf", "#3FBF6B", rough=0.3, coat=0.6), parent=root)
+    lf.rotation_euler = (0.5, -0.45, 0.1)
+    fit(root)
+
+
+apple()
+
+
+# ---------- 15:00 — кнопка «плей» ----------
+def play():
+    root = model("play")
+    box("play_body", (1.7, 0.56, 1.25), bevel=0.27, segs=12, material=mat("play_pink", PINK, rough=0.2, coat=1.0, sss=0.1), parent=root)
+    box("play_edge", (1.9, 0.4, 1.45), loc=(0, 0.12, 0), bevel=0.19, segs=12, material=mat("play_white", "#FFFFFF", rough=0.25, coat=1.0), parent=root)
+
+    def tri(bm):
+        pts = [(-0.24, 0.34), (-0.24, -0.34), (0.38, 0.0)]
+        f = bm.faces.new([bm.verts.new((x, -0.36, z)) for x, z in pts])
+        ret = bmesh.ops.extrude_face_region(bm, geom=[f])
+        bmesh.ops.translate(bm, vec=(0, 0.2, 0), verts=[v for v in ret["geom"] if isinstance(v, bmesh.types.BMVert)])
+
+    t = new_obj("play_tri", bm_mesh("play_tri", tri), mat("play_white", "#FFFFFF"), root)
+    b = t.modifiers.new("b", "BEVEL")
+    b.width, b.segments = 0.07, 6
+    t.modifiers.new("w", "WEIGHTED_NORMAL").keep_sharp = True
+    bake(t, 50)
+    fit(root)
+
+
+play()
+
+
+# ---------- 19:00 — сообщение ----------
+def bubble():
+    root = model("bubble")
+    m = mat("bubble", "#FFFFFF", rough=0.25, coat=1.0, sss=0.15)
+    box("bubble_m", (1.75, 0.6, 1.15), bevel=0.29, segs=12, material=m, parent=root)
+    tail = cyl("bubble_tail", 0.24, 0.03, 0.62, loc=(-0.56, 0, -0.62), rot=(0, math.radians(212), 0), segs=48, material=m, parent=root, bevel=0.028)
+    tail.scale = (1, 0.7, 1)
+    for i, x in enumerate((-0.42, 0.0, 0.42)):
+        sphere(f"bubble_dot{i}", 0.13, loc=(x, -0.29, 0.02), scale=(1, 0.7, 1), sub=4, material=mat("bubble_dot", PINK, rough=0.18, coat=1.0), parent=root)
+    fit(root)
+
+
+bubble()
+
+
+# ---------- 03:00 — «zzz» ----------
+def zzz():
+    root = model("zzz")
+    for i, (x, z, size, tilt, col) in enumerate([(-0.75, -0.6, 0.95, -0.12, "#B49BFF"), (0.0, -0.02, 0.72, 0.1, "#FF7DB2"), (0.55, 0.5, 0.5, -0.08, "#FFD45C")]):
+        c = bpy.data.curves.new(f"z{i}", "FONT")
+        c.body, c.size, c.extrude, c.offset, c.bevel_depth, c.bevel_resolution, c.resolution_u = "Z", size, 0.07 * size, 0.035 * size, 0.06 * size, 6, 12
+        tmp = bpy.data.objects.new(f"z{i}_c", c)
+        coll.objects.link(tmp)
+        me = bpy.data.meshes.new_from_object(tmp.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        bpy.data.objects.remove(tmp)
+        o = new_obj(f"z{i}", me, None, root)
+        me.materials.clear()
+        me.materials.append(mat(f"z{i}", col, rough=0.2, coat=1.0, emit=col, emit_k=0.15))
+        me.set_sharp_from_angle(angle=math.radians(40))
+        o.location, o.rotation_euler = (x, 0, z), (math.pi / 2, tilt, 0)
+    fit(root)
+
+
+zzz()
+
+
+# ---------- 04:00 — планета ----------
+def planet():
+    root = model("planet")
+    sphere("planet_m", 0.62, sub=6, material=mat("planet", "#8A63FF", rough=0.3, coat=0.8, sss=0.15), parent=root)
+    ring = lathe("planet_ring", [(0.8, 0.0), (0.84, 0.028), (1.12, 0.028), (1.16, 0.0), (1.12, -0.028), (0.84, -0.028), (0.8, 0.0)], segs=128, material=mat("planet_ring", "#FF7DB2", rough=0.25, coat=1.0), parent=root)
+    ring.rotation_euler = (0.42, -0.3, 0)
+    for i, (x, z, r) in enumerate([(-0.24, 0.26, 0.13), (0.2, 0.34, 0.08), (-0.05, -0.3, 0.1)]):
+        y = -math.sqrt(max(0.0, 0.62**2 - x * x - z * z))
+        d = sphere(f"planet_spot{i}", r, loc=(x, y * 0.985, z), sub=4, material=mat("planet_spot", "#B49BFF", rough=0.3, coat=0.8), parent=root)
+        d.scale, d.rotation_mode = (1, 1, 0.14), "QUATERNION"
+        d.rotation_quaternion = Vector((x, y, z)).to_track_quat("Z", "Y")
+    fit(root)
+
+
+planet()
+
+
+# ---------- 07:00 — ключ: личный код ----------
+def key():
+    root = model("key")
+    gold = mat("key_gold", GOLD, rough=0.2, metal=0.25, coat=1.0)
+    new_obj("key_bow", heart_mesh("key_bow", 0.46), mat("key_heart", PINK, rough=0.2, coat=1.0), root).location = (0, 0, 0.72)
+    cyl("key_neck", 0.17, 0.17, 0.14, loc=(0, 0, 0.2), segs=64, material=gold, parent=root, bevel=0.045)
+    cyl("key_shaft", 0.095, 0.095, 1.35, loc=(0, 0, -0.45), segs=64, material=gold, parent=root, bevel=0.04)
+    box("key_tooth1", (0.36, 0.14, 0.17), loc=(0.2, 0, -0.98), bevel=0.045, material=gold, parent=root)
+    box("key_tooth2", (0.26, 0.14, 0.15), loc=(0.16, 0, -0.68), bevel=0.045, material=gold, parent=root)
+    fit(root)
+
+
+key()
+
+# ---------- съёмка: каждая картинка со светом своего экрана ----------
+ROSE_SKY, BLUE_SKY, GOLD_SKY, DUSK_SKY, NIGHT_SKY = "#FFC4DC", "#BBD6FF", "#FFE3A0", "#FFB49A", "#6A5CC8"
+WARM, NOON, HONEY, SUNSET, MOONLIGHT = "#FFF1D6", "#FFF6E0", "#FFF3D0", "#FFD9B0", "#D9D2FF"
+# имя картинки: (модель, наклон, поворот, крен, размер в точках, цвет неба, цвет света, сила света)
 SHOTS = {
-    "cup": ("cup", 0.42, -0.55, 0.04, 640, "#FFC4DC", "#FFF1D6", 3.0),
-    "plate": ("plate", 0.86, 0.0, 0.06, 640, "#BBD6FF", "#FFF6E0", 2.1),
-    "clapper": ("clapper", 0.1, -0.42, -0.07, 640, "#FFE3A0", "#FFF3D0", 3.4),
-    "plane": ("plane", 0.95, -0.85, 0.3, 640, "#FFB49A", "#FFD9B0", 3.2),
-    "telescope": ("telescope", 0.12, 0.2, 0.0, 640, "#6A5CC8", "#D9D2FF", 2.6),
-    "heart_a": ("heart", 0.05, 0.38, 0.14, 420, "#FFC4DC", "#FFF1D6", 3.0),
-    "heart_b": ("heart", 0.1, -0.5, -0.2, 420, "#FFC4DC", "#FFF1D6", 3.0),
-    "star_a": ("star", 0.1, 0.42, 0.16, 420, "#FFE3A0", "#FFF3D0", 2.6),
+    "sun_dawn": ("sun_dawn", 0.28, 0.0, 0.0, 720, "#FFC7A8", WARM, 2.4),
+    "sun_noon": ("sun_noon", 0.2, 0.0, 0.26, 640, "#FFE9A8", NOON, 2.6),
+    "sun_set": ("sun_set", 0.16, 0.0, 0.13, 720, "#FFA58F", SUNSET, 2.2),
+    "moon": ("moon", 0.1, -0.25, 0.2, 640, "#5B4DB5", "#F1ECFF", 3.4),
+    "cloud_rose_a": ("cloud_a", 0.05, -0.25, 0.0, 640, "#F7B9D6", WARM, 2.4),
+    "cloud_rose_b": ("cloud_b", 0.05, 0.3, 0.0, 560, "#F7B9D6", WARM, 2.4),
+    "cloud_blue_a": ("cloud_c", 0.05, 0.2, 0.0, 640, "#A9CBFF", NOON, 2.4),
+    "cloud_blue_b": ("cloud_b", 0.05, -0.35, 0.0, 560, "#A9CBFF", NOON, 2.4),
+    "cloud_gold": ("cloud_a", 0.05, 0.3, 0.0, 640, "#FFD98A", HONEY, 2.2),
+    "cloud_dusk_a": ("cloud_c", 0.05, -0.2, 0.0, 640, "#FF9C8E", SUNSET, 2.1),
+    "cloud_dusk_b": ("cloud_b", 0.05, 0.3, 0.0, 560, "#FF9C8E", SUNSET, 2.1),
+    "cloud_night_a": ("cloud_a", 0.05, -0.25, 0.0, 640, "#3A2A8C", "#A99BFF", 0.8),
+    "cloud_night_b": ("cloud_c", 0.05, 0.25, 0.0, 640, "#3A2A8C", "#A99BFF", 0.8),
+    "cup": ("cup", 0.42, -0.55, 0.04, 640, ROSE_SKY, WARM, 3.0),
+    "alarm": ("alarm", 0.12, 0.42, 0.1, 640, ROSE_SKY, WARM, 2.6),
+    "plate": ("plate", 0.86, 0.0, 0.06, 640, BLUE_SKY, NOON, 2.1),
+    "apple": ("apple", 0.25, 0.3, -0.16, 480, BLUE_SKY, NOON, 2.8),
+    "clapper": ("clapper", 0.1, -0.42, -0.07, 640, GOLD_SKY, HONEY, 3.4),
+    "play": ("play", 0.12, 0.45, -0.12, 560, "#FFE9C0", WARM, 2.6),
+    "plane": ("plane", 0.95, -0.85, 0.3, 640, DUSK_SKY, SUNSET, 3.2),
+    "bubble": ("bubble", 0.12, -0.4, 0.1, 560, "#FFC9BC", WARM, 2.4),
+    "telescope": ("telescope", 0.12, 0.2, 0.0, 640, NIGHT_SKY, MOONLIGHT, 2.6),
+    "zzz": ("zzz", 0.08, 0.35, 0.0, 480, NIGHT_SKY, MOONLIGHT, 2.4),
+    "planet": ("planet", 0.05, -0.1, 0.12, 560, NIGHT_SKY, MOONLIGHT, 2.6),
+    "key": ("key", 0.15, 0.35, 0.7, 560, ROSE_SKY, WARM, 2.8),
+    "heart_a": ("heart", 0.05, 0.38, 0.14, 420, ROSE_SKY, WARM, 3.0),
+    "heart_b": ("heart", 0.1, -0.5, -0.2, 420, ROSE_SKY, WARM, 3.0),
+    "star_a": ("star", 0.1, 0.42, 0.16, 420, GOLD_SKY, HONEY, 2.6),
     "star_b": ("star", 0.05, -0.45, -0.22, 420, "#8F82E0", "#E6E0FF", 2.6),
 }
 
 
 def stills():
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = 96
+    scene.cycles.samples = 64
     scene.cycles.use_denoising = True
     scene.render.film_transparent = True
     scene.render.image_settings.file_format, scene.render.image_settings.color_mode = "PNG", "RGBA"
@@ -560,7 +731,7 @@ def stills():
 
     key = light("SUN", (-3, -4, 5), 3.0)
     light("AREA", (-2.2, -3.2, 2.6), 60, 1.6)  # мягкий блик, как от окна
-    rim = light("AREA", (3.2, 2.4, 1.2), 160, 2.5)  # тёплый контур сзади отделяет предмет от фона
+    rim = light("AREA", (3.2, 2.0, -0.6), 130, 2.8)  # тёплый контур сзади отделяет предмет от фона
     for m in MODELS:
         for o in m.children_recursive:
             o.hide_render = True
@@ -581,5 +752,4 @@ def stills():
             o.hide_render = True
 
 
-if STILLS:
-    stills()
+stills()

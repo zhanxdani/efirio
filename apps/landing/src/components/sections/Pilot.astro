@@ -5,10 +5,13 @@ import Time from '../Time.astro';
 interface Props { t: Dict }
 const { t } = Astro.props;
 ---
-<section id="pilot" data-h="31" data-top="#FFA9C6" data-bot="#FFE49C" data-rays>
+<section id="pilot" data-h="31" data-top="#FFA9C6" data-bot="#FFE49C">
+  <Obj name="sun_dawn" d={[360, '8%', 'calc(100% - 90px)']} m={[96, '14%', '100px']} glow="255,196,84" rays />
+  <Obj name="cloud_rose_b" d={[190, '8%', '20%']} />
+  <Obj name="cloud_rose_a" d={[240, '95%', '88%']} />
+  <Obj name="star_a" d={[110, '89%', '23%']} />
+  <Obj name="heart_b" d={[70, '52%', '84%']} />
   <div class="reacts" aria-hidden="true"></div>
-  <Obj name="star_a" style="--ds:96px;--dx:89%;--dy:23%;" />
-  <Obj name="heart_b" style="--ds:60px;--dx:56%;--dy:82%;" />
   <div class="wrap two">
     <div class="txt">
       <Time t="07:00" o3="heart_a"><svg viewBox="0 0 28 28" class="spin"><circle cx="14" cy="14" r="5"/><path d="M14 3.5v3M14 21.5v3M3.5 14h3M21.5 14h3M6.6 6.6l2.1 2.1M19.3 19.3l2.1 2.1M6.6 21.4l2.1-2.1M19.3 8.7l2.1-2.1"/></svg></Time>
@@ -16,6 +19,7 @@ const { t } = Astro.props;
       <p class="lead">{t.pilot.lead}</p>
     </div>
     <div class="side lift">
+      <Obj name="key" d={[170, 'calc(100% + 6px)', 'calc(100% - 82px)']} m={[108, 'calc(100% - 28px)', 'calc(100% - 80px)']} />
       <ol class="steps">
         {t.pilot.steps.map(([b, s], i) => <li class="seq" style={`--d:${(0.3 + i * 0.2).toFixed(1)}s`}><div><b>{b}</b><span>{s}</span></div></li>)}
       </ol>

@@ -36,34 +36,38 @@ a{color:inherit;text-decoration:none}
 .spk::after{transform:rotate(90deg)}
 .spk i{position:absolute;inset:38%;border-radius:50%;background:#fff;box-shadow:0 0 8px 2px rgba(220,210,255,.9)}
 .shoot{position:absolute;width:110px;height:2px;border-radius:1px;background:linear-gradient(90deg,#fff,rgba(255,255,255,0));transform-origin:0 50%;opacity:0;animation:shoot 8s ease-in infinite}
-/* Лучи: реже, с мягкими краями и долгим затуханием к краям */
-.rays{position:fixed;left:0;top:0;z-index:-4;width:0;height:0;opacity:0;pointer-events:none}
-.rays i{position:absolute;left:-80vmax;top:-80vmax;width:160vmax;height:160vmax;border-radius:50%;background:repeating-conic-gradient(rgba(255,255,255,0) 0deg,rgba(255,255,255,.3) 4deg,rgba(255,255,255,0) 8.5deg,rgba(255,255,255,0) 22deg);-webkit-mask:radial-gradient(circle,#000 0,rgba(0,0,0,.6) 16%,rgba(0,0,0,.22) 34%,transparent 54%);mask:radial-gradient(circle,#000 0,rgba(0,0,0,.6) 16%,rgba(0,0,0,.22) 34%,transparent 54%);animation:spin 140s linear infinite}
-.rays.off i,.aurora.off,.stars.off *{animation-play-state:paused}
-.sun,.moon{position:fixed;left:0;top:0;z-index:-3;border-radius:50%;pointer-events:none;will-change:transform}
-.sun{--sz:116px;width:var(--sz);height:var(--sz);margin:calc(var(--sz)/-2) 0 0 calc(var(--sz)/-2);background:radial-gradient(circle at 42% 38%,#FFFBE6 0 22%,var(--sun-c,#FFD45C) 68%);box-shadow:0 0 0 16px rgba(255,220,120,.22),0 0 0 40px rgba(255,220,120,.12),0 0 110px 30px rgba(255,180,80,.4)}
-.moon{width:70px;height:70px;margin:-35px 0 0 -35px;opacity:.9;background:radial-gradient(circle at 34% 40%,#E2DAFA 0 9%,transparent 10%),radial-gradient(circle at 64% 62%,#E2DAFA 0 12%,transparent 13%),radial-gradient(circle at 60% 27%,#E2DAFA 0 6%,transparent 7%),#F7F4FF;box-shadow:0 0 0 14px rgba(220,210,255,.08),0 0 70px 14px rgba(190,170,255,.35)}
-.clouds{position:fixed;top:0;left:0;right:0;height:100vh;height:100lvh;z-index:-2;pointer-events:none}
-.cloud{position:absolute;left:0;width:var(--w);height:calc(var(--w)*.32);border-radius:999px;background:#fff;animation:drift var(--d) linear infinite;animation-delay:var(--dl)}
-.cloud::before,.cloud::after{content:"";position:absolute;background:#fff;border-radius:50%}
-.cloud::before{width:46%;height:150%;left:16%;bottom:24%}
-.cloud::after{width:34%;height:115%;right:15%;bottom:28%}
+.aurora.off,.stars.off *{animation-play-state:paused}
 .grain{position:fixed;top:0;left:0;right:0;height:100vh;height:100lvh;z-index:-1;pointer-events:none;opacity:.07;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
-.clouds.off *{animation-play-state:paused}
-/* 3D-небо: один холст за контентом (солнце, луна, облака, звёзды). Пока оно не готово (или его нет), работает обычное небо выше */
-.gl{position:fixed;top:0;left:0;width:100%;height:100vh;height:100lvh;z-index:-3;pointer-events:none;opacity:0;transition:opacity .9s ease}
-.gl3d .gl{opacity:1}
-.gl3d .sun,.gl3d .moon,.gl3d .clouds,.gl3d .stars{display:none}
-/* 3D-предметы: готовые картинки внутри страницы. Стоят на месте и прокручиваются вместе с текстом, скрипт их не двигает */
-.o3{position:absolute;pointer-events:none;max-width:none;width:var(--s,0px);height:var(--s,0px);left:var(--x,50%);top:var(--y,50%);margin:calc(var(--s,0px)/-2) 0 0 calc(var(--s,0px)/-2)}
-section>.o3{z-index:-1;--s:calc(var(--ds,0px)*1.15);--x:var(--dx,50%);--y:var(--dy,50%)}
+/* ---------- 3D-предметы ---------- */
+/* Готовые картинки из Blender внутри страницы: стоят на месте и прокручиваются вместе с текстом, скрипт их не двигает.
+   Тень тем, что лежат на карточках, нарисована в самой картинке: drop-shadow здесь тормозил бы прокрутку на телефоне */
+.o3{position:absolute;pointer-events:none;max-width:none;width:var(--s);height:var(--s);left:var(--x);top:var(--y);margin:calc(var(--s)/-2) 0 0 calc(var(--s)/-2);--s:var(--ds);--x:var(--dx);--y:var(--dy)}
+section>.o3{z-index:-1}
+.side>.o3{z-index:4}
+/* солнце и луна: мягкое свечение вокруг, у утреннего солнца — ещё лучи */
+.lum img{position:absolute;inset:0;width:100%;height:100%}
+.lum::before{content:"";position:absolute;inset:-55%;border-radius:50%;background:radial-gradient(circle,rgba(var(--g),.62) 0,rgba(var(--g),.3) 34%,rgba(var(--g),.09) 54%,rgba(var(--g),0) 70%)}
+.lum-rays{position:absolute;left:50%;top:50%;width:150vmax;height:150vmax;margin:-75vmax 0 0 -75vmax;background:url(/models/rays.webp) center/100% 100%}
 .pic .o3{--s:2.35em;--x:calc(50% - .55em);--y:calc(50% - 1.38em)}
+#pilot .pic .o3{--s:1.9em}
+@media (min-width:900px){
+  .o3.no-d{display:none}
+  /* на ноутбуке солнце внизу экрана: лучи идут только вверх, иначе на последнем экране они удлинили бы страницу под подвалом */
+  .lum-rays{height:84vmax;background-position:top center;background-size:150vmax 150vmax;-webkit-mask:linear-gradient(#000 72vmax,transparent 84vmax);mask:linear-gradient(#000 72vmax,transparent 84vmax)}
+}
+@media (min-width:900px) and (max-width:1239px){section>.o3,.side>.o3{--s:calc(var(--ds)*.74)}}
+/* окно низкое или узкое: утреннее солнце только встаёт из-за нижнего края, чтобы не заходить под текст */
+@media (min-width:900px) and (max-width:1399px),(min-width:900px) and (max-height:839px){section>.lum.rise{--s:calc(var(--ds)*.74);--x:9%;--y:calc(100% + 26px)}}
 @media (max-width:899px){
-  section>.o3{--s:calc(var(--ms,0px)*1.15);--x:var(--mx,50%);--y:var(--my,50%)}
+  .o3{--s:var(--ms);--x:var(--mx);--y:var(--my)}
+  .o3.no-m{display:none}
+  .pic .o3{font-size:min(1em,66px)}
   /* на телефоне предмет встаёт на место значка у времени */
   .pic.has3{background:none;box-shadow:none}
   .pic.has3 svg{display:none}
-  .pic .o3{--s:1.95em;--x:calc(50% + 6px);--y:50%}
+  .pic .o3{--s:1.9em;--x:calc(50% + 8px);--y:50%}
+  #send .pic .o3{--x:calc(50% + 24px)}
+  #pilot .pic .o3{--s:1.6em}
 }
 
 /* ---------- шапка ---------- */
@@ -503,7 +507,6 @@ footer p{font-size:13px;line-height:1.5;margin-top:10px}
 @keyframes cpulse{0%,100%{transform:scale(.8)}50%{transform:scale(1.25)}}
 @keyframes rdin{from{opacity:0;transform:translateY(8px)}}
 @keyframes shine{0%{transform:translateX(-120%)}55%,100%{transform:translateX(260%)}}
-@keyframes drift{from{transform:translateX(-320px)}to{transform:translateX(calc(100vw + 40px))}}
 @keyframes twinkle{from{opacity:1}to{opacity:.12}}
 @keyframes shoot{0%,88%{opacity:0;transform:translate(0,0) rotate(-22deg)}90%{opacity:1}100%{opacity:0;transform:translate(-280px,113px) rotate(-22deg)}}
 @keyframes colon{50%{opacity:.25}}

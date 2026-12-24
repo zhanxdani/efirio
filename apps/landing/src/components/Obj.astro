@@ -1,8 +1,16 @@
 ---
 /** 3D-предмет: готовая картинка из Blender (`models/build.py` → `public/models/*.webp`).
- *  Обычный `<img>` внутри страницы: прокручивается вместе с текстом, без скриптов — поэтому на телефоне не дёргается. */
-interface Props { name: string; style?: string }
-const { name, style } = Astro.props;
-const px = /^(heart|star)/.test(name) ? 420 : 640;
+ *  Обычный `<img>` внутри страницы: прокручивается вместе с текстом, без скриптов — поэтому на телефоне не дёргается.
+ *  `d` — ноутбук, `m` — телефон: [ширина px, центр по горизонтали, центр по вертикали]; чего нет, там предмет не показан.
+ *  Прямо в секции предмет стоит позади текста и карточек, внутри `.side` — поверх карточки.
+ *  `glow` — светило (солнце, луна): мягкое свечение; `rays` — ещё и лучи на полнеба. */
+type Spot = [size: number, x: string, y: string];
+interface Props { name: string; d?: Spot; m?: Spot; glow?: string; rays?: boolean }
+const { name, d, m, glow, rays } = Astro.props;
+const vars = [...(d ? [`--ds:${d[0]}px`, `--dx:${d[1]}`, `--dy:${d[2]}`] : []), ...(m ? [`--ms:${m[0]}px`, `--mx:${m[1]}`, `--my:${m[2]}`] : []), ...(glow ? [`--g:${glow}`] : [])].join(';');
+const cls = ['o3', (d || m) && !d && 'no-d', (d || m) && !m && 'no-m'];
+const src = `/models/${name}.webp`;
 ---
-<img class="o3" src={`/models/${name}.webp`} width={px} height={px} alt="" aria-hidden="true" loading="lazy" decoding="async" style={style} />
+{glow
+  ? <span class:list={[...cls, 'lum', rays && 'rise']} style={vars} aria-hidden="true">{rays && <i class="lum-rays"></i>}<img src={src} width="640" height="640" alt="" decoding="async" /></span>
+  : <img class:list={cls} src={src} width="640" height="640" alt="" aria-hidden="true" loading="lazy" decoding="async" style={vars || undefined} />}

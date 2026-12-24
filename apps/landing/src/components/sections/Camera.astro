@@ -1,5 +1,6 @@
 ---
 import type { Dict } from '../../i18n/types';
+import Obj from '../Obj.astro';
 import Time from '../Time.astro';
 interface Props { t: Dict }
 const { t } = Astro.props;
@@ -7,6 +8,9 @@ const f = t.dyn.FOOD[0];
 const g = (v: number): string => (v < 1 ? v.toFixed(1).replace('.', ',') : String(Math.round(v)));
 ---
 <section id="cam" data-h="11.5" data-top="#6DB2FF" data-bot="#DDF0FF">
+  <Obj name="sun_noon" d={[310, '92%', '21%']} m={[170, '17%', 'calc(100% - 4px)']} glow="255,226,120" />
+  <Obj name="cloud_blue_b" d={[220, '97%', '32%']} m={[140, '38%', 'calc(100% + 18px)']} />
+  <Obj name="cloud_blue_a" d={[270, '7%', '80%']} />
   <div class="wrap two">
     <div class="txt">
       <Time t="11:30" o3="plate"><svg viewBox="0 0 28 28"><rect x="3.5" y="8.5" width="21" height="15" rx="4"/><path d="M10 8.5l1.8-3h4.4l1.8 3"/><circle cx="14" cy="16" r="4"/></svg></Time>
@@ -14,6 +18,7 @@ const g = (v: number): string => (v < 1 ? v.toFixed(1).replace('.', ',') : Strin
       <p class="lead">{t.cam.lead}</p>
     </div>
     <div class="side lift">
+      <Obj name="apple" d={[150, '-34px', 'calc(100% - 34px)']} m={[92, 'calc(100% - 26px)', 'calc(100% + 20px)']} />
       <div class="chat">
         <div class="chips seq" id="foods" style="--d:.05s">
           <span class="lab">{t.cam.showLabel}</span>

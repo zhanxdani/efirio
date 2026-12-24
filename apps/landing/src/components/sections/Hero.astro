@@ -7,13 +7,16 @@ let ci = 0;
 const lines = t.hero.h1.map((line) => line.split(' ').map((w) => [...w].map((c) => ({ c, i: ci++ }))));
 const firstPhrase = t.dyn.PH[0].split(' ');
 ---
-<section id="hero" data-h="6.8334" data-top="#FFB0C8" data-bot="#FFDCA3" data-rays>
+<section id="hero" data-h="6.8334" data-top="#FFB0C8" data-bot="#FFDCA3">
+  <Obj name="sun_dawn" d={[370, '5%', 'calc(100% - 58px)']} m={[156, 'calc(100% - 8px)', '104px']} glow="255,196,84" rays />
+  <Obj name="cloud_rose_b" d={[190, '9%', '15%']} />
+  <Obj name="cloud_rose_a" d={[150, '93%', '56%']} />
+  <Obj name="heart_a" d={[172, '59%', '20%']} />
+  <Obj name="heart_b" d={[106, '91.5%', '31%']} />
+  <Obj name="heart_b" d={[72, '50%', '63%']} />
+  <Obj name="star_a" d={[96, '71%', '88%']} />
+  <Obj name="heart_a" d={[86, '36%', '88%']} />
   <div class="reacts" aria-hidden="true"></div>
-  <Obj name="heart_a" style="--ds:150px;--dx:59%;--dy:20%;--ms:86px;--mx:85%;--my:228px" />
-  <Obj name="heart_b" style="--ds:92px;--dx:91.5%;--dy:31%;--ms:42px;--mx:68%;--my:150px" />
-  <Obj name="heart_b" style="--ds:62px;--dx:50%;--dy:63%;" />
-  <Obj name="star_a" style="--ds:84px;--dx:71%;--dy:85%;" />
-  <Obj name="heart_a" style="--ds:74px;--dx:36%;--dy:88%;" />
   <div class="wrap two">
     <div>
       <p class="tag seq" style="--d:.1s"><span class="t-orb" aria-hidden="true"><i></i><i></i><i></i></span><span>{t.hero.tag}</span></p>
@@ -31,6 +34,8 @@ const firstPhrase = t.dyn.PH[0].split(' ');
       <div class="cue seq" style="--d:1.3s"><i></i><span>{t.hero.cue}</span></div>
     </div>
     <div class="side lift">
+      <Obj name="cloud_rose_a" d={[290, 'calc(100% + 62px)', 'calc(100% + 10px)']} m={[160, 'calc(100% - 34px)', '-30px']} />
+      <Obj name="cloud_rose_b" d={[210, '-45px', '-17px']} />
       <div class="voice seq" id="voice" style="--d:.9s;--du:.8s">
         <div class="v-top"><span class="live"></span><span>{t.hero.vTop}</span><span class="hint">{t.hero.vHint}</span></div>
         <button class="orb" id="orb" aria-label="Эфи"><span class="orb-c"></span><span class="eq"><i></i><i></i><i></i><i></i><i></i></span></button>

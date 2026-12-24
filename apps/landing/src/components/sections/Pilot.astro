@@ -1,14 +1,15 @@
 ---
 import type { Dict } from '../../i18n/types';
+import Efi from '../Efi.astro';
 import Obj from '../Obj.astro';
 import Time from '../Time.astro';
-interface Props { t: Dict }
-const { t } = Astro.props;
+interface Props { t: Dict; v: Record<string, string> }
+const { t, v } = Astro.props;
 ---
 <section id="pilot" data-h="31" data-top="#FFA9C6" data-bot="#FFE49C">
-  <Obj name="sun_dawn" d={[360, '8%', 'calc(100% - 90px)']} m={[96, '14%', '100px']} glow="255,196,84" rays />
+  <Obj name="sun_dawn" d={[360, '8%', 'calc(100% - 90px)']} m={[88, '12%', '96px']} glow="255,196,84" rays />
   <Obj name="cloud_rose_b" d={[190, '8%', '20%']} />
-  <Obj name="cloud_rose_a" d={[240, '95%', '88%']} />
+  <Obj name="cloud_rose_a" d={[230, '97%', 'calc(100% - 4px)']} />
   <Obj name="star_a" d={[110, '89%', '23%']} />
   <Obj name="heart_b" d={[70, '52%', '84%']} />
   <div class="reacts" aria-hidden="true"></div>
@@ -19,10 +20,10 @@ const { t } = Astro.props;
       <p class="lead">{t.pilot.lead}</p>
     </div>
     <div class="side lift">
-      <Obj name="key" d={[170, 'calc(100% + 6px)', 'calc(100% - 82px)']} m={[108, 'calc(100% - 28px)', 'calc(100% - 80px)']} />
       <ol class="steps">
         {t.pilot.steps.map(([b, s], i) => <li class="seq" style={`--d:${(0.3 + i * 0.2).toFixed(1)}s`}><div><b>{b}</b><span>{s}</span></div></li>)}
       </ol>
+      <Efi t={t} pose="efi_key" say="pilot" voiced={!!v.pilot} open />
       <a class="btn b3d seq" style="--d:.95s" href="https://t.me/lefiriabot?start=demo" target="_blank" rel="noopener">{t.pilot.btn}</a>
       <p class="small">{t.pilot.small}</p>
     </div>

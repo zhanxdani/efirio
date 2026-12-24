@@ -5,6 +5,7 @@ import '@fontsource/golos-text/600.css';
 import '@fontsource/unbounded/700.css';
 import '@fontsource/unbounded/800.css';
 import '../styles/legal.css';
+import Icons from './Icons.astro';
 interface Props { frontmatter: { title: string; description: string; updated: string } }
 const { frontmatter: fm } = Astro.props;
 ---
@@ -16,6 +17,7 @@ const { frontmatter: fm } = Astro.props;
   <meta name="theme-color" content="#FFE3EE" />
   <title>{fm.title} — Lefiria</title>
   <meta name="description" content={fm.description} />
+  <Icons title={`${fm.title} — Lefiria`} description={fm.description} path={Astro.url.pathname} />
 </head>
 <body>
   <header class="lg-top">

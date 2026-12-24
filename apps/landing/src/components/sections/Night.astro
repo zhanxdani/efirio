@@ -1,9 +1,10 @@
 ---
 import type { Dict } from '../../i18n/types';
+import Efi from '../Efi.astro';
 import Obj from '../Obj.astro';
 import Time from '../Time.astro';
-interface Props { t: Dict }
-const { t } = Astro.props;
+interface Props { t: Dict; v: Record<string, string> }
+const { t, v } = Astro.props;
 const HS = [30,44,22,58,36,90,40,28,52,34,66,24,48,96,38,30,56,42,26,62,34,84,46,30,40,54,28,36];
 let hit = 0;
 const bars = HS.map((h, i) => ({ h, i, k: h > 80 ? hit++ : -1, delay: (0.3 + (i / HS.length) * 1.6).toFixed(2) }));
@@ -11,13 +12,13 @@ const bars = HS.map((h, i) => ({ h, i, k: h > 80 ? hit++ : -1, delay: (0.3 + (i 
 <section id="night" data-h="27" data-top="#0A0726" data-bot="#2A1660" data-night data-aurora="0.35">
   <Obj name="moon" d={[290, '91%', '22%']} m={[220, '20%', 'calc(100% + 6px)']} glow="180,160,255" />
   <Obj name="cloud_night_a" d={[270, '97%', '34%']} m={[150, '42%', 'calc(100% + 34px)']} />
-  <Obj name="cloud_night_b" d={[290, '6%', '84%']} />
+  <Obj name="cloud_night_b" d={[250, '8%', 'calc(100% - 10px)']} />
   <Obj name="star_b" d={[90, '9%', '26%']} />
   <Obj name="star_a" d={[62, '95%', '86%']} />
   <Obj name="zzz" d={[150, '46%', '75%']} m={[88, 'calc(100% - 60px)', 'calc(100% - 38px)']} />
   <div class="wrap two">
     <div class="txt">
-      <Time t="03:00" o3="telescope"><svg viewBox="0 0 28 28"><path d="M19.5 17.5A8 8 0 1 1 10 7a6.5 6.5 0 0 0 9.5 10.5z"/><text class="z" x="18" y="10">z</text><text class="z z2" x="22" y="6">z</text></svg></Time>
+      <Time t="03:00"><Efi slot="efi" t={t} pose="efi_night" say="night" voiced={!!v.night} /></Time>
       <h2>{t.night.h2}</h2>
       <p class="lead">{t.night.lead}</p>
     </div>

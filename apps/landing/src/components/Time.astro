@@ -1,9 +1,11 @@
 ---
 /** Большое время-барабан: цифры прокручиваются, когда экран появляется. Иконка приходит слотом.
- *  `o3` — 3D-предмет этого экрана (чашка, хлопушка…): на ноутбуке стоит над цифрами, на телефоне — вместо значка. */
+ *  Слот `efi` — Эфи этого экрана: на ноутбуке стоит на цифрах, на телефоне — справа от них, вместо значка.
+ *  `o3` — то же место для простого 3D-предмета. */
 import Obj from './Obj.astro';
 interface Props { t: string; o3?: string }
 const { t, o3 } = Astro.props;
+const efi = Astro.slots.has('efi');
 let d = 0;
 const parts = [...t].map((ch) => {
   if (ch === ':') return { colon: true as const };
@@ -12,11 +14,11 @@ const parts = [...t].map((ch) => {
   return { colon: false as const, n, col, delay: (d++) * 110 };
 });
 ---
-<div class="time">
+<div class:list={['time', efi && 'with']}>
   <span class="reel" role="img" aria-label={t}>
     {parts.map((p) => p.colon
       ? <span class="colon">:</span>
       : <span class="dg" data-n={p.n}><span style={`transition-delay:${p.delay}ms`}>{p.col.map((v) => <b>{v}</b>)}</span></span>)}
   </span>
-  <span class:list={['pic', o3 && 'has3']} aria-hidden="true"><slot />{o3 && <Obj name={o3} />}</span>
+  {efi ? <slot name="efi" /> : <span class:list={['pic', o3 && 'has3']} aria-hidden="true"><slot />{o3 && <Obj name={o3} />}</span>}
 </div>

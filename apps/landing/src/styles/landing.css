@@ -66,7 +66,6 @@ section>.o3{z-index:-1}
   .pic.has3{background:none;box-shadow:none}
   .pic.has3 svg{display:none}
   .pic .o3{--s:1.9em;--x:calc(50% + 8px);--y:50%}
-  #send .pic .o3{--x:calc(50% + 24px)}
   #pilot .pic .o3{--s:1.6em}
 }
 
@@ -144,6 +143,11 @@ h2{font:700 clamp(26px,7vw,44px)/1.1 var(--disp);letter-spacing:-.015em;margin-t
 .cue{display:flex;align-items:center;gap:12px;margin-top:26px;font-size:15px;color:var(--ink-2)}
 .cue i{width:2px;height:44px;background:var(--ink);position:relative;overflow:hidden;opacity:.5}
 .cue i::after{content:"";position:absolute;left:0;right:0;height:14px;background:var(--fx);animation:drop 1.6s ease-in infinite}
+/* время гостя: «у тебя 21:14 — начать с моего часа» */
+.now-b{display:inline-flex;align-items:center;gap:10px;min-height:48px;margin-top:22px;padding:6px 18px 6px 8px;border-radius:24px;background:#fff;color:#1C1530;font-weight:600;font-size:15px;text-align:left}
+.now-b span:first-child{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border-radius:17px;background:#1C1530;color:#fff;font-size:13px;white-space:nowrap}
+.now-b b{font:700 13px var(--num);font-variant-numeric:tabular-nums}
+html:not(.js) .now-b{display:none}
 .lift{position:relative;z-index:3}
 
 /* появление карточек по сценарию (текст колонок ведёт GSAP от прокрутки) */
@@ -152,6 +156,7 @@ h2{font:700 clamp(26px,7vw,44px)/1.1 var(--disp);letter-spacing:-.015em;margin-t
 
 /* время-барабан */
 .time{display:flex;align-items:center;gap:14px;font:800 clamp(56px,17vw,128px)/1 var(--num);letter-spacing:-.03em}
+@media (min-width:900px) and (max-width:1239px){.time{font-size:min(11vw,128px)}}
 .reel{display:inline-flex;align-items:flex-start}
 .dg{display:inline-block;height:1em;overflow:hidden}
 .dg>span{display:block;transition:transform 1.3s var(--out)}
@@ -170,6 +175,56 @@ h2{font:700 clamp(26px,7vw,44px)/1.1 var(--disp);letter-spacing:-.015em;margin-t
 .pic .tw{animation:twk 2.2s ease-in-out infinite}
 .pic .spin{animation:spin 14s linear infinite}
 
+/* ---------- Эфи-зефирка ---------- */
+/* Готовая картинка внутри страницы: при прокрутке её никто не двигает, шевелится она только пока говорит */
+.efi{position:relative;display:flex;align-items:flex-end;font:600 16px/1.35 var(--text);letter-spacing:0;text-shadow:none}
+.efi-b{position:relative;flex:none;display:block;border-radius:40px}
+.efi-b img{display:block;height:var(--h);width:calc(var(--h)*var(--r));max-width:none;transform-origin:50% 100%}
+.efi.talk .efi-b img{animation:chat .34s ease-in-out infinite alternate}
+/* кружок «можно послушать» */
+.efi-i{position:absolute;left:4%;bottom:12%;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#1C1530;box-shadow:0 3px 0 color-mix(in srgb,var(--fx) 60%,#1C1530),0 8px 16px -8px rgba(28,21,48,.6)}
+.efi-i svg,.efi-m svg,.v-mute svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.efi.talk .efi-i{background:var(--fx);color:var(--on-fx)}
+.in .efi:not(.talk) .efi-i::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid #fff;opacity:0;animation:hintRing 2.4s ease-out 1.6s 3}
+.efi-say{position:relative;padding:13px 16px;border-radius:20px;background:#fff;color:#1C1530;box-shadow:0 18px 36px -18px rgba(28,21,48,.55);visibility:hidden;opacity:0;transform:translateY(8px) scale(.96);transition:opacity .2s,transform .25s var(--spring),visibility 0s .25s}
+.efi.on .efi-say,.efi.stay .efi-say{visibility:visible;opacity:1;transform:none;transition-delay:0s}
+.efi-say::after{content:"";position:absolute;width:16px;height:16px;border-radius:4px;background:#fff;rotate:45deg}
+.efi-say span{border-radius:6px;padding:0 2px;margin:0 -2px}
+.efi.talk .efi-say p span{color:#8A8299}
+.efi.talk .efi-say p span.said{color:#1C1530}
+.efi.talk .efi-say p span.now{background:var(--fx);color:var(--on-fx)}
+.efi-m{display:inline-flex;align-items:center;gap:6px;min-height:32px;margin:6px 0 -5px;color:#6A6280;font-weight:600;font-size:13px}
+.nos{display:none}.off .nos{display:inline}.off .snd{display:none}
+@media (min-width:900px){
+  /* стоит на цифрах времени, облачко слева от неё */
+  .time.with{flex-wrap:wrap}
+  .time.with .efi{--w:300px;--h:min(clamp(168px,27vh,236px),calc(var(--w)/var(--r)));order:-1;flex:0 0 100%;flex-direction:row-reverse;justify-content:flex-end;gap:18px;margin-bottom:calc(-14px - .06em)}
+  .time.with .efi-say{flex:0 1 236px;margin-bottom:calc(var(--h)*.34)}
+  .time.with .efi-say::after{right:-6px;bottom:24px}
+  /* дорога — экран на всю ширину: там Эфи справа от цифр */
+  #roadsec .time.with{flex-wrap:nowrap;align-items:flex-end}
+  #roadsec .time.with .efi{order:1;flex:none;flex-direction:row;margin-bottom:0}
+  #roadsec .time.with .efi-say{flex:none;width:236px;margin-bottom:calc(var(--h)*.42)}
+  #roadsec .time.with .efi-say::after{right:auto;left:-6px}
+}
+@media (max-width:899px){
+  /* стоит справа от цифр, облачко под ней поверх заголовка и само закрывается */
+  .time.with{align-items:flex-end;gap:8px;font-size:clamp(46px,14.4vw,110px)}
+  .time.with .efi{--h:min(clamp(92px,30vw,190px),calc(36.5vw/var(--r)));margin:0 -12px 0 auto;z-index:5}
+  .time.with .efi-say{position:absolute;right:4px;top:calc(100% + 12px);width:min(300px,100vw - 48px)}
+  .time.with .efi-say::after{right:46px;top:-6px}
+  .time.with .efi-i{width:30px;height:30px;left:-4px;bottom:2px}
+}
+@media (min-width:900px) and (max-width:1239px){.time.with .efi{--w:236px}}
+/* последний экран: Эфи стоит на кнопке и зовёт её нажать */
+.efi.stay{--h:128px;flex-direction:row-reverse;justify-content:space-between;gap:16px;max-width:420px;margin-top:16px}
+.efi.stay .efi-say{flex:1;margin-bottom:34px}
+.efi.stay .efi-say::after{right:-6px;bottom:24px}
+.efi.stay .efi-i{left:-2px;bottom:12px}
+@media (max-width:1239px){.efi.stay{--h:108px;gap:12px}}
+@media (max-width:899px){.efi.stay{--h:106px;gap:12px;font-size:15px}.efi.stay .efi-say{padding:11px 14px;margin-bottom:22px}}
+#pilot .btn{z-index:1;width:100%;max-width:420px;justify-content:center;margin-top:-7px}
+
 /* выбор: ниша, блюдо, место */
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .chips .lab{font-size:13px;font-weight:500;color:var(--ink-2);margin-right:2px}
@@ -186,23 +241,29 @@ h2{font:700 clamp(26px,7vw,44px)/1.1 var(--disp);letter-spacing:-.015em;margin-t
 .ava{flex:none;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,var(--fx2),var(--fx));color:#1C1530;display:grid;place-items:center;font:700 14px var(--num)}
 
 /* реакции вместо пузырей: лайки, просмотры, комментарии всплывают за текстом */
-.reacts{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.reacts{display:none;position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
 .rx{position:absolute;left:var(--x);bottom:-60px;display:inline-flex;align-items:center;gap:6px;padding:7px 11px 7px 8px;border-radius:18px;background:rgba(255,255,255,.88);color:#1C1530;font:700 13px var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 1px 0 rgba(255,255,255,.9) inset,0 10px 22px -10px rgba(28,21,48,.45);opacity:0;animation:rxUp var(--d) cubic-bezier(.3,.6,.4,1) var(--dl) infinite;will-change:transform,opacity}
 .rx svg{width:16px;height:16px;flex:none}
 .rx.h svg{fill:var(--fx)}.rx.p svg{fill:#7C52FF}.rx.c svg{fill:#3366FF}.rx.u svg{fill:#12B886}
+@media (min-width:1320px){.reacts{display:block}}
 
 /* 06:50 голос */
 .voice{background:var(--stage);color:#fff;border-radius:28px;padding:16px 18px 18px;max-width:420px;width:100%;box-shadow:0 34px 64px -30px rgba(124,82,255,.6);overflow:hidden}
 .v-top{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--s-ink-2)}
 .v-top .hint{margin-left:auto;color:var(--s-ink-3)}
+.v-mute{display:grid;place-items:center;width:40px;height:40px;margin:-10px -8px -10px 0;color:#fff}
+.v-mute.off{color:var(--s-ink-3)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .live{width:8px;height:8px;border-radius:50%;background:var(--fx);animation:blink 1.2s infinite}
 .orb{position:relative;display:grid;place-items:center;width:168px;height:168px;margin:16px auto 12px;border-radius:50%;transition:transform .2s var(--spring)}
 .orb:active{transform:scale(.94)}
 .orb::before{content:"";position:absolute;inset:-18px;border-radius:50%;background:radial-gradient(circle,rgba(var(--fx-rgb),.45),rgba(124,82,255,.18) 50%,transparent 70%);animation:breathe 2.6s ease-in-out infinite}
 .voice.talk .orb::before{animation-duration:1s}
 .orb-c{position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--fx2),var(--fx),#7C52FF,#3366FF,var(--fx2));-webkit-mask:radial-gradient(circle,transparent 57%,#000 59%);mask:radial-gradient(circle,transparent 57%,#000 59%);animation:spin 5s linear infinite}
-.eq{position:relative;display:flex;gap:6px;align-items:center;height:56px}
-.eq i{width:8px;height:100%;border-radius:4px;background:#fff;transform:scaleY(.22);transition:transform .3s}
+.orb-e{position:relative;width:164px;height:auto;margin-top:6px;transform-origin:50% 90%}
+.voice.talk .orb-e{animation:chat .34s ease-in-out infinite alternate}
+.eq{position:absolute;left:50%;bottom:-6px;translate:-50% 0;display:flex;gap:3px;align-items:center;height:26px;padding:6px 11px;border-radius:13px;background:#1C1826;box-shadow:0 0 0 2px var(--stage)}
+.eq i{width:3px;height:100%;border-radius:2px;background:#fff;transform:scaleY(.22);transition:transform .3s}
 .voice.talk .eq i{animation:eq .9s ease-in-out infinite}
 .voice.talk .eq i:nth-child(2){animation-duration:.7s;animation-delay:-.2s}
 .voice.talk .eq i:nth-child(3){animation-duration:1.1s;animation-delay:-.5s}
@@ -472,7 +533,18 @@ footer p{font-size:13px;line-height:1.5;margin-top:10px}
 .legal a{color:var(--ink);text-decoration:underline;text-decoration-color:rgba(28,21,48,.3);text-underline-offset:3px;padding:4px 0}
 .legal a:hover{text-decoration-color:currentColor}
 
+/* 05:30 вопросы */
+.faq{display:grid;gap:10px;width:100%;max-width:440px}
+.faq details{background:#fff;color:#1C1530;border-radius:20px;box-shadow:0 16px 30px -22px rgba(10,6,40,.8)}
+.faq summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:13px 16px 13px 18px;font-weight:600;font-size:16px;line-height:1.3;cursor:pointer;list-style:none;border-radius:20px;-webkit-tap-highlight-color:transparent}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary svg{flex:none;width:22px;height:22px;fill:none;stroke:var(--fx);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.faq details[open] summary svg{transform:rotate(180deg)}
+.faq details p{padding:0 18px 17px;font-size:15px;line-height:1.5;color:#4E4566}
+.faq details[open] p{animation:fadeIn .3s}
+
 /* ---------- анимации ---------- */
+@keyframes chat{from{transform:none}to{transform:scale(1.022,.968)}}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes blink{50%{opacity:.2}}
 @keyframes rise{to{opacity:1;transform:none}}
@@ -530,7 +602,12 @@ footer p{font-size:13px;line-height:1.5;margin-top:10px}
 
 @media (max-width:899px){
   #hero{padding-top:110px}
-  #hero .wrap{gap:26px}
+  /* Эфи видна сразу, на первом же экране телефона: «начать с моего часа» и «листай» идут после неё */
+  #hero .wrap{display:flex;flex-direction:column;align-items:flex-start;gap:0}
+  #hero .wrap>div:first-child{display:contents}
+  #hero .side{order:1;width:100%;margin-top:24px}
+  #hero .now-b{order:2}
+  #hero .cue{order:3;margin-top:20px}
 }
 @media (min-width:900px){
   header{padding:10px 32px 24px}

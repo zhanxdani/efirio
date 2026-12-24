@@ -12,6 +12,9 @@ import '../styles/landing.css';
 import type { Dict } from '../i18n/types';
 import { LANGS } from '../i18n/types';
 import { AUTHOR, TEAM, SUPPORT } from '../author';
+import { voices } from '../voice';
+import lines from '../voice/lines.json';
+import Icons from './Icons.astro';
 import Sky from './Sky.astro';
 import Header from './Header.astro';
 import Hero from './sections/Hero.astro';
@@ -21,9 +24,15 @@ import Shoot from './sections/Shoot.astro';
 import Send from './sections/Send.astro';
 import Night from './sections/Night.astro';
 import Road from './sections/Road.astro';
+import Faq from './sections/Faq.astro';
 import Pilot from './sections/Pilot.astro';
 interface Props { t: Dict }
 const { t } = Astro.props;
+const v = voices(
+  import.meta.glob<string>('../voice/ru/*.mp3', { eager: true, query: '?url', import: 'default' }),
+  Object.values(import.meta.glob<Record<string, string>>('../voice/ru/recorded.json', { eager: true, import: 'default' }))[0],
+  lines, t.lang);
+const path = LANGS.find((l) => l.lang === t.lang)?.href ?? '/';
 ---
 <!doctype html>
 <html lang={t.lang}>
@@ -33,21 +42,23 @@ const { t } = Astro.props;
   <meta name="theme-color" content="#FFB0C8" />
   <title>{t.title}</title>
   <meta name="description" content={t.description} />
-  {LANGS.map((l) => <link rel="alternate" hreflang={l.lang} href={l.href} />)}
+  {LANGS.map((l) => <link rel="alternate" hreflang={l.lang} href={new URL(l.href, Astro.site).href} />)}
+  <Icons title={t.title} description={t.description} path={path} og={t.lang} />
   <script is:inline>document.documentElement.classList.add('js')</script>
 </head>
 <body>
   <Sky />
   <Header t={t} />
   <main>
-    <Hero t={t} />
-    <Morning t={t} />
-    <Camera t={t} />
-    <Shoot t={t} />
-    <Send t={t} />
-    <Night t={t} />
-    <Road t={t} />
-    <Pilot t={t} />
+    <Hero t={t} v={v} />
+    <Morning t={t} v={v} />
+    <Camera t={t} v={v} />
+    <Shoot t={t} v={v} />
+    <Send t={t} v={v} />
+    <Night t={t} v={v} />
+    <Road t={t} v={v} />
+    <Faq t={t} v={v} />
+    <Pilot t={t} v={v} />
   </main>
   <footer>
     <div class="bigmark" aria-hidden="true">L<span class="efir">efir</span>ia</div>
@@ -91,6 +102,7 @@ const { t } = Astro.props;
     </div>
   </dialog>
   <script type="application/json" id="dyn" set:html={JSON.stringify(t.dyn)} />
+  <script type="application/json" id="voices" set:html={JSON.stringify(v)} />
   <script>
     import { start } from '../scripts/landing';
     start();

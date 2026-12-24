@@ -1,0 +1,30 @@
+---
+import type { Dict } from '../../i18n/types';
+import Efi from '../Efi.astro';
+import Obj from '../Obj.astro';
+import Time from '../Time.astro';
+interface Props { t: Dict; v: Record<string, string> }
+const { t, v } = Astro.props;
+---
+<section id="faq" data-h="29.5" data-top="#4B2A7A" data-bot="#C2588F" data-night data-aurora="0.25">
+  <Obj name="cloud_dusk_b" d={[230, '94%', '18%']} />
+  <Obj name="cloud_night_b" d={[240, '33%', 'calc(100% - 6px)']} />
+  <Obj name="star_a" d={[70, '52%', '16%']} />
+  <div class="wrap two">
+    <div class="txt">
+      <Time t="05:30"><Efi slot="efi" t={t} pose="efi_ask" say="faq" voiced={!!v.faq} /></Time>
+      <h2>{t.faq.h2}</h2>
+      <p class="lead">{t.faq.lead}</p>
+    </div>
+    <div class="side lift">
+      <div class="faq" id="faqs">
+        {t.faq.items.map(([a, b], i) => (
+          <details class="seq" name="faq" open={i === 0} style={`--d:${(0.15 + i * 0.1).toFixed(2)}s`}>
+            <summary><span>{a}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+            <p>{b}</p>
+          </details>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>

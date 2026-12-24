@@ -1,17 +1,18 @@
 ---
 import type { Dict } from '../../i18n/types';
+import Efi from '../Efi.astro';
 import Obj from '../Obj.astro';
 import Time from '../Time.astro';
-interface Props { t: Dict }
-const { t } = Astro.props;
+interface Props { t: Dict; v: Record<string, string> }
+const { t, v } = Astro.props;
 ---
 <section id="shoot" data-h="15" data-top="#FFC53D" data-bot="#FFF3C4">
-  <Obj name="cloud_gold" d={[250, '8%', '81%']} m={[124, '26%', '92px']} />
+  <Obj name="cloud_gold" d={[230, '7%', 'calc(100% - 14px)']} m={[124, '26%', '92px']} />
   <Obj name="star_a" d={[92, '51%', '15%']} />
   <div class="beams" aria-hidden="true"></div>
   <div class="wrap two">
     <div class="txt">
-      <Time t="15:00" o3="clapper"><svg viewBox="0 0 28 28"><rect x="4.5" y="11.5" width="19" height="12" rx="2"/><path class="clap" d="M4.5 11.5h19v-4.5h-19zM9.5 7L7 11.5M14.5 7L12 11.5M19.5 7L17 11.5"/></svg></Time>
+      <Time t="15:00"><Efi slot="efi" t={t} pose="efi_shoot" say="shoot" voiced={!!v.shoot} /></Time>
       <h2>{t.shoot.h2}</h2>
       <p class="lead">{t.shoot.lead}</p>
     </div>

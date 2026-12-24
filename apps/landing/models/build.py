@@ -6,6 +6,7 @@
 Каждая модель — пустышка с именем (cup, plate, sun_dawn…) в начале координат, радиус 1.
 """
 import math
+import os
 import random
 import sys
 
@@ -16,6 +17,7 @@ from mathutils import Matrix, Vector
 random.seed(7)
 STILLS = sys.argv[1]
 ONLY = set(sys.argv[2:])
+DRAFT = bool(os.environ.get("DRAFT"))  # DRAFT=1 — мелкие быстрые картинки, чтобы выбрать позу
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -661,6 +663,235 @@ def key():
 
 key()
 
+# ---------- Эфи: бело-розовая зефирка с завитком ----------
+# Лицо Lefiria. Тело одно на все позы, у каждого экрана свои руки, взгляд, рот и предмет в руках.
+LOBES = 8
+PROFILE = [(0.0, -0.66), (0.40, -0.665), (0.66, -0.62), (0.82, -0.47), (0.88, -0.22), (0.85, 0.04), (0.73, 0.29), (0.53, 0.51), (0.33, 0.68), (0.19, 0.82), (0.10, 0.94), (0.045, 1.04), (0.0, 1.08)]
+_len = [0.0]
+for _a, _b in zip(PROFILE, PROFILE[1:]):
+    _len.append(_len[-1] + math.dist(_a, _b))
+PROFILE_T = [v / _len[-1] for v in _len]
+
+
+def efi_profile(t):
+    """Гладкая кривая через точки профиля (Catmull-Rom): t 0 — низ, 1 — кончик завитка."""
+    i = 0
+    while i < len(PROFILE) - 2 and t >= PROFILE_T[i + 1]:
+        i += 1
+    u = (t - PROFILE_T[i]) / (PROFILE_T[i + 1] - PROFILE_T[i])
+    p = [PROFILE[min(max(k, 0), len(PROFILE) - 1)] for k in (i - 1, i, i + 1, i + 2)]
+    return [0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u**3) for a, b, c, d in zip(*p)]
+
+
+def efi_surface(t, th):
+    """Точка тела; th = 0 — лицо. Возвращает ещё высоту складки и близость к лицу (там складки сглажены)."""
+    r, z = efi_profile(t)
+    r = max(r, 0.0)
+    lobe = abs(math.cos(LOBES * (th + 1.05 * max(z + 0.66, 0.0) ** 1.25) / 2)) ** 0.75
+    env = min(1, r / 0.35) * min(1, (z + 0.70) / 0.25)
+    face = math.exp(-((th / 0.74) ** 4)) * math.exp(-(((z + 0.07) / 0.40) ** 4))
+    rr = r * (1 + 0.17 * env * (1 - 0.93 * face) * (lobe - 0.72) + 0.03 * face)
+    k = max(0.0, z - 0.52) / 0.56
+    return Vector((rr * math.sin(th) + 0.34 * k**2.2, -rr * math.cos(th), z - 0.16 * k**3.2)), lobe * (1 - face) + 0.8 * face, face
+
+
+def efi_at(z, th):
+    """Точка и нормаль на лице на высоте z: сюда ставим глаза, рот и брови."""
+    lo, hi = 0.15, 1.0
+    for _ in range(40):
+        m = (lo + hi) / 2
+        lo, hi = (m, hi) if efi_profile(m)[1] < z else (lo, m)
+    p, e = efi_surface(lo, th)[0], 1e-3
+    n = (efi_surface(lo, th + e)[0] - p).cross(efi_surface(lo + e, th)[0] - p).normalized()
+    return p, (n if n.dot(Vector((p.x, p.y, 0))) > 0 else -n)
+
+
+def efi_body_mesh():
+    rows, cols, verts, colors = 190, 420, [], []
+    peak, valley, cream, blush = (srgb(c)[:3] for c in ("#FF9DC4", "#FF7FB2", "#FFF7F2", "#FF4F92"))
+    blend = lambda a, b, w: [x + (y - x) * w for x, y in zip(a, b)]
+    for i in range(rows):
+        t = min(max(i / (rows - 1), 1e-4), 1 - 1e-4)
+        for j in range(cols):
+            th = 2 * math.pi * j / cols - math.pi
+            p, lobe, face = efi_surface(t, th)
+            c = blend(valley, peak, min(1, max(0, (lobe - 0.25) / 0.55)))
+            w = 0.5 + 0.5 * math.cos(LOBES * (th + 1.05 * (max(p.z, -0.659) + 0.66) ** 1.25) / 2)
+            c = blend(c, cream, w * w * (3 - 2 * w) * (1 - face))
+            for sg in (-1, 1):
+                c = blend(c, blush, 0.72 * math.exp(-(((th - sg * 0.52) / 0.15) ** 2 + ((p.z + 0.2) / 0.085) ** 2)))
+            verts.append(p)
+            colors += [*c, 1.0]
+    faces = [(i * cols + j, i * cols + (j + 1) % cols, (i + 1) * cols + (j + 1) % cols, (i + 1) * cols + j) for i in range(rows - 1) for j in range(cols)]
+    me = bpy.data.meshes.new("efi_body")
+    me.from_pydata(verts, [], faces)
+    me.update()
+    me.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set("color", colors)
+    o = new_obj("efi_body", me, mat("efi", "#FF9DC4", rough=0.62, vertex_color=True, sss=0.4, coat=0.12))
+    s = o.modifiers.new("s", "SMOOTH")
+    s.factor, s.iterations = 0.5, 6
+    bake(o)
+    me = o.data
+    me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
+    bpy.data.objects.remove(o)
+    return me
+
+
+EFI_BODY = None
+
+
+def on_face(z, th, lift=0.0):
+    p, n = efi_at(z, th)
+    return p + n * lift
+
+
+def stick(name, z, th, r, scale, material, root, lift=0.0):
+    """Эллипсоид, прижатый к лицу: ось Z — наружу, X — вбок."""
+    p, n = efi_at(z, th)
+    o = sphere(name, r, loc=p + n * lift, scale=scale, sub=5, material=material, parent=root)
+    x = Vector((0, 0, 1)).cross(n).normalized()
+    o.rotation_mode, o.rotation_quaternion = "QUATERNION", Matrix((x, n.cross(x), n)).transposed().to_quaternion()
+    return o
+
+
+def tube(name, pts, r, material, root):
+    c = bpy.data.curves.new(name, "CURVE")
+    c.dimensions, c.bevel_depth, c.bevel_resolution, c.use_fill_caps = "3D", r, 8, True
+    s = c.splines.new("NURBS")
+    s.points.add(len(pts) - 1)
+    s.use_endpoint_u, s.order_u = True, 4
+    for q, p in zip(s.points, pts):
+        q.co = (*p, 1)
+    o = bpy.data.objects.new(name, c)
+    coll.objects.link(o)
+    o.data.materials.append(material)
+    o.parent = root
+    for p in (pts[0], pts[-1]):
+        sphere(name + "_end", r, loc=p, sub=3, material=material, parent=root)
+    return o
+
+
+def prop(name, root, loc, rot=(0, 0, 0), scale=1.0):
+    """Копия готового предмета (чашка, ключ…) в руках у Эфи."""
+    src = next(m for m in MODELS if m.name == name)
+    bpy.context.view_layer.update()
+    e = empty(f"{root.name}_{name}")
+    e.parent, e.location, e.rotation_euler, e.scale = root, loc, rot, (scale,) * 3
+    for o in src.children_recursive:
+        if o.type != "EMPTY":
+            c = o.copy()
+            coll.objects.link(c)
+            c.parent, c.matrix_parent_inverse, c.matrix_basis = e, Matrix.Identity(4), o.matrix_world.copy()
+    return e
+
+
+def span(a, b, n):
+    return [a + (b - a) * i / (n - 1) for i in range(n)]
+
+
+def efi(name, arms, mouth="smile", look=(0.0, 0.0), wink=False, brows=False, headset=False):
+    """arms — ((x, y, z), наклон вбок, наклон вперёд) для левой и правой на картинке; look — куда смотрит (вбок, вверх)."""
+    global EFI_BODY
+    EFI_BODY = EFI_BODY or efi_body_mesh()
+    root = model(name)
+    b = bpy.data.objects.new(name + "_body", EFI_BODY)
+    coll.objects.link(b)
+    b.parent = root
+    ink = mat("efi_eye", "#2A1430", rough=0.08, coat=1.0)
+    spark = mat("efi_spark", "#FFFFFF", rough=0.2, emit="#FFFFFF", emit_k=0.6)
+    limb = mat("efi_limb", "#FF9DC4", rough=0.6, sss=0.4, coat=0.12)
+    dx, dz = look
+    for sg in (-1, 1):
+        z, th, r = 0.01 + dz, 0.30 * sg + dx, 0.108
+        if wink and sg > 0:
+            tube("wink", [on_face(z - 0.01 + 0.05 * (1 - u * u), th + 0.1 * u, 0.006) for u in span(-1, 1, 9)], 0.022, ink, root)
+        else:
+            stick(f"eye{sg}", z, th, r, (0.86, 1.3, 0.42), ink, root)
+            stick(f"spark{sg}", z + r * 0.52, th - 0.035, r * 0.34, (1, 1.1, 0.4), spark, root, lift=r * 0.36)
+            stick(f"glint{sg}", z - r * 0.5, th + 0.035, r * 0.16, (1, 1, 0.4), spark, root, lift=r * 0.36)
+        if brows:
+            up = 0.05 if sg > 0 else 0.0
+            tube(f"brow{sg}", [on_face(z + 0.20 + up + 0.028 * (1 - u * u), th + 0.085 * u, 0.012) for u in span(-1, 1, 7)], 0.017, ink, root)
+        if not arms:  # только голова: значок сайта
+            continue
+        sphere(f"foot{sg}", 0.17, loc=(0.30 * sg, -0.44, -0.66), scale=(1, 1.15, 0.72), sub=5, material=limb, parent=root)
+        loc, side, fwd = arms[(sg + 1) // 2]
+        sphere(f"arm{sg}", 0.15, loc=loc, scale=(0.78, 0.8, 1.45), sub=5, material=limb, parent=root).rotation_euler = (fwd, side, 0)
+    if mouth == "smile":
+        tube("smile", [on_face(-0.17 + dz - 0.055 * (1 - u * u), 0.12 * u + dx, 0.004) for u in span(-1, 1, 13)], 0.02, ink, root)
+    elif mouth == "o":
+        stick("mouth_o", -0.21 + dz, dx, 0.062, (0.85, 1.1, 0.3), mat("efi_mouth", "#8E1246", rough=0.35), root)
+    else:
+        wine, tongue = mat("efi_mouth", "#8E1246", rough=0.35), mat("efi_tongue", "#FF6F9E", rough=0.3, coat=0.6, sss=0.2)
+        z0, w, d, rows, cols, vs = -0.19 + dz, 0.155, 0.15, 22, 40, []
+        for i in range(rows + 1):
+            for j in range(cols + 1):
+                u = -1 + 2 * j / cols
+                vs.append(on_face(z0 - 0.02 * (1 - u * u) - i / rows * d * math.sqrt(max(0, 1 - abs(u) ** 2.3)), w * u + dx, 0.006))
+        me = bpy.data.meshes.new("mouth")
+        me.from_pydata(vs, [], [(i * (cols + 1) + j, i * (cols + 1) + j + 1, (i + 1) * (cols + 1) + j + 1, (i + 1) * (cols + 1) + j) for i in range(rows) for j in range(cols)])
+        me.update()
+        new_obj("mouth", me, wine, root)
+        stick("tongue", z0 - d * 0.8, dx, 0.085, (1.0, 0.55, 0.14), tongue, root, lift=0.004)
+        tube("lip", [vs[j] for j in range(0, cols + 1, 4)], 0.011, wine, root)
+    if headset:
+        dark, pink = mat("headset", "#241B3D", rough=0.25, coat=1.0), mat("headset_pink", PINK, rough=0.2, coat=1.0)
+        side = lambda sg: [on_face(z, sg * (math.pi / 2 + 0.12), 0.05) for z in (0.02, 0.14, 0.26, 0.38, 0.50)]
+        tube("band", side(-1) + [Vector((-0.24, 0.26, 0.76)), Vector((0.02, 0.30, 0.84)), Vector((0.26, 0.26, 0.76))] + side(1)[::-1], 0.05, dark, root)
+        for sg in (-1, 1):
+            cyl(f"ear{sg}", 0.25, 0.25, 0.17, loc=(0.90 * sg, 0.06, 0.0), rot=(0, math.pi / 2, 0), segs=96, material=dark, parent=root, bevel=0.05)
+            cyl(f"ear_cap{sg}", 0.17, 0.17, 0.05, loc=(1.00 * sg, 0.06, 0.0), rot=(0, math.pi / 2, 0), segs=96, material=pink, parent=root, bevel=0.02)
+        tube("boom", [(-0.95, -0.08, -0.14), (-0.95, -0.40, -0.28), (-0.80, -0.72, -0.38), (-0.52, -0.93, -0.38), (-0.36, -0.98, -0.36)], 0.02, dark, root)
+        sphere("mic", 0.065, loc=(-0.33, -0.985, -0.355), scale=(1.25, 0.9, 0.9), sub=4, material=pink, parent=root)
+    return root
+
+
+DOWN_L, DOWN_R = ((-0.90, -0.2, -0.26), 0.5, 0.25), ((0.90, -0.2, -0.26), -0.5, 0.25)
+UP_R = ((0.90, -0.22, 0.10), 0.62, 0.25)
+
+e = efi("efi_wave", (DOWN_L, UP_R), "open")
+fit(e)
+
+e = efi("efi_icon", None)
+fit(e)
+
+e = efi("efi_coffee", (DOWN_L, ((0.80, -0.62, -0.30), -0.9, 0.6)))
+prop("cup", e, (0.50, -1.10, -0.40), (0.16, 0, -0.45), 0.56)
+fit(e)
+
+e = efi("efi_plate", (((-0.74, -0.70, -0.36), 0.9, 0.7), ((0.74, -0.70, -0.36), -0.9, 0.7)), "open", look=(0.0, -0.02))
+prop("plate", e, (0.0, -1.18, -0.64), (0.62, 0, 0.3), 0.72)
+fit(e)
+
+e = efi("efi_shoot", (DOWN_L, ((0.86, -0.50, -0.20), -0.9, 0.5)), "smile", brows=True, headset=True)
+prop("clapper", e, (0.92, -0.98, -0.24), (0.08, 0.10, -0.25), 0.62)
+fit(e)
+
+e = efi("efi_plane", (((-0.90, -0.2, 0.08), -0.7, 0.2), UP_R), "open")
+prop("plane", e, (0.10, -0.12, -0.86), (0.20, 0.42, -math.pi / 2 - 0.25), 1.75)
+fit(e)
+
+e = efi("efi_night", (((-0.80, -0.55, -0.02), 0.9, 0.9), DOWN_R), "smile", look=(-0.20, 0.08))
+prop("telescope", e, (-1.10, -0.62, -0.02), (0, 0, 0.1), 0.95)
+fit(e)
+
+e = efi("efi_star", (((-0.90, -0.2, -0.34), 0.75, 0.2), ((0.90, -0.2, -0.34), -0.75, 0.2)), "smile", look=(0.08, 0.05))
+prop("star", e, (0.0, 0.05, -1.04), (0, 0, 0), 1.35)
+fit(e)
+
+e = efi("efi_key", (DOWN_L, ((0.86, -0.50, -0.12), -1.0, 0.7)), "open", wink=True)
+prop("key", e, (0.98, -0.92, -0.10), (0.1, 0.55, -0.2), 0.62)
+fit(e)
+
+e = efi("efi_ask", (DOWN_L, ((0.44, -0.86, -0.42), -0.5, 0.5)), "o", look=(0.06, 0.05), brows=True)
+_c = bpy.data.curves.new("ask", "FONT")
+_c.body, _c.size, _c.extrude, _c.offset, _c.bevel_depth, _c.bevel_resolution, _c.resolution_u = "?", 0.95, 0.07, 0.035, 0.055, 6, 12
+_q = bpy.data.objects.new("ask", _c)
+coll.objects.link(_q)
+_c.materials.append(mat("ask", GOLD, rough=0.2, coat=1.0))
+_q.parent, _q.location, _q.rotation_euler = e, (0.72, -0.35, 0.42), (math.pi / 2, 0.2, 0)
+fit(e)
+
 # ---------- съёмка: каждая картинка со светом своего экрана ----------
 ROSE_SKY, BLUE_SKY, GOLD_SKY, DUSK_SKY, NIGHT_SKY = "#FFC4DC", "#BBD6FF", "#FFE3A0", "#FFB49A", "#6A5CC8"
 WARM, NOON, HONEY, SUNSET, MOONLIGHT = "#FFF1D6", "#FFF6E0", "#FFF3D0", "#FFD9B0", "#D9D2FF"
@@ -679,28 +910,51 @@ SHOTS = {
     "cloud_dusk_b": ("cloud_b", 0.05, 0.3, 0.0, 560, "#FF9C8E", SUNSET, 2.1),
     "cloud_night_a": ("cloud_a", 0.05, -0.25, 0.0, 640, "#3A2A8C", "#A99BFF", 0.8),
     "cloud_night_b": ("cloud_c", 0.05, 0.25, 0.0, 640, "#3A2A8C", "#A99BFF", 0.8),
-    "cup": ("cup", 0.42, -0.55, 0.04, 640, ROSE_SKY, WARM, 3.0),
     "alarm": ("alarm", 0.12, 0.42, 0.1, 640, ROSE_SKY, WARM, 2.6),
-    "plate": ("plate", 0.86, 0.0, 0.06, 640, BLUE_SKY, NOON, 2.1),
     "apple": ("apple", 0.25, 0.3, -0.16, 480, BLUE_SKY, NOON, 2.8),
-    "clapper": ("clapper", 0.1, -0.42, -0.07, 640, GOLD_SKY, HONEY, 3.4),
     "play": ("play", 0.12, 0.45, -0.12, 560, "#FFE9C0", WARM, 2.6),
-    "plane": ("plane", 0.95, -0.85, 0.3, 640, DUSK_SKY, SUNSET, 3.2),
     "bubble": ("bubble", 0.12, -0.4, 0.1, 560, "#FFC9BC", WARM, 2.4),
-    "telescope": ("telescope", 0.12, 0.2, 0.0, 640, NIGHT_SKY, MOONLIGHT, 2.6),
     "zzz": ("zzz", 0.08, 0.35, 0.0, 480, NIGHT_SKY, MOONLIGHT, 2.4),
     "planet": ("planet", 0.05, -0.1, 0.12, 560, NIGHT_SKY, MOONLIGHT, 2.6),
-    "key": ("key", 0.15, 0.35, 0.7, 560, ROSE_SKY, WARM, 2.8),
     "heart_a": ("heart", 0.05, 0.38, 0.14, 420, ROSE_SKY, WARM, 3.0),
     "heart_b": ("heart", 0.1, -0.5, -0.2, 420, ROSE_SKY, WARM, 3.0),
     "star_a": ("star", 0.1, 0.42, 0.16, 420, GOLD_SKY, HONEY, 2.6),
     "star_b": ("star", 0.05, -0.45, -0.22, 420, "#8F82E0", "#E6E0FF", 2.6),
+    "efi_wave": ("efi_wave", 0.10, 0.20, 0.0, 760, "#FFD3E4", WARM, 1.9),
+    "efi_icon": ("efi_icon", 0.06, 0.12, 0.0, 512, "#FFD3E4", WARM, 1.9),
+    "efi_coffee": ("efi_coffee", 0.10, 0.16, 0.0, 760, "#FFD3E4", WARM, 1.9),
+    "efi_plate": ("efi_plate", 0.14, 0.0, 0.0, 760, "#DCE4FF", NOON, 1.9),
+    "efi_shoot": ("efi_shoot", 0.10, 0.10, 0.0, 760, "#FFE6C8", HONEY, 1.9),
+    "efi_plane": ("efi_plane", 0.30, 0.10, 0.10, 760, "#FFC4C0", SUNSET, 1.9),
+    "efi_night": ("efi_night", 0.12, -0.10, 0.0, 760, "#C3B4F6", "#F6F0FF", 1.9),
+    "efi_star": ("efi_star", 0.10, -0.12, 0.05, 760, "#C3B4F6", "#F6F0FF", 1.9),
+    "efi_key": ("efi_key", 0.10, 0.10, 0.0, 760, "#FFD3E4", WARM, 1.9),
+    "efi_ask": ("efi_ask", 0.10, -0.12, 0.0, 760, "#E9B6E6", "#FFEFFA", 1.8),
 }
+
+
+def zoom(cam, root, dist, fill=0.98):
+    """Наводит кадр ровно на то, что видно: Эфи с предметом занимает всю картинку и нигде не обрезана."""
+    bpy.context.view_layer.update()
+    dg, lo, hi = bpy.context.evaluated_depsgraph_get(), [9.0, 9.0], [-9.0, -9.0]
+    for o in root.children_recursive:
+        if o.type == "EMPTY":
+            continue
+        ev = o.evaluated_get(dg)
+        me = ev.to_mesh()
+        for v in me.vertices:
+            p = o.matrix_world @ v.co
+            for k, c in enumerate((p.x / (p.y + dist), p.z / (p.y + dist))):
+                lo[k], hi[k] = min(lo[k], c), max(hi[k], c)
+        ev.to_mesh_clear()
+    half = max(hi[0] - lo[0], hi[1] - lo[1]) / 2 / fill
+    cam.data.angle = 2 * math.atan(half)
+    cam.data.shift_x, cam.data.shift_y = (lo[0] + hi[0]) / 4 / half, (lo[1] + hi[1]) / 4 / half
 
 
 def stills():
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = 64
+    scene.cycles.samples = 16 if DRAFT else 64
     scene.cycles.use_denoising = True
     scene.render.film_transparent = True
     scene.render.image_settings.file_format, scene.render.image_settings.color_mode = "PNG", "RGBA"
@@ -745,7 +999,10 @@ def stills():
         bg.inputs[0].default_value, bg.inputs[1].default_value = srgb(sky), 0.75
         key.data.color, key.data.energy = srgb(sun)[:3], power
         rim.data.color = srgb("#FF9CC4")[:3]
-        scene.render.resolution_x = scene.render.resolution_y = px
+        cam.data.angle, cam.data.shift_x, cam.data.shift_y = math.radians(18), 0, 0
+        if name.startswith("efi_"):
+            zoom(cam, root, dist)
+        scene.render.resolution_x = scene.render.resolution_y = px // 3 if DRAFT else px
         scene.render.filepath = f"{STILLS}/{name}.png"
         bpy.ops.render.render(write_still=True)
         for o in root.children_recursive:

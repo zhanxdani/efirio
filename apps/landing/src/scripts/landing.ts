@@ -2,6 +2,8 @@ import Lenis from 'lenis';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import type { Dyn, Stage } from '../i18n/types';
+import { clockText, dayPart, screenFor } from './guest';
+import { talker } from './talk';
 
 gsap.registerPlugin(ScrollTrigger);
 /* на телефоне панель браузера прячется при прокрутке: такие «ресайзы» ScrollTrigger пропускает */
@@ -54,6 +56,8 @@ export function start(): void {
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const root = document.documentElement;
   const T = JSON.parse(q('#dyn').textContent ?? '{}') as Dyn;
+  /* записанные фразы Эфи: имя → адрес файла; пусто — говорит только текстом */
+  const V = JSON.parse(q('#voices').textContent ?? '{}') as Record<string, string>;
 
   /* ---------- язык: запоминаем выбор, при первом визите берём язык телефона ---------- */
   const langEl = q('#lang'), langBtn = q('#langBtn');
@@ -120,6 +124,7 @@ export function start(): void {
     ['u', '<circle cx="9" cy="8" r="4"/><path d="M1.5 21c0-4.4 3.4-7 7.5-7s7.5 2.6 7.5 7z"/><rect x="18" y="6" width="2.4" height="8" rx="1.2"/><rect x="15.2" y="8.8" width="8" height="2.4" rx="1.2"/>'],
   ];
   const NUMS = ['1,2K', '+48', '18K', '356', '+12', '4,7K', '+230', '92'];
+  /* летают только по полям широкого экрана (уже 1320 px их прячет CSS), чтобы не заходить на текст */
   qa('.reacts').forEach((box, bi) => {
     const n = bi ? 5 : 6;
     for (let i = 0; i < n; i++) {
@@ -127,7 +132,7 @@ export function start(): void {
       const el = document.createElement('span');
       const d = 9 + Math.random() * 6;
       el.className = `rx ${k}`;
-      el.style.cssText = `--x:${(4 + (i / n) * 84 + Math.random() * 6).toFixed(1)}%;--d:${d.toFixed(1)}s;--dl:${(-(i / n) * d - Math.random()).toFixed(1)}s`;
+      el.style.cssText = `--x:calc(50% ${i % 2 ? '+ ' : '- '}${Math.round(i % 2 ? 566 + Math.random() * 14 : 652 - Math.random() * 14)}px);--d:${d.toFixed(1)}s;--dl:${(-(i / n) * d - Math.random()).toFixed(1)}s`;
       el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg>${NUMS[(i + bi * 3) % NUMS.length]}`;
       box.append(el);
     }
@@ -297,28 +302,86 @@ export function start(): void {
     };
     requestAnimationFrame(step);
   };
-  let vk = 0;
-  const voice = async (o: Sec, tok: number, now = false): Promise<void> => {
-    const v = q('#voice'), s = q('#subs');
-    if (RM) { s.textContent = T.PH[vk]; return; }
-    if (!now) await sleep(1300);
+  /* ---------- голос Эфи ---------- */
+  /* звук — только по нажатию; «без звука» запоминается. Говорит всегда кто-то один: speaker — его экран */
+  let muted = store.get('lf-mute') === '1', speaker: Sec | null = null;
+  const talk = talker(() => muted);
+  const setMute = (on: boolean): void => {
+    muted = on; talk.mute(on);
+    qa('[data-mute]').forEach((b) => { b.classList.toggle('off', on); q('span', b).textContent = (on ? b.dataset.on : b.dataset.off) ?? ''; });
+  };
+  setMute(muted);
+  qa('[data-mute]').forEach((b) => b.addEventListener('click', () => { setMute(!muted); store.set('lf-mute', muted ? '1' : '0'); }));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) talk.stop(); });
+
+  /** Фраза по словам: сказанные, текущее и следующие. */
+  const karaoke = (box: HTMLElement, text: string): ((i: number) => void) => {
+    box.innerHTML = text.split(' ').map((w) => `<span>${w}</span>`).join(' ');
+    const sp = qa('span', box);
+    return (i) => sp.forEach((x, j) => { x.className = j < i || RM ? 'said' : j === i ? 'now' : ''; });
+  };
+
+  /* первый экран: приветствие по часам гостя, дальше фразы по кругу */
+  const part = dayPart(new Date().getHours());
+  const PH = [T.HI[part], ...T.PH], PV = [`hi_${part}`, ...T.PH.map((_, k) => `ph_${k + 1}`)];
+  let vk = 0, heard = false;
+  const card = q('#voice'), subs = q('#subs');
+  karaoke(subs, PH[0])(99);
+  /* место под фразу — по самой длинной: иначе карточка меняла бы высоту и страница под ней прыгала */
+  const fitSubs = (): void => {
+    const c = document.createElement('p');
+    c.className = 'subs'; c.style.cssText = `position:absolute;visibility:hidden;min-height:0;width:${subs.clientWidth}px`;
+    card.append(c);
+    const hs = PH.map((x) => { karaoke(c, x); return c.offsetHeight; });
+    c.remove();
+    subs.style.minHeight = `${Math.max(...hs)}px`;
+  };
+  const phrase = (o: Sec, loud: boolean): Promise<void> => new Promise((done) => {
+    const word = karaoke(subs, PH[vk]), last = PH[vk].split(' ').length;
+    speaker = o; card.classList.add('talk');
+    talk.play({ text: PH[vk], src: loud ? V[PV[vk]] : undefined }, { word, end: () => { word(last); card.classList.remove('talk'); done(); } });
+  });
+  const voice = async (o: Sec, tok: number, loud = false): Promise<void> => {
+    if (RM && !loud) return;
+    if (!loud) await sleep(1300);
     while (o.tok === tok) {
-      s.innerHTML = T.PH[vk].split(' ').map((w) => `<span>${w}</span>`).join(' ');
-      const sp = qa('span', s);
-      v.classList.add('talk');
-      for (let j = 0; j < sp.length; j++) {
-        if (o.tok !== tok) { v.classList.remove('talk'); return; }
-        if (j) sp[j - 1].className = 'said';
-        sp[j].className = 'now';
-        await sleep(330);
-      }
-      sp[sp.length - 1].className = 'said'; v.classList.remove('talk');
+      await phrase(o, loud);
+      loud = false;
+      if (RM) return;
       await sleep(1700);
       if (o.tok !== tok) return;
-      vk = (vk + 1) % T.PH.length;
+      vk = (vk + 1) % PH.length;
     }
   };
-  q('#orb').addEventListener('click', () => { const o = SEC[0]; vk = (vk + 1) % T.PH.length; o.tok++; void voice(o, o.tok, true); });
+  q('#orb').addEventListener('click', () => {
+    const o = SEC[0];
+    /* первое нажатие при записанном голосе — всегда приветствие, потом следующая фраза */
+    vk = V[PV[0]] && !heard ? 0 : (vk + 1) % PH.length;
+    heard = true; o.tok++; void voice(o, o.tok, true);
+  });
+
+  /* остальные экраны: нажал на Эфи — сказала фразу, нажал ещё раз — замолчала */
+  qa('.efi').forEach((el) => {
+    const o = SEC.find((x) => x.el.contains(el)) ?? SEC[0], p = q('.efi-say p', el), text = p.textContent ?? '';
+    let hide = 0;
+    q('.efi-b', el).addEventListener('click', () => {
+      if (el.classList.contains('talk')) { talk.stop(); clearTimeout(hide); el.classList.remove('on'); return; }
+      clearTimeout(hide); SEC[0].tok++;
+      const word = karaoke(p, text);
+      el.classList.add('on', 'talk');
+      talk.play({ text, src: V[el.dataset.say ?? ''] }, {
+        word,
+        end: () => { p.textContent = text; el.classList.remove('talk'); hide = window.setTimeout(() => el.classList.remove('on'), 2600); },
+      });
+      speaker = o;
+    });
+  });
+
+  /* ---------- время гостя ---------- */
+  const nowT = q('#nowT');
+  const tickNow = (): void => { nowT.textContent = clockText(new Date()); };
+  tickNow(); setInterval(tickNow, 20000);
+  q('#nowB').addEventListener('click', () => { const d = new Date(), id = screenFor(d.getHours() + d.getMinutes() / 60); goTo(SEC.findIndex((x) => x.id === id)); });
   const kcal = async (o: Sec, tok: number, wait: number): Promise<void> => {
     const el = q('#kc'), bar = q('#kbar'), left = 1450 - T.FOOD[fi][3];
     if (RM) { el.textContent = nb(left); bar.style.width = `${left / 18}%`; return; }
@@ -381,6 +444,8 @@ export function start(): void {
     const on = o.el.classList.contains('in');
     if (en.intersectionRatio >= 0.25 && !on) { o.el.classList.add('in'); o.tok++; enter(o); }
     else if (!en.isIntersecting && on) { o.el.classList.remove('in'); o.tok++; }
+    /* экран почти ушёл — Эфи замолкает, а не договаривает в спину */
+    if (en.intersectionRatio < 0.25 && speaker === o) { speaker = null; talk.stop(); }
   }), { threshold: [0, 0.25] });
 
   /* ---------- дорога ---------- */
@@ -473,7 +538,7 @@ export function start(): void {
   };
   const measure = (): void => {
     VH = innerHeight; lastW = innerWidth;
-    fitReels();
+    fitReels(); fitSubs();
     SEC.forEach((o) => { o.y0 = o.el.offsetTop; o.hh = o.el.offsetHeight; });
     A = SEC.map((o) => o.y0 + o.hh / 2 - VH / 2);
     qa('.reacts').forEach((b) => b.style.setProperty('--rise', `${(b.parentElement?.offsetHeight ?? innerHeight) + 120}px`));
@@ -516,8 +581,11 @@ export function start(): void {
     roadW = 0; measure();
   });
   addEventListener('load', measure);
+  /* открытый ответ меняет высоту экрана: дальше всё сдвинулось, места экранов считаем заново */
+  let faqQ = 0;
+  qa('#faqs details').forEach((d) => d.addEventListener('toggle', () => { cancelAnimationFrame(faqQ); faqQ = requestAnimationFrame(measure); }));
   /* 3D-картинки догружаем заранее, как только страница готова: иначе при быстрой прокрутке они появлялись бы на ходу */
-  const early = (): void => qa<HTMLImageElement>('img.o3').forEach((i) => { if (i.offsetWidth) i.loading = 'eager'; });
+  const early = (): void => qa<HTMLImageElement>('img.o3,.efi img').forEach((i) => { if (i.offsetWidth) i.loading = 'eager'; });
   if (document.readyState === 'complete') early(); else addEventListener('load', early);
   void document.fonts.ready.then(measure);
   measure();

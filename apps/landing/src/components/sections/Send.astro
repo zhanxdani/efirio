@@ -1,18 +1,19 @@
 ---
 import type { Dict } from '../../i18n/types';
+import Efi from '../Efi.astro';
 import Obj from '../Obj.astro';
 import Time from '../Time.astro';
-interface Props { t: Dict }
-const { t } = Astro.props;
+interface Props { t: Dict; v: Record<string, string> }
+const { t, v } = Astro.props;
 const route = 'M30 140C110 150 96 46 184 52S286 118 300 50';
 ---
 <section id="send" data-h="19" data-top="#FF6F9A" data-bot="#FFB877">
   <Obj name="sun_set" d={[380, '91%', '80%']} m={[190, '80%', 'calc(100% - 34px)']} glow="255,150,90" />
   <Obj name="cloud_dusk_a" d={[290, '83%', '93%']} m={[170, '60%', 'calc(100% - 6px)']} />
-  <Obj name="cloud_dusk_b" d={[220, '7%', '79%']} m={[120, '24%', '106px']} />
+  <Obj name="cloud_dusk_b" d={[220, '30%', 'calc(100% - 14px)']} m={[120, '24%', '106px']} />
   <div class="wrap two">
     <div class="txt">
-      <Time t="19:00" o3="plane"><svg viewBox="0 0 28 28" class="bob"><path d="M3.5 13.5L24.5 5l-6 19-4.5-7.5z"/><path d="M14 16.5L24.5 5"/></svg></Time>
+      <Time t="19:00"><Efi slot="efi" t={t} pose="efi_plane" say="send" voiced={!!v.send} /></Time>
       <h2>{t.send.h2}</h2>
       <p class="lead">{t.send.lead}</p>
     </div>

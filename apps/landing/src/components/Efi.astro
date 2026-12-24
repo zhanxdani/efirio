@@ -1,0 +1,25 @@
+---
+/** Эфи-зефирка: готовая картинка из Blender (`models/build.py`, позы `efi_*`) и её фраза.
+ *  Нажатие — она говорит: голосом, если фраза записана (`src/voice/ru/<say>.mp3`), и всегда текстом в облачке.
+ *  Стоит внутри страницы обычной картинкой, скрипт её при прокрутке не двигает.
+ *  `open` — облачко видно сразу (последний экран, рядом с кнопкой). */
+import type { Dict, EfiScreen } from '../i18n/types';
+import sizes from '../efi-sizes.json';
+interface Props { t: Dict; pose: keyof typeof sizes; say: EfiScreen; voiced?: boolean; open?: boolean }
+const { t, pose, say, voiced = false, open = false } = Astro.props;
+const [w, h] = sizes[pose];
+---
+<div class:list={['efi', open && 'stay']} data-say={say} style={`--r:${(w / h).toFixed(3)}`}>
+  <button class="efi-b" aria-label={`${t.efi.listen}: ${t.efi.say[say]}`}>
+    <img src={`/models/${pose}.webp`} width={w} height={h} alt="" loading="lazy" decoding="async" />
+    <span class="efi-i" aria-hidden="true">
+      {voiced
+        ? <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/></svg>
+        : <svg viewBox="0 0 24 24"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7.5L7 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></svg>}
+    </span>
+  </button>
+  <div class="efi-say">
+    <p>{t.efi.say[say]}</p>
+    {voiced && <button class="efi-m" data-mute data-on={t.efi.unmute} data-off={t.efi.mute}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="snd" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="nos" d="M16 9.5l5 5M21 9.5l-5 5"/></svg><span>{t.efi.mute}</span></button>}
+  </div>
+</div>

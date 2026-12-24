@@ -4,6 +4,7 @@
 Тем, что лежит поверх карточек (SHADOW), мягкая тень дорисовывается прямо в картинку: фильтр drop-shadow на странице
 заставлял бы телефон считать размытие при прокрутке.
 """
+import json
 import os
 import sys
 
@@ -12,7 +13,10 @@ from PIL import Image, ImageFilter
 
 SRC, ONLY = sys.argv[1], set(sys.argv[2:])
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "public", "models")
-SHADOW = {"cloud_rose_a", "cloud_rose_b", "cloud_blue_a", "cloud_gold", "cloud_dusk_a", "alarm", "apple", "play", "bubble", "key"}
+SHADOW = {"cloud_rose_a", "cloud_rose_b", "cloud_blue_a", "cloud_gold", "cloud_dusk_a", "alarm", "apple", "play", "bubble"}
+
+SIZES = os.path.join(OUT, "..", "..", "src", "efi-sizes.json")  # ширина и высота каждой позы: по ним страница заранее держит место
+EFI = 560  # на странице Эфи не крупнее 260 px, на чётком экране это 520
 
 os.makedirs(OUT, exist_ok=True)
 
@@ -31,6 +35,7 @@ def rays(size=720, step=22.0, half=5.2):
 if not ONLY:
     rays()
 total = 0
+poses = json.load(open(SIZES, encoding="utf-8")) if os.path.exists(SIZES) else {}
 for f in sorted(os.listdir(SRC)):
     name, ext = os.path.splitext(f)
     if ext != ".png" or (ONLY and name not in ONLY):
@@ -44,8 +49,17 @@ for f in sorted(os.listdir(SRC)):
         sh = Image.new("RGBA", im.size, (90, 20, 60, 0))
         sh.putalpha(a)
         im = Image.alpha_composite(sh, im)
+    if name.startswith("efi_") and name != "efi_icon":  # Эфи стоит на цифрах: пустых полей вокруг быть не должно
+        im = im.crop(im.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox())
+        im.thumbnail((EFI, EFI), Image.LANCZOS)
+        poses[name] = im.size
     out = os.path.join(OUT, name + ".webp")
+    if name == "efi_icon":  # голова для значка сайта: на странице её нет, берёт scripts/pictures.mjs
+        out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "efi_icon.webp")
     im.save(out, "WEBP", quality=88, alpha_quality=92, method=6)
     total += os.path.getsize(out)
-    print(f"{name:16} {os.path.getsize(out) / 1024:6.1f} KB")
+    print(f"{name:16} {im.width}×{im.height} {os.path.getsize(out) / 1024:6.1f} KB")
 print(f"total {total / 1024:.0f} KB")
+with open(SIZES, "w", encoding="utf-8") as f:
+    json.dump(dict(sorted(poses.items())), f, indent=2)
+    f.write("\n")

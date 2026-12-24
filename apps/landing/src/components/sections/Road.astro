@@ -1,17 +1,18 @@
 ---
 import type { Dict } from '../../i18n/types';
+import Efi from '../Efi.astro';
 import Obj from '../Obj.astro';
 import Time from '../Time.astro';
-interface Props { t: Dict }
-const { t } = Astro.props;
+interface Props { t: Dict; v: Record<string, string> }
+const { t, v } = Astro.props;
 ---
 <section id="roadsec" data-h="28" data-top="#140C45" data-bot="#3E1A6B" data-night data-aurora="1">
-  <Obj name="planet" d={[230, '80%', '190px']} m={[150, '70%', '100px']} />
+  <Obj name="planet" d={[230, '80%', '190px']} m={[130, '36%', '96px']} />
   <Obj name="cloud_night_a" d={[240, '5%', '64%']} />
   <Obj name="star_a" d={[70, '94%', '56%']} />
   <div class="wrap">
     <div class="txt">
-      <Time t="04:00" o3="star_b"><svg viewBox="0 0 28 28" class="tw"><path d="M14 3.5l2.4 7.1 7.1 2.4-7.1 2.4L14 22.5l-2.4-7.1-7.1-2.4 7.1-2.4z"/></svg></Time>
+      <Time t="04:00"><Efi slot="efi" t={t} pose="efi_star" say="roadsec" voiced={!!v.roadsec} /></Time>
       <h2>{t.road.h2}</h2>
       <p class="lead">{t.road.lead}</p>
     </div>
